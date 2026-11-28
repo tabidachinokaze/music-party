@@ -688,6 +688,8 @@ export default {
   'backgroundImport.couldNotConvertTheBackgroundImage': '背景图片转换失败',
   'backgroundImport.couldNotReadTheImageChooseAValid':
     '无法读取背景图片，请选择有效的 PNG、JPEG、GIF 或 WebP 图片',
+  'memberRecommendations.loadMore': '加载更多',
+  'memberRecommendations.loadingMore': '加载中…',
   'memberRecommendations.loadingRoomSong': '正在读取房间歌曲…',
   'common.systemRecommendation': '系统推荐',
   'musicData.searchResultsStoppedLoadingTryAgain': '搜索结果分页未继续前进，请重试',

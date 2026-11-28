@@ -127,3 +127,8 @@
 .member-recommendation-likes {
   white-space: nowrap;
 }
+.member-recommendation-more {
+  display: flex;
+  justify-content: center;
+  padding: 14px 0 20px;
+}

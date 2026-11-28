@@ -806,6 +806,8 @@ export default {
   'backgroundImport.couldNotConvertTheBackgroundImage': 'Could not convert the background image.',
   'backgroundImport.couldNotReadTheImageChooseAValid':
     'Could not read the image. Choose a valid PNG, JPEG, GIF or WebP file.',
+  'memberRecommendations.loadMore': 'Load more',
+  'memberRecommendations.loadingMore': 'Loading…',
   'memberRecommendations.loadingRoomSong': 'Loading room song…',
   'common.systemRecommendation': 'System recommendation',
   'musicData.searchResultsStoppedLoadingTryAgain': 'Search results stopped loading. Try again.',

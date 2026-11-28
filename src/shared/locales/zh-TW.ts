@@ -703,6 +703,8 @@ export default {
   'backgroundImport.couldNotConvertTheBackgroundImage': '背景圖片轉換失敗',
   'backgroundImport.couldNotReadTheImageChooseAValid':
     '無法讀取背景圖片，請選擇有效的 PNG、JPEG、GIF 或 WebP 圖片',
+  'memberRecommendations.loadMore': '載入更多',
+  'memberRecommendations.loadingMore': '載入中…',
   'memberRecommendations.loadingRoomSong': '正在讀取房間歌曲…',
   'common.systemRecommendation': '系統推薦',
   'musicData.searchResultsStoppedLoadingTryAgain': '搜尋結果無法載入下一頁，請重試',

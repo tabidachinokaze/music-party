@@ -70,7 +70,7 @@ export function MembersDrawer({
     p.queueRevision,
   )
   const groups = member
-    ? detail.complete
+    ? detail.ready
       ? { waiting: detail.waiting, played: detail.played }
       : memberRecommendationGroups(member.uid, records.played, records.waiting, current)
     : null
@@ -100,10 +100,16 @@ export function MembersDrawer({
     directoryPosition.current = directoryRef.current?.scrollTop || 0
     onSelect(target)
   }
-  const selectedComplete = member ? detail.complete : records.complete
+  const selectedReady = member
+    ? detail.ready || (!!detail.error && records.complete)
+    : records.complete
   const selectedLoading = member ? detail.loading : records.loading
   const selectedCount =
     detail.user?.rcmdSongCount ?? (groups ? groups.waiting.length + groups.played.length : 0)
+  const onRecommendationScroll = (event: React.UIEvent<HTMLDivElement>) => {
+    const el = event.currentTarget
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 320) void detail.loadMore()
+  }
   const readError =
     detail.error || directory.error || records.error || (p.memberStatusError ? p.membersStatus : '')
   const missingMembers = Math.max(0, directory.total - directory.members.length)
@@ -193,18 +199,35 @@ export function MembersDrawer({
             <MemberAvatar member={member} />
             <strong>{member.nickname}</strong>
             <small>
-              {selectedComplete
+              {selectedReady
                 ? t('membersDrawer.tracksRecommended', {
                     count: selectedCount,
                   })
                 : t('membersDrawer.loadingRecommendationCount')}
             </small>
           </div>
-          <div data-list-viewport="" className="member-recommendation-list">
-            {selectedComplete ? (
+          <div
+            data-list-viewport=""
+            className="member-recommendation-list"
+            onScroll={onRecommendationScroll}
+          >
+            {selectedReady ? (
               <>
                 {renderGroup(t('membersDrawer.upNext'), groups.waiting, true)}
                 {renderGroup(t('membersDrawer.previouslyPlayed'), groups.played, false)}
+                {member && detail.more && (
+                  <div className="member-recommendation-more">
+                    <button
+                      className="secondary"
+                      disabled={detail.loadingMore}
+                      onClick={() => void detail.loadMore()}
+                    >
+                      {detail.loadingMore
+                        ? t('memberRecommendations.loadingMore')
+                        : t('memberRecommendations.loadMore')}
+                    </button>
+                  </div>
+                )}
               </>
             ) : (
               <p className="chat-empty">
