@@ -35,6 +35,7 @@ export function useMemberRecommendationDetail(
   const epoch = useRef(0)
   const cursor = useRef('')
   const more = useRef(false)
+  const requesting = useRef(false)
   const latestApi = useRef(api)
   latestApi.current = api
 
@@ -47,6 +48,7 @@ export function useMemberRecommendationDetail(
     setComplete(false)
     setHasMore(false)
     setLoadingMore(false)
+    requesting.current = false
     setError('')
     cursor.current = ''
     more.current = false
@@ -87,8 +89,9 @@ export function useMemberRecommendationDetail(
   }, [roomId, uid, version, actionRevision, revision])
 
   const loadMore = useCallback(async () => {
-    if (!roomId || !uid || !ready || !more.current || loadingMore) return
+    if (!roomId || !uid || !ready || !more.current || requesting.current) return
     const run = epoch.current
+    requesting.current = true
     setLoadingMore(true)
     setError('')
     try {
@@ -114,9 +117,10 @@ export function useMemberRecommendationDetail(
             : t('memberRecommendations.couldntLoadRecommendationsTryAgain'),
         )
     } finally {
+      requesting.current = false
       if (run === epoch.current) setLoadingMore(false)
     }
-  }, [loadingMore, ready, roomId, uid])
+  }, [ready, roomId, uid])
 
   return {
     user,
