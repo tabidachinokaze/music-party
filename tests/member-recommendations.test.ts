@@ -118,6 +118,18 @@ it('separates the official member response into waiting and played groups', () =
   expect(parsed.more).toBe(false)
 })
 
+it('allows the optional member page size to be omitted', async () => {
+  const invoke = vi.fn(async () => ({ body: { code: 200 } })),
+    service = new ApiService(invoke)
+  service.restore('MUSIC_U=test')
+  const reply = await service.call({
+    method: 'multiRoomUserInfo',
+    args: { roomId: 'room', userId: '42' },
+  })
+  expect(reply.ok).toBe(true)
+  expect(invoke).toHaveBeenCalledTimes(1)
+})
+
 it('uses the official played-list route, sort and cursor with closed service validation', async () => {
   expect(multiEndpoints.multiPlayed).toBe('/api/listen/together/multi/match/played/song/list')
   expect(multiPayload('multiPlayed', { roomId: 'room', cursor: 'next' })).toEqual({

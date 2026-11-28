@@ -188,6 +188,13 @@ export function validate(request: Request): Record<string, unknown> {
         throw new Error(t('service.invalidMessagePaginationParameters'))
       continue
     }
+    if (key === 'size') {
+      if (value === undefined) continue
+      const size = Number(value)
+      if (!Number.isSafeInteger(size) || size < 1 || size > 7999)
+        throw new Error(t('service.missingOrInvalidParameter', { key }))
+      continue
+    }
     if (key === 'offset') {
       if (!Number.isSafeInteger(value) || Number(value) < 0 || Number(value) > 1000000)
         throw new Error(t('service.invalidPaginationParameters'))
