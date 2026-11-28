@@ -8,6 +8,8 @@ import {
   currentRecommendationOwner,
   loadMemberRecommendations,
   memberRecommendationGroups,
+  parseMemberDirectory,
+  parseMemberRecommendation,
 } from '../src/renderer/src/member-recommendations'
 
 const song: Song = {
@@ -51,6 +53,69 @@ const page = (bizIds: string[], cursor?: string) => ({
     })),
     page: { more: !!cursor, cursor },
   },
+})
+
+it('builds the official room member endpoints', () => {
+  expect(multiEndpoints.multiRoomUserInfo).toBe('/api/listen/together/multi/match/room/user/info')
+  expect(multiPayload('multiRoomUserInfo', { roomId: 'room', userId: '42', cursor: 'c' })).toEqual({
+    roomId: 'room',
+    userId: '42',
+    page: '{"size":30,"cursor":"c"}',
+  })
+  expect(multiPayload('multiRoomUserList', { roomId: 'room' })).toEqual({ roomId: 'room' })
+})
+
+it('parses the complete member directory with server-side recommendation counts', () => {
+  const parsed = parseMemberDirectory({
+    data: {
+      totalUserNum: 2,
+      multiLtRoomUserDTOList: [
+        { userId: 42, nickname: '成员', rcmdSongCount: 3, likeCount: 7, leave: false },
+        { userId: 43, nickname: '另一位', rcmdSongCount: 0, likeCount: 0, leave: true },
+      ],
+    },
+  })
+  expect(parsed.total).toBe(2)
+  expect(parsed.members.map((member) => [member.uid, member.rcmdSongCount])).toEqual([
+    ['42', 3],
+    ['43', 0],
+  ])
+})
+
+it('separates the official member response into waiting and played groups', () => {
+  const parsed = parseMemberRecommendation(
+    {
+      data: {
+        multiLtRoomUserDTO: {
+          userId: 42,
+          nickname: '成员',
+          avatarUrl: '',
+          rcmdSongCount: 2,
+          likeCount: 5,
+          follow: true,
+          leave: false,
+        },
+        songInfoVo: {
+          songLists: [
+            {
+              status: 0,
+              songInfo: { resourceId: '101', bizId: '201', title: '待播', artistName: ['A'] },
+            },
+            {
+              status: 2,
+              songInfo: { resourceId: '102', bizId: '202', title: '已播', artistName: ['B'] },
+            },
+          ],
+          page: { more: false, cursor: '30' },
+        },
+      },
+    },
+    '42',
+  )
+  expect(parsed.user).toMatchObject({ uid: '42', rcmdSongCount: 2, likeCount: 5 })
+  expect(parsed.waiting.map((row) => row.songBizId)).toEqual(['201'])
+  expect(parsed.played.map((row) => row.songBizId)).toEqual(['202'])
+  expect(parsed.more).toBe(false)
 })
 
 it('uses the official played-list route, sort and cursor with closed service validation', async () => {

@@ -145,3 +145,12 @@ EmojiSubInfo 包含 emojiId、picId、emojiGroupId、emojiImgUrl、name/emojiNam
 上传流程沿用 NOS 图片上传，随后调用 `/api/social/emoji/upload`，imgs 是数组 JSON 字符串，单项含 picId/width/height/format。data.emojiMap 非空才确认保存，data.toast 用于官方限制提示。保存不调用任何房间或私信发送接口。私信发送复用已核实的 communication/send/msg 图片类型 1，保留 emojiId/groupId 和图片 URL；不重新上传收藏图片。
 
 外部 Docker API 如果在返回前已经把大整数转成失真的 Number，客户端无法还原原始 ID；推荐使用安装包内置 API。
+
+## 官方成员目录与成员推荐
+
+`rn-tt-user` 页面不再只靠 status/IM 的成员子集：
+
+- `/api/listen/together/multi/match/room/user/list`：按 `roomId` 返回完整 `multiLtRoomUserDTOList` 与 `totalUserNum`，成员含 `rcmdSongCount`、`likeCount`、`follow`、`leave`。
+- `/api/listen/together/multi/match/room/user/info`：按 `roomId`、`userId`、`page=JSON.stringify({size:30,cursor:""})` 返回该成员的 `multiLtRoomUserDTO` 和 `songInfoVo.songLists`。`status=0` 是待播，`status=1/2` 是已播；`rcmdSongCount`、`likeCount` 直接使用，不靠前端从队列累加。
+
+成员抽屉先拉完整目录，再对选中的成员请求详情；status/IM 只负责在线状态和进出的实时刷新。旧的 played/wait/list 聚合保留为降级路径。

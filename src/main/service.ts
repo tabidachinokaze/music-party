@@ -91,6 +91,8 @@ const fields: Partial<Record<Method, string[]>> = {
   multiChatHistory: ['roomId', 'cursor'],
   multiChatSend: ['roomId', 'text', 'emoji', 'requestId'],
   multiHeartbeat: ['roomId'],
+  multiRoomUserInfo: ['roomId', 'userId', 'cursor'],
+  multiRoomUserList: ['roomId'],
   multiPlayed: ['roomId', 'cursor'],
   multiQueue: ['roomId', 'cursor'],
   multiSongInfo: ['roomId', 'bizId'],

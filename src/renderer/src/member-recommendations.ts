@@ -17,6 +17,119 @@ export async function loadMemberRecommendations(
   return current() ? [...pages.rows.values()] : []
 }
 
+export interface MemberRecommendationUser extends Member {
+  rcmdSongCount: number
+  likeCount: number
+  follow: boolean
+  leave: boolean
+}
+
+export interface RoomMemberSummary extends Member {
+  rcmdSongCount: number
+  likeCount: number
+  follow: boolean
+  leave: boolean
+}
+
+export function parseMemberDirectory(body: any): {
+  members: RoomMemberSummary[]
+  total: number
+} {
+  const data = body?.data
+  if (!Array.isArray(data?.multiLtRoomUserDTOList))
+    throw new Error(t('memberRecommendations.couldntLoadRecommendationsTryAgain'))
+  const members = data.multiLtRoomUserDTOList
+    .map((dto: any): RoomMemberSummary => ({
+      uid: String(dto?.userId ?? ''),
+      nickname: dto?.nickname || t('common.listener'),
+      avatar: dto?.avatarUrl || '',
+      rcmdSongCount: Math.max(0, Number(dto?.rcmdSongCount) || 0),
+      likeCount: Math.max(0, Number(dto?.likeCount) || 0),
+      follow: dto?.follow === true,
+      leave: dto?.leave === true,
+    }))
+    .filter((member: RoomMemberSummary) => /^\d{1,24}$/.test(member.uid))
+  return {
+    members,
+    total: Math.max(members.length, Number(data.totalUserNum) || 0),
+  }
+}
+
+export interface MemberRecommendationPage {
+  user: MemberRecommendationUser
+  waiting: RoomQueueEntry[]
+  played: RoomQueueEntry[]
+  cursor: string
+  more: boolean
+}
+
+function memberRecommendationEntry(
+  item: any,
+  uid: string,
+  nickname: string,
+): RoomQueueEntry | null {
+  const song = item?.songInfo
+  const songId = String(song?.resourceId ?? '')
+  const songBizId = String(song?.bizId ?? '')
+  if (!/^\d{1,24}$/.test(songId) || !/^\d{1,24}$/.test(songBizId)) return null
+  const upCount = Number(song.upCnt)
+  return {
+    songId,
+    songBizId,
+    songRcmdUid: uid,
+    recommender: nickname,
+    selfRecommended: false,
+    uped: song.uped === true,
+    upCount: Number.isSafeInteger(upCount) && upCount >= 0 ? upCount : 0,
+    upCountKnown: Number.isSafeInteger(upCount) && upCount >= 0,
+    liked: item.liked === true,
+    likeCount: Math.max(0, Number(song.zanCnt) || 0),
+    track: {
+      id: songId,
+      name: song.title || t('common.unknownTrack'),
+      artist: Array.isArray(song.artistName) ? song.artistName.join(' / ') : '',
+      cover: song.coverUrl || '',
+      album: '',
+      duration: 0,
+    },
+  }
+}
+
+export function parseMemberRecommendation(
+  body: any,
+  fallbackUid: string,
+): MemberRecommendationPage {
+  const data = body?.data
+  if (!data?.multiLtRoomUserDTO || !data?.songInfoVo)
+    throw new Error(t('memberRecommendations.couldntLoadRecommendationsTryAgain'))
+  const dto = data.multiLtRoomUserDTO
+  const uid = String(dto.userId || fallbackUid)
+  const nickname = dto.nickname || t('common.listener')
+  const waiting: RoomQueueEntry[] = []
+  const played: RoomQueueEntry[] = []
+  for (const item of Array.isArray(data.songInfoVo.songLists) ? data.songInfoVo.songLists : []) {
+    const entry = memberRecommendationEntry(item, uid, nickname)
+    if (!entry) continue
+    if (Number(item.status) === 0) waiting.push(entry)
+    else played.push(entry)
+  }
+  return {
+    user: {
+      uid,
+      nickname,
+      avatar: dto.avatarUrl || '',
+      rcmdSongCount: Math.max(0, Number(dto.rcmdSongCount) || 0),
+      likeCount: Math.max(0, Number(dto.likeCount) || 0),
+      follow: dto.follow === true,
+      leave: dto.leave === true,
+    },
+    waiting,
+    played,
+    cursor: typeof data.songInfoVo.page?.cursor === 'string' ? data.songInfoVo.page.cursor : '',
+    more: data.songInfoVo.page?.more === true,
+  }
+}
+
 /** The current occurrence may precede its appearance in the played-history endpoint. */
 export function currentMemberRecommendation(
   playback: RoomPlayback | null,

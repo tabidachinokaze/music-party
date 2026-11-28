@@ -36,6 +36,8 @@ export type Method =
   | 'multiJoin'
   | 'multiStatus'
   | 'multiHeartbeat'
+  | 'multiRoomUserInfo'
+  | 'multiRoomUserList'
   | 'multiPlayed'
   | 'multiQueue'
   | 'multiSongInfo'
