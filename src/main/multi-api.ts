@@ -72,7 +72,7 @@ export function multiPayload(method: MultiMethod, args: Record<string, unknown>,
       return {
         roomId,
         userId: args.userId,
-        page: JSON.stringify({ size: 30, cursor: args.cursor || '' }),
+        page: JSON.stringify({ size: Number(args.size) || 1000, cursor: args.cursor || '' }),
       }
     case 'multiRoomUserList':
       return { roomId }

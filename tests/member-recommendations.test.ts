@@ -60,7 +60,7 @@ it('builds the official room member endpoints', () => {
   expect(multiPayload('multiRoomUserInfo', { roomId: 'room', userId: '42', cursor: 'c' })).toEqual({
     roomId: 'room',
     userId: '42',
-    page: '{"size":30,"cursor":"c"}',
+    page: '{"size":1000,"cursor":"c"}',
   })
   expect(multiPayload('multiRoomUserList', { roomId: 'room' })).toEqual({ roomId: 'room' })
 })
