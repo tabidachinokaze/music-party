@@ -151,6 +151,6 @@ EmojiSubInfo 包含 emojiId、picId、emojiGroupId、emojiImgUrl、name/emojiNam
 `rn-tt-user` 页面不再只靠 status/IM 的成员子集：
 
 - `/api/listen/together/multi/match/room/user/list`：按 `roomId` 返回完整 `multiLtRoomUserDTOList` 与 `totalUserNum`，成员含 `rcmdSongCount`、`likeCount`、`follow`、`leave`。
-- `/api/listen/together/multi/match/room/user/info`：按 `roomId`、`userId`、`page=JSON.stringify({size:1000,cursor:""})` 返回该成员的 `multiLtRoomUserDTO` 和 `songInfoVo.songLists`。`status=0` 是待播，`status=1/2` 是已播；`rcmdSongCount`、`likeCount` 直接使用，不靠前端从队列累加。官方默认 `size=30`，实测 `size=1000` 可用：一个 `rcmdSongCount=7937` 的成员返回 7859 条，8 页且无重复；`size=8000` 返回空页，建议不超过 5000。
+- `/api/listen/together/multi/match/room/user/info`：按 `roomId`、`userId`、`page=JSON.stringify({size:1000,cursor:""})` 返回该成员的 `multiLtRoomUserDTO` 和 `songInfoVo.songLists`。`status=0` 是待播，`status=1/2` 是已播；`rcmdSongCount`、`likeCount` 直接使用，不靠前端从队列累加。官方默认 `size=30`，实测 `size=1000` 可用：一个 `rcmdSongCount=7937` 的成员返回 7859 条，8 页且无重复。`size=7937` 或 `7999` 一次请求即可返回全部 7859 条（`more=false`，约 3.5 MB）；`size=8000` 返回空页，建议常规列表用 1000，一次性拿全时再用接近总数的 size。
 
 成员抽屉先拉完整目录，再对选中的成员请求详情；status/IM 只负责在线状态和进出的实时刷新。旧的 played/wait/list 聚合保留为降级路径。
