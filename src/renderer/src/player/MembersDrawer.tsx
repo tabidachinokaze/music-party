@@ -103,7 +103,9 @@ export function MembersDrawer({
   const selectedReady = member
     ? detail.ready || (!!detail.error && records.complete)
     : records.complete
-  const selectedLoading = member ? detail.loading : records.loading
+  const selectedLoading = member
+    ? detail.loading || (!detail.ready && records.loading)
+    : records.loading
   const selectedCount =
     detail.user?.rcmdSongCount ?? (groups ? groups.waiting.length + groups.played.length : 0)
   const onRecommendationScroll = (event: React.UIEvent<HTMLDivElement>) => {
@@ -111,7 +113,11 @@ export function MembersDrawer({
     if (el.scrollHeight - el.scrollTop - el.clientHeight < 320) void detail.loadMore()
   }
   const readError =
-    detail.error || directory.error || records.error || (p.memberStatusError ? p.membersStatus : '')
+    records.error ||
+    (p.memberStatusError ? p.membersStatus : '') ||
+    (!records.complete && !records.loading && !directory.complete
+      ? detail.error || directory.error
+      : '')
   const missingMembers = Math.max(0, directory.total - directory.members.length)
   const count = (uid: string) => {
     const summary = (directory.members as readonly RoomMemberSummary[]).find(
