@@ -154,3 +154,9 @@ EmojiSubInfo 包含 emojiId、picId、emojiGroupId、emojiImgUrl、name/emojiNam
 - `/api/listen/together/multi/match/room/user/info`：按 `roomId`、`userId`、`page=JSON.stringify({size:1000,cursor:""})` 返回该成员的 `multiLtRoomUserDTO` 和 `songInfoVo.songLists`。`status=0` 是待播，`status=1/2` 是已播；`rcmdSongCount`、`likeCount` 直接使用，不靠前端从队列累加。官方默认 `size=30`，实测 `size=1000` 可用：一个 `rcmdSongCount=7937` 的成员返回 7859 条，8 页且无重复。`size=7937` 或 `7999` 一次请求即可返回全部 7859 条（`more=false`，约 3.5 MB）；`size=8000` 返回空页，建议常规列表用 1000，一次性拿全时再用接近总数的 size。
 
 成员抽屉先拉完整目录，再对选中的成员请求详情；status/IM 只负责在线状态和进出的实时刷新。旧的 played/wait/list 聚合保留为降级路径。
+
+成员集合（status 轮询或 IM 进出推送）变化时会重新拉取 `room/user/list`，不再只跟随切歌刷新。列表优先显示官方 `rcmdSongCount`；只有目录不可用时才回退到旧 played/wait 聚合，回退失败的错误不会覆盖已经拿到的官方计数。
+
+成员详情只在切换成员、本地操作或手动刷新时重置；播放版本变化时只合并最新一页，保留用户已经翻到的历史页。后续页失败时保留已加载内容并在列表末尾重试；返回重复或空游标时停止继续请求。官方接口仍把当前曲列为待播时，按业务 ID 合并到已播组，避免同时出现“正在播放”和“顶歌”。
+
+`played/song/list` 使用 `sort=2`（`playEnd` 倒序）。切歌后只从最新页向旧页翻，直到遇到本地已知的顶部 `songBizId` 或 `more=false`；只有首次加载、成员集合变化或本地操作后才扫完整历史。这与 api-enhanced 文档 16.1 的增量同步约定一致：同一首歌可以播放多次，边界必须用 `bizId` 而不是 `songId`。

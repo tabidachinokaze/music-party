@@ -77,7 +77,8 @@ export function multiPayload(method: MultiMethod, args: Record<string, unknown>,
     case 'multiRoomUserList':
       return { roomId }
     case 'multiPlayed':
-      return { roomId, sort: 1, page: JSON.stringify({ size: 20, cursor: args.cursor || '' }) }
+      // sort=2 is playEnd descending, which lets the client stop at its previous top row.
+      return { roomId, sort: 2, page: JSON.stringify({ size: 20, cursor: args.cursor || '' }) }
     case 'multiQueue':
       return { roomId, page: JSON.stringify({ size: 20, cursor: args.cursor || '' }) }
     case 'multiSongInfo':

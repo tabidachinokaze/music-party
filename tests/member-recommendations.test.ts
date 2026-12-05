@@ -8,8 +8,10 @@ import {
   currentRecommendationOwner,
   loadMemberRecommendations,
   memberRecommendationGroups,
+  mergeQueueEntries,
   parseMemberDirectory,
   parseMemberRecommendation,
+  refreshPlayedHistory,
 } from '../src/renderer/src/member-recommendations'
 
 const song: Song = {
@@ -134,7 +136,7 @@ it('uses the official played-list route, sort and cursor with closed service val
   expect(multiEndpoints.multiPlayed).toBe('/api/listen/together/multi/match/played/song/list')
   expect(multiPayload('multiPlayed', { roomId: 'room', cursor: 'next' })).toEqual({
     roomId: 'room',
-    sort: 1,
+    sort: 2,
     page: '{"size":20,"cursor":"next"}',
   })
   const invoke = vi.fn(async (_method: string, _args: Record<string, unknown>) => ({
@@ -258,4 +260,39 @@ it('shares the current page request and resumes a history cursor without re-read
   expect(api).toHaveBeenLastCalledWith('multiPlayed', { roomId: 'room', cursor: 'older' })
   expect([...list.rows.keys()]).toEqual(['101', '100'])
   expect(list.complete).toBe(true)
+})
+
+it('refreshes only the newest played pages until the previously known top row', async () => {
+  const known = [entry('104'), entry('103')]
+  const api = vi.fn(async (_method: string, args?: Record<string, unknown>) =>
+    args?.cursor ? page(['104', '103'], 'older') : page(['106', '105'], 'next'),
+  )
+  const result = await refreshPlayedHistory(api, 'room', () => true, known)
+  expect(result.map((row) => row.songBizId)).toEqual(['106', '105', '104', '103'])
+  expect(api.mock.calls.map(([, args]) => args?.cursor || '')).toEqual(['', 'next'])
+})
+
+it('stops a played-history refresh on the first page when the known top is already there', async () => {
+  const api = vi.fn(async () => page(['106', '105'], 'older'))
+  const result = await refreshPlayedHistory(api, 'room', () => true, [entry('105'), entry('104')])
+  expect(api).toHaveBeenCalledTimes(1)
+  expect(result.map((row) => row.songBizId)).toEqual(['106', '105', '104'])
+})
+
+it('stops an incremental played refresh on a repeated cursor and keeps loaded rows', async () => {
+  const api = vi.fn(async (_method: string, args?: Record<string, unknown>) =>
+    args?.cursor ? page(['105'], 'next') : page(['106'], 'next'),
+  )
+  const result = await refreshPlayedHistory(api, 'room', () => true, [entry('104'), entry('103')])
+  expect(api).toHaveBeenCalledTimes(2)
+  expect(result.map((row) => row.songBizId)).toEqual(['106', '105', '104', '103'])
+})
+
+it('keeps the newest copy of a repeated business ID and appends unknown older rows', () => {
+  const fresh = [{ ...entry('102'), likeCount: 9 }]
+  const merged = mergeQueueEntries(fresh, [entry('102'), entry('101')])
+  expect(merged.map((row) => [row.songBizId, row.likeCount])).toEqual([
+    ['102', 9],
+    ['101', 2],
+  ])
 })
