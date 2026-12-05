@@ -4,6 +4,7 @@ import { t } from '../../shared/ui-language'
 // at b01525f. See THIRD_PARTY_NOTICES.md.
 import type { Member, RoomPlayback, RoomQueueEntry, Song } from '../../shared/types'
 import type { ApiCall } from './music-data'
+import { parseRoomQueue } from '../../shared/playback-queue'
 import { RoomQueuePages, type RoomQueueMethod } from './room-queue-pages'
 
 export async function loadMemberRecommendations(
@@ -15,6 +16,41 @@ export async function loadMemberRecommendations(
   const pages = new RoomQueuePages()
   while (current() && !pages.complete) await pages.next(api, roomId, method)
   return current() ? [...pages.rows.values()] : []
+}
+
+/** Newest rows win; rows only present in the older list are kept so loaded history never disappears. */
+export function mergeQueueEntries(
+  newest: readonly RoomQueueEntry[],
+  previous: readonly RoomQueueEntry[],
+): RoomQueueEntry[] {
+  const seen = new Set(newest.map((entry) => entry.songBizId))
+  return newest.concat(previous.filter((entry) => !seen.has(entry.songBizId)))
+}
+
+/**
+ * Refresh only the newest played pages until the previously known top business ID shows up.
+ * The played list is requested with `sort=2` (playEnd, newest first), so a version change
+ * normally costs one page instead of walking the complete room history.
+ */
+export async function refreshPlayedHistory(
+  api: ApiCall,
+  roomId: string,
+  current: () => boolean,
+  known: readonly RoomQueueEntry[],
+): Promise<RoomQueueEntry[]> {
+  if (!known.length) return loadMemberRecommendations(api, roomId, current, 'multiPlayed')
+  const boundary = known[0].songBizId
+  const fresh: RoomQueueEntry[] = []
+  let cursor = ''
+  while (current()) {
+    const page = parseRoomQueue(await api('multiPlayed', { roomId, ...(cursor ? { cursor } : {}) }))
+    fresh.push(...page.entries)
+    if (!page.more || fresh.some((entry) => entry.songBizId === boundary)) break
+    // A repeated or empty cursor can never advance to older pages.
+    if (!page.cursor || page.cursor === cursor) break
+    cursor = page.cursor
+  }
+  return mergeQueueEntries(fresh, known)
 }
 
 export interface MemberRecommendationUser extends Member {

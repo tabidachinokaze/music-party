@@ -19,6 +19,8 @@ export function useRoomMemberDirectory(
   const epoch = useRef(0)
   const latestApi = useRef(api)
   latestApi.current = api
+  // Join/leave pushes update the fallback list; refresh the official directory then too.
+  const membersKey = fallback.map((member) => member.uid).join(',')
 
   useEffect(() => {
     const run = ++epoch.current
@@ -55,7 +57,7 @@ export function useRoomMemberDirectory(
     return () => {
       epoch.current++
     }
-  }, [roomId, version, revision])
+  }, [roomId, version, membersKey, revision])
 
   return {
     members: complete && members.length ? members : fallback,
