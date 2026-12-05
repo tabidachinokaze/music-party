@@ -60,7 +60,8 @@
 }
 .member-recommendation-list {
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 .member-recommendation-group h3 {
   margin: 16px 0 8px;
@@ -73,6 +74,7 @@
   gap: 10px;
   padding: 8px;
   min-width: 0;
+  overflow: hidden;
   border-radius: 10px;
 }
 .member-recommendation-song[data-current='true'] {
@@ -100,13 +102,20 @@
   gap: 3px;
 }
 .member-recommendation-copy strong {
+  min-width: 0;
+  overflow: hidden;
   font-size: calc(12px * var(--ui-font-scale, 1));
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .member-recommendation-copy small,
 .member-recommendation-likes {
+  min-width: 0;
+  overflow: hidden;
   font-size: calc(11px * var(--ui-font-scale, 1));
   color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .member-recommendation-copy > span {
   font-size: calc(10px * var(--ui-font-scale, 1));
@@ -126,4 +135,9 @@
 }
 .member-recommendation-likes {
   white-space: nowrap;
+}
+.member-recommendation-more {
+  display: flex;
+  justify-content: center;
+  padding: 14px 0 20px;
 }

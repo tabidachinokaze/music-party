@@ -140,11 +140,11 @@ test('members show complete recommendation counts, distinct played occurrences a
                 ? [
                     { bizId: '101', uid: '9', songId: '111' },
                     { bizId: '99', uid: '456', songId: '114' },
-                    ...(state.extraPlayed ? [{ bizId: '98', uid: '456', songId: '115' }] : []),
                   ]
                 : [
                     { bizId: '101', uid: '9', songId: '111' },
                     { bizId: '100', uid: '9', songId: '111' },
+                    ...(state.extraPlayed ? [{ bizId: '98', uid: '456', songId: '115' }] : []),
                   ]
               ).map(row),
               page: { more: !args.cursor, cursor: args.cursor ? '' : 'older' },

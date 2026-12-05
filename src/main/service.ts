@@ -91,6 +91,8 @@ const fields: Partial<Record<Method, string[]>> = {
   multiChatHistory: ['roomId', 'cursor'],
   multiChatSend: ['roomId', 'text', 'emoji', 'requestId'],
   multiHeartbeat: ['roomId'],
+  multiRoomUserInfo: ['roomId', 'userId', 'cursor', 'size'],
+  multiRoomUserList: ['roomId'],
   multiPlayed: ['roomId', 'cursor'],
   multiQueue: ['roomId', 'cursor'],
   multiSongInfo: ['roomId', 'bizId'],
@@ -184,6 +186,13 @@ export function validate(request: Request): Record<string, unknown> {
     if (key === 'before') {
       if (!Number.isSafeInteger(value) || Number(value) < 0)
         throw new Error(t('service.invalidMessagePaginationParameters'))
+      continue
+    }
+    if (key === 'size') {
+      if (value === undefined) continue
+      const size = Number(value)
+      if (!Number.isSafeInteger(size) || size < 1 || size > 7999)
+        throw new Error(t('service.missingOrInvalidParameter', { key }))
       continue
     }
     if (key === 'offset') {

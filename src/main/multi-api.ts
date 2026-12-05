@@ -9,6 +9,8 @@ export const multiEndpoints = {
   multiJoin: '/api/listen/together/multi/match/ack',
   multiStatus: '/api/listen/together/multi/match/status/get',
   multiHeartbeat: '/api/listen/together/multi/match/heartbeat',
+  multiRoomUserInfo: '/api/listen/together/multi/match/room/user/info',
+  multiRoomUserList: '/api/listen/together/multi/match/room/user/list',
   multiPlayed: '/api/listen/together/multi/match/played/song/list',
   multiQueue: '/api/listen/together/multi/match/wait/song/list',
   multiSongInfo: '/api/listen/together/multi/played/song/info',
@@ -66,8 +68,17 @@ export function multiPayload(method: MultiMethod, args: Record<string, unknown>,
       }
     case 'multiHeartbeat':
       return { roomId }
+    case 'multiRoomUserInfo':
+      return {
+        roomId,
+        userId: args.userId,
+        page: JSON.stringify({ size: Number(args.size) || 1000, cursor: args.cursor || '' }),
+      }
+    case 'multiRoomUserList':
+      return { roomId }
     case 'multiPlayed':
-      return { roomId, sort: 1, page: JSON.stringify({ size: 20, cursor: args.cursor || '' }) }
+      // sort=2 is playEnd descending, which lets the client stop at its previous top row.
+      return { roomId, sort: 2, page: JSON.stringify({ size: 20, cursor: args.cursor || '' }) }
     case 'multiQueue':
       return { roomId, page: JSON.stringify({ size: 20, cursor: args.cursor || '' }) }
     case 'multiSongInfo':

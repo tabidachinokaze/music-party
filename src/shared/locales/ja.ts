@@ -800,6 +800,8 @@ export default {
   'backgroundImport.couldNotConvertTheBackgroundImage': '背景画像を変換できませんでした',
   'backgroundImport.couldNotReadTheImageChooseAValid':
     '背景画像を読み込めません。有効な PNG、JPEG、GIF、WebP 画像を選んでください',
+  'memberRecommendations.loadMore': 'さらに読み込む',
+  'memberRecommendations.loadingMore': '読み込み中…',
   'memberRecommendations.loadingRoomSong': 'ルームの曲を読み込み中…',
   'common.systemRecommendation': 'システムのおすすめ',
   'musicData.searchResultsStoppedLoadingTryAgain':

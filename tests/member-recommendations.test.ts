@@ -8,6 +8,10 @@ import {
   currentRecommendationOwner,
   loadMemberRecommendations,
   memberRecommendationGroups,
+  mergeQueueEntries,
+  parseMemberDirectory,
+  parseMemberRecommendation,
+  refreshPlayedHistory,
 } from '../src/renderer/src/member-recommendations'
 
 const song: Song = {
@@ -53,11 +57,86 @@ const page = (bizIds: string[], cursor?: string) => ({
   },
 })
 
+it('builds the official room member endpoints', () => {
+  expect(multiEndpoints.multiRoomUserInfo).toBe('/api/listen/together/multi/match/room/user/info')
+  expect(multiPayload('multiRoomUserInfo', { roomId: 'room', userId: '42', cursor: 'c' })).toEqual({
+    roomId: 'room',
+    userId: '42',
+    page: '{"size":1000,"cursor":"c"}',
+  })
+  expect(multiPayload('multiRoomUserList', { roomId: 'room' })).toEqual({ roomId: 'room' })
+})
+
+it('parses the complete member directory with server-side recommendation counts', () => {
+  const parsed = parseMemberDirectory({
+    data: {
+      totalUserNum: 2,
+      multiLtRoomUserDTOList: [
+        { userId: 42, nickname: '成员', rcmdSongCount: 3, likeCount: 7, leave: false },
+        { userId: 43, nickname: '另一位', rcmdSongCount: 0, likeCount: 0, leave: true },
+      ],
+    },
+  })
+  expect(parsed.total).toBe(2)
+  expect(parsed.members.map((member) => [member.uid, member.rcmdSongCount])).toEqual([
+    ['42', 3],
+    ['43', 0],
+  ])
+})
+
+it('separates the official member response into waiting and played groups', () => {
+  const parsed = parseMemberRecommendation(
+    {
+      data: {
+        multiLtRoomUserDTO: {
+          userId: 42,
+          nickname: '成员',
+          avatarUrl: '',
+          rcmdSongCount: 2,
+          likeCount: 5,
+          follow: true,
+          leave: false,
+        },
+        songInfoVo: {
+          songLists: [
+            {
+              status: 0,
+              songInfo: { resourceId: '101', bizId: '201', title: '待播', artistName: ['A'] },
+            },
+            {
+              status: 2,
+              songInfo: { resourceId: '102', bizId: '202', title: '已播', artistName: ['B'] },
+            },
+          ],
+          page: { more: false, cursor: '30' },
+        },
+      },
+    },
+    '42',
+  )
+  expect(parsed.user).toMatchObject({ uid: '42', rcmdSongCount: 2, likeCount: 5 })
+  expect(parsed.waiting.map((row) => row.songBizId)).toEqual(['201'])
+  expect(parsed.played.map((row) => row.songBizId)).toEqual(['202'])
+  expect(parsed.more).toBe(false)
+})
+
+it('allows the optional member page size to be omitted', async () => {
+  const invoke = vi.fn(async () => ({ body: { code: 200 } })),
+    service = new ApiService(invoke)
+  service.restore('MUSIC_U=test')
+  const reply = await service.call({
+    method: 'multiRoomUserInfo',
+    args: { roomId: 'room', userId: '42' },
+  })
+  expect(reply.ok).toBe(true)
+  expect(invoke).toHaveBeenCalledTimes(1)
+})
+
 it('uses the official played-list route, sort and cursor with closed service validation', async () => {
   expect(multiEndpoints.multiPlayed).toBe('/api/listen/together/multi/match/played/song/list')
   expect(multiPayload('multiPlayed', { roomId: 'room', cursor: 'next' })).toEqual({
     roomId: 'room',
-    sort: 1,
+    sort: 2,
     page: '{"size":20,"cursor":"next"}',
   })
   const invoke = vi.fn(async (_method: string, _args: Record<string, unknown>) => ({
@@ -181,4 +260,39 @@ it('shares the current page request and resumes a history cursor without re-read
   expect(api).toHaveBeenLastCalledWith('multiPlayed', { roomId: 'room', cursor: 'older' })
   expect([...list.rows.keys()]).toEqual(['101', '100'])
   expect(list.complete).toBe(true)
+})
+
+it('refreshes only the newest played pages until the previously known top row', async () => {
+  const known = [entry('104'), entry('103')]
+  const api = vi.fn(async (_method: string, args?: Record<string, unknown>) =>
+    args?.cursor ? page(['104', '103'], 'older') : page(['106', '105'], 'next'),
+  )
+  const result = await refreshPlayedHistory(api, 'room', () => true, known)
+  expect(result.map((row) => row.songBizId)).toEqual(['106', '105', '104', '103'])
+  expect(api.mock.calls.map(([, args]) => args?.cursor || '')).toEqual(['', 'next'])
+})
+
+it('stops a played-history refresh on the first page when the known top is already there', async () => {
+  const api = vi.fn(async () => page(['106', '105'], 'older'))
+  const result = await refreshPlayedHistory(api, 'room', () => true, [entry('105'), entry('104')])
+  expect(api).toHaveBeenCalledTimes(1)
+  expect(result.map((row) => row.songBizId)).toEqual(['106', '105', '104'])
+})
+
+it('stops an incremental played refresh on a repeated cursor and keeps loaded rows', async () => {
+  const api = vi.fn(async (_method: string, args?: Record<string, unknown>) =>
+    args?.cursor ? page(['105'], 'next') : page(['106'], 'next'),
+  )
+  const result = await refreshPlayedHistory(api, 'room', () => true, [entry('104'), entry('103')])
+  expect(api).toHaveBeenCalledTimes(2)
+  expect(result.map((row) => row.songBizId)).toEqual(['106', '105', '104', '103'])
+})
+
+it('keeps the newest copy of a repeated business ID and appends unknown older rows', () => {
+  const fresh = [{ ...entry('102'), likeCount: 9 }]
+  const merged = mergeQueueEntries(fresh, [entry('102'), entry('101')])
+  expect(merged.map((row) => [row.songBizId, row.likeCount])).toEqual([
+    ['102', 9],
+    ['101', 2],
+  ])
 })
