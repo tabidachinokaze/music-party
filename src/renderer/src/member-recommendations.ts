@@ -4,7 +4,6 @@ import { t } from '../../shared/ui-language'
 // at b01525f. See THIRD_PARTY_NOTICES.md.
 import type { Member, RoomPlayback, RoomQueueEntry, Song } from '../../shared/types'
 import type { ApiCall } from './music-data'
-import { parseRoomQueue } from '../../shared/playback-queue'
 import { RoomQueuePages, type RoomQueueMethod } from './room-queue-pages'
 
 export async function loadMemberRecommendations(
@@ -12,8 +11,9 @@ export async function loadMemberRecommendations(
   roomId: string,
   current: () => boolean,
   method: RoomQueueMethod,
+  stopAtBizId?: string,
 ): Promise<RoomQueueEntry[]> {
-  const pages = new RoomQueuePages()
+  const pages = new RoomQueuePages(stopAtBizId)
   while (current() && !pages.complete) await pages.next(api, roomId, method)
   return current() ? [...pages.rows.values()] : []
 }
@@ -23,8 +23,12 @@ export function mergeQueueEntries(
   newest: readonly RoomQueueEntry[],
   previous: readonly RoomQueueEntry[],
 ): RoomQueueEntry[] {
-  const seen = new Set(newest.map((entry) => entry.songBizId))
-  return newest.concat(previous.filter((entry) => !seen.has(entry.songBizId)))
+  const seen = new Set<string>()
+  return newest.concat(previous).filter((entry) => {
+    if (seen.has(entry.songBizId)) return false
+    seen.add(entry.songBizId)
+    return true
+  })
 }
 
 /**
@@ -38,19 +42,15 @@ export async function refreshPlayedHistory(
   current: () => boolean,
   known: readonly RoomQueueEntry[],
 ): Promise<RoomQueueEntry[]> {
-  if (!known.length) return loadMemberRecommendations(api, roomId, current, 'multiPlayed')
-  const boundary = known[0].songBizId
-  const fresh: RoomQueueEntry[] = []
-  let cursor = ''
-  while (current()) {
-    const page = parseRoomQueue(await api('multiPlayed', { roomId, ...(cursor ? { cursor } : {}) }))
-    fresh.push(...page.entries)
-    if (!page.more || fresh.some((entry) => entry.songBizId === boundary)) break
-    // A repeated or empty cursor can never advance to older pages.
-    if (!page.cursor || page.cursor === cursor) break
-    cursor = page.cursor
-  }
-  return mergeQueueEntries(fresh, known)
+  const fresh = await loadMemberRecommendations(
+    api,
+    roomId,
+    current,
+    'multiPlayed',
+    known[0]?.songBizId,
+  )
+  if (!current()) return []
+  return known.length ? mergeQueueEntries(fresh, known) : fresh
 }
 
 export interface MemberRecommendationUser extends Member {

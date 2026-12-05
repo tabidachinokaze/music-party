@@ -61,6 +61,8 @@ async function launchWithOfficialMembers() {
     const state = {
       calls: [] as any[],
       version: 1,
+      summaryLimit: undefined as number | undefined,
+      legacyAvailable: false,
       members: [
         { uid: 123, nickname: '测试用户' },
         { uid: 9, nickname: 'Alice' },
@@ -93,7 +95,7 @@ async function launchWithOfficialMembers() {
       multiRoomInfoDTO: { chatRoomId: '8877', roomBizType: 2 },
       multiLtRoomUserAgg: {
         onlineNums: state.members.length,
-        onlineUserInfos: state.members,
+        onlineUserInfos: state.members.slice(0, state.summaryLimit),
       },
     })
     const row = (bizId: string, uid: string, songId: string, status: number) => ({
@@ -133,6 +135,9 @@ async function launchWithOfficialMembers() {
       }
       return { songLists: [], page: { cursor: '', more: false } }
     }
+    const waitIfHeld = async (key: string) => {
+      if (state.hold[key]) await new Promise<void>((resolve) => (state.release[key] = resolve))
+    }
     ipcMain.removeHandler('api')
     ipcMain.handle('api', async (_event, request) => {
       const { method, args = {} } = request
@@ -151,7 +156,8 @@ async function launchWithOfficialMembers() {
         body = { data: { heartBeatDuration: 1, roomPlaySongInfo: playback() } }
       if (method === 'multiSongInfo') body = { data: { liked: false, songInfo: {} } }
       if (method === 'multiChatHistory') body = { data: { records: [], page: { more: false } } }
-      if (method === 'multiRoomUserList')
+      if (method === 'multiRoomUserList') {
+        await waitIfHeld('directory')
         body = {
           data: {
             totalUserNum: state.members.length,
@@ -166,11 +172,12 @@ async function launchWithOfficialMembers() {
             })),
           },
         }
+      }
       if (method === 'multiRoomUserInfo') {
         const uid = String(args.userId),
           cursor = String(args.cursor || ''),
           key = `${uid}:${cursor || 'top'}`
-        if (state.hold[key]) await new Promise<void>((resolve) => (state.release[key] = resolve))
+        await waitIfHeld(key)
         if (state.failOnce[key]) {
           state.failOnce[key] = false
           return { ok: false, error: '成员历史暂时不可用' }
@@ -190,9 +197,15 @@ async function launchWithOfficialMembers() {
           },
         }
       }
-      // The legacy aggregation is intentionally broken: the official endpoints must cover it.
-      if (method === 'multiPlayed' || method === 'multiQueue')
-        return { ok: false, error: '推荐记录暂时不可用' }
+      if (method === 'multiPlayed' || method === 'multiQueue') {
+        if (!state.legacyAvailable) return { ok: false, error: '推荐记录暂时不可用' }
+        body = {
+          data: {
+            songLists: method === 'multiPlayed' ? [row('199', '9', '110', 2)] : [],
+            page: { more: false },
+          },
+        }
+      }
       return { ok: true, data: body }
     })
   }, url)
@@ -226,15 +239,42 @@ test('official member list follows live pushes, shows server counts and merges t
     ).toContainText('推荐 2 首')
     // The legacy played/queue requests fail, but the official counts keep the rows usable.
     await expect(members.getByRole('alert')).toHaveCount(0)
-    await app.evaluate(() => {
+    await app.evaluate(({ BrowserWindow }) => {
       const state = (globalThis as any).__membersTest
+      state.summaryLimit = state.members.length
       state.members.push({ uid: 789, nickname: 'Carol' })
       state.counts['789'] = 3
-      state.version++
+      state.hold.directory = true
+      // Only the live count has advanced. The snapshot still has the same song and three UIDs.
+      BrowserWindow.getAllWindows()[0].webContents.send('room-members', {
+        roomId: 'members-room',
+        version: 200,
+        onlineCount: 4,
+        members: state.members
+          .slice(0, state.summaryLimit)
+          .map((m: { uid: number; nickname: string }) => ({
+            uid: String(m.uid),
+            nickname: m.nickname,
+            avatar: '',
+          })),
+      })
+    })
+    await expect(player.locator('.adaptive-player-bar .footer-room')).toHaveAccessibleDescription(
+      '4 人一起听',
+    )
+    await expect(members.locator('.member-pending')).toHaveCount(1)
+    await expect
+      .poll(() => app.evaluate(() => !!(globalThis as any).__membersTest.release.directory))
+      .toBe(true)
+    await app.evaluate(() => {
+      const state = (globalThis as any).__membersTest
+      state.hold.directory = false
+      state.release.directory()
     })
     await expect(
       members.getByRole('button', { name: '查看 Carol 的推荐', exact: true }),
     ).toContainText('推荐 3 首')
+    await expect(members.locator('.member-pending')).toHaveCount(0)
     const listCalls = await app.evaluate(
       () =>
         (globalThis as any).__membersTest.calls.filter(
@@ -242,14 +282,61 @@ test('official member list follows live pushes, shows server counts and merges t
         ).length,
     )
     expect(listCalls).toBeGreaterThanOrEqual(2)
+    await app.evaluate(() => {
+      ;(globalThis as any).__membersTest.hold['9:top'] = true
+    })
     await members.getByRole('button', { name: '查看 Alice 的推荐', exact: true }).click()
     await expect(members.getByText('共推荐 5 首', { exact: true })).toBeVisible()
+    await expect
+      .poll(() => app.evaluate(() => !!(globalThis as any).__membersTest.release['9:top']))
+      .toBe(true)
+    await app.evaluate(() => {
+      const state = (globalThis as any).__membersTest
+      state.hold['9:top'] = false
+      state.release['9:top']()
+    })
     const waiting = members.getByRole('region', { name: '待播歌曲', exact: true }),
       played = members.getByRole('region', { name: '已播歌曲', exact: true })
     await expect(played.locator('[data-biz-id="101"]')).toContainText('正在播放')
     await expect(waiting.locator('[data-biz-id="101"]')).toHaveCount(0)
     await expect(members.getByRole('alert')).toHaveCount(0)
     expect(errors).toEqual([])
+  } finally {
+    await cleanup(context)
+  }
+})
+
+test('first detail request interrupted by a song change retains fallback rows and can retry in place', async () => {
+  const context = await launchWithOfficialMembers()
+  const { app, player } = context
+  try {
+    await app.evaluate(() => {
+      const state = (globalThis as any).__membersTest
+      state.legacyAvailable = true
+      state.hold['9:top'] = true
+    })
+    const members = await openMembers(app, player)
+    await members.getByRole('button', { name: '查看 Alice 的推荐', exact: true }).click()
+    const played = members.getByRole('region', { name: '已播歌曲', exact: true })
+    await expect(played.locator('[data-biz-id="199"]')).toBeVisible()
+    await expect
+      .poll(() => app.evaluate(() => !!(globalThis as any).__membersTest.release['9:top']))
+      .toBe(true)
+    await app.evaluate(() => {
+      const state = (globalThis as any).__membersTest
+      state.hold['9:top'] = false
+      state.failOnce['9:top'] = true
+      state.version++
+    })
+    const alert = members.getByRole('alert')
+    await expect(alert).toContainText('成员历史暂时不可用')
+    await app.evaluate(() => (globalThis as any).__membersTest.release['9:top']())
+    await expect(members.getByText('共推荐 5 首', { exact: true })).toBeVisible()
+    await expect(played.locator('[data-biz-id="199"]')).toBeVisible()
+    await alert.getByRole('button', { name: '重试', exact: true }).click()
+    await expect(played.locator('[data-biz-id="202"]')).toBeVisible()
+    await expect(played.locator('[data-biz-id="199"]')).toHaveCount(0)
+    await expect(alert).toHaveCount(0)
   } finally {
     await cleanup(context)
   }

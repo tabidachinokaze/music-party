@@ -21,47 +21,43 @@ export function useMemberRecommendations(
     [revision, setRevision] = useState(0)
   const epoch = useRef(0),
     latestApi = useRef(api)
-  const playedCache = useRef<RoomQueueEntry[]>([])
-  const cachedRoom = useRef<string | undefined>(undefined)
-  const lastMembers = useRef(membersKey)
-  const lastAction = useRef(actionRevision)
-  const lastRevision = useRef(0)
+  const cache = useRef<{
+    played: RoomQueueEntry[]
+    membersKey: string
+    actionRevision: number
+    revision: number
+  } | null>(null)
   latestApi.current = api
   useEffect(() => {
+    cache.current = null
     setRecords({ played: [], waiting: [] })
     setComplete(false)
   }, [roomId])
   useEffect(() => {
     const run = ++epoch.current
-    if (!roomId) return
-    const current = () => epoch.current === run
-    const roomChanged = cachedRoom.current !== roomId
-    if (roomChanged) {
-      playedCache.current = []
-      cachedRoom.current = roomId
+    if (!roomId) {
+      setLoading(false)
+      setError('')
+      return
     }
-    // Song changes only need the newest played page; membership changes, local actions
-    // and manual refreshes still reconcile against the complete history.
-    const full =
-      roomChanged ||
-      lastMembers.current !== membersKey ||
-      lastAction.current !== actionRevision ||
-      lastRevision.current !== revision ||
-      !playedCache.current.length
-    lastMembers.current = membersKey
-    lastAction.current = actionRevision
-    lastRevision.current = revision
+    const current = () => epoch.current === run
+    // Only a successful reconciliation establishes a boundary for later song changes.
+    const previous = cache.current
+    const known =
+      previous?.membersKey === membersKey &&
+      previous.actionRevision === actionRevision &&
+      previous.revision === revision
+        ? previous.played
+        : []
     setLoading(true)
     setError('')
     Promise.all([
-      full
-        ? loadMemberRecommendations(latestApi.current, roomId, current, 'multiPlayed')
-        : refreshPlayedHistory(latestApi.current, roomId, current, playedCache.current),
+      refreshPlayedHistory(latestApi.current, roomId, current, known),
       loadMemberRecommendations(latestApi.current, roomId, current, 'multiQueue'),
     ])
       .then(([played, waiting]) => {
         if (!current()) return
-        playedCache.current = played
+        cache.current = { played, membersKey, actionRevision, revision }
         setRecords({ played, waiting })
         setComplete(true)
       })

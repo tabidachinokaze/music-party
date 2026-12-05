@@ -273,20 +273,48 @@ it('refreshes only the newest played pages until the previously known top row', 
 })
 
 it('stops a played-history refresh on the first page when the known top is already there', async () => {
-  const api = vi.fn(async () => page(['106', '105'], 'older'))
+  const response = page(['106', '105'])
+  // There is no need to follow or validate the next cursor once we reach the known top.
+  response.data.page.more = true
+  const api = vi.fn(async () => response)
   const result = await refreshPlayedHistory(api, 'room', () => true, [entry('105'), entry('104')])
   expect(api).toHaveBeenCalledTimes(1)
   expect(result.map((row) => row.songBizId)).toEqual(['106', '105', '104'])
 })
 
-it('stops an incremental played refresh on a repeated cursor and keeps loaded rows', async () => {
-  const api = vi.fn(async (_method: string, args?: Record<string, unknown>) =>
-    args?.cursor ? page(['105'], 'next') : page(['106'], 'next'),
+it('bounds an incremental history scan even when every cursor is unique', async () => {
+  let calls = 0
+  const api = vi.fn(async () => page([], String(++calls)))
+  await expect(refreshPlayedHistory(api, 'room', () => true, [entry('104')])).rejects.toThrow(
+    '继续前进',
   )
-  const result = await refreshPlayedHistory(api, 'room', () => true, [entry('104'), entry('103')])
-  expect(api).toHaveBeenCalledTimes(2)
-  expect(result.map((row) => row.songBizId)).toEqual(['106', '105', '104', '103'])
+  expect(calls).toBe(1000)
 })
+
+it.each([
+  ['empty', ['']],
+  ['repeated', ['a', 'a']],
+  ['cyclic', ['a', 'b', 'a']],
+] as const)(
+  'rejects an incomplete played refresh with a %s cursor and recovers the gap',
+  async (_name, cursors) => {
+    const known = [entry('104'), entry('103')]
+    const api = vi.fn(async (): Promise<ReturnType<typeof page>> => {
+      throw new Error('unexpected extra page')
+    })
+    for (const cursor of cursors) {
+      const response = page(['107'], cursor)
+      response.data.page.more = true
+      api.mockResolvedValueOnce(response)
+    }
+    await expect(refreshPlayedHistory(api, 'room', () => true, known)).rejects.toThrow('继续前进')
+    expect(api).toHaveBeenCalledTimes(cursors.length)
+    api.mockResolvedValueOnce(page(['108', '107', '106'], 'recovered'))
+    api.mockResolvedValueOnce(page(['106', '105', '104'], 'older'))
+    const result = await refreshPlayedHistory(api, 'room', () => true, known)
+    expect(result.map((row) => row.songBizId)).toEqual(['108', '107', '106', '105', '104', '103'])
+  },
+)
 
 it('keeps the newest copy of a repeated business ID and appends unknown older rows', () => {
   const fresh = [{ ...entry('102'), likeCount: 9 }]

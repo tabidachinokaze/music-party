@@ -7,7 +7,6 @@ import {
   currentMemberRecommendation,
   currentRecommendationOwner,
   memberRecommendationGroups,
-  type RoomMemberSummary,
 } from '../member-recommendations'
 import { UserAvatar } from '../design/UserAvatar'
 import { Overlay } from './Overlay'
@@ -17,6 +16,11 @@ import { useMemberRecommendations } from './useMemberRecommendations'
 import { useMemberRecommendationDetail } from './useMemberRecommendationDetail'
 import { useRoomMemberDirectory } from './useRoomMemberDirectory'
 import './member-recommendations.css'
+
+function officialCount(member: Member | null) {
+  if (member && 'rcmdSongCount' in member && typeof member.rcmdSongCount === 'number')
+    return member.rcmdSongCount
+}
 
 function MemberAvatar({ member }: { member: Member }) {
   return (
@@ -54,6 +58,7 @@ export function MembersDrawer({
     p.room?.roomId,
     p.roomPlayback?.version,
     p.members,
+    p.onlineCount,
   )
   const current = currentMemberRecommendation(
       p.roomPlayback,
@@ -101,42 +106,39 @@ export function MembersDrawer({
     directoryPosition.current = directoryRef.current?.scrollTop || 0
     onSelect(target)
   }
-  const selectedReady = member
-    ? detail.ready || (!!detail.error && records.complete)
-    : records.complete
-  const selectedLoading = member
-    ? detail.loading || (!detail.ready && records.loading)
-    : records.loading
-  const officialCount = (uid: string): number | undefined => {
-    const summary = (directory.members as readonly RoomMemberSummary[]).find(
-      (candidate: RoomMemberSummary) => candidate.uid === uid,
-    )
-    return summary && typeof summary.rcmdSongCount === 'number' ? summary.rcmdSongCount : undefined
-  }
+  const selectedReady = detail.ready || records.complete
+  const selectedLoading = detail.loading || (!detail.error && records.loading)
+  const directoryCount = officialCount(member)
   const selectedCount =
-    detail.user?.rcmdSongCount ??
-    (member ? officialCount(member.uid) : undefined) ??
-    (groups ? groups.waiting.length + groups.played.length : 0)
+    (detail.user && detail.user.uid === memberUid ? detail.user.rcmdSongCount : undefined) ??
+    directoryCount ??
+    (records.complete && groups ? groups.waiting.length + groups.played.length : undefined)
   const onRecommendationScroll = (event: React.UIEvent<HTMLDivElement>) => {
     const el = event.currentTarget
     if (el.scrollHeight - el.scrollTop - el.clientHeight < 320) void detail.loadMore()
   }
   const missingMembers = Math.max(0, directory.total - directory.members.length)
-  const count = (uid: string) => {
-    const official = officialCount(uid)
-    if (official !== undefined) return official
-    const groups = memberRecommendationGroups(uid, records.played, records.waiting, current)
-    return groups.waiting.length + groups.played.length
+  const countLabel = (member: Member) => {
+    let count = officialCount(member)
+    if (count === undefined) {
+      if (!records.complete) return '—'
+      const groups = memberRecommendationGroups(
+        member.uid,
+        records.played,
+        records.waiting,
+        current,
+      )
+      count = groups.waiting.length + groups.played.length
+    }
+    return t('membersDrawer.memberTrackCount', { count })
   }
   // The official directory makes the legacy aggregation redundant; its errors are noise then.
   const officialActive = directory.complete || directory.loading
   const detailInlineError = !!member && detail.ready && !!detail.error
   const readError =
-    (detail.error && !detail.ready && !records.complete ? detail.error : '') ||
+    (!member && !records.complete ? directory.error : '') ||
+    (!detail.ready && (directoryCount !== undefined || !records.complete) ? detail.error : '') ||
     (!officialActive && (!member || !detail.ready) ? records.error : '') ||
-    (!member && !records.complete && !records.loading && !directory.complete
-      ? directory.error
-      : '') ||
     (p.memberStatusError ? p.membersStatus : '')
   const renderGroup = (title: string, entries: RoomQueueEntry[], waiting: boolean) => (
     <section className="member-recommendation-group" aria-label={title}>
@@ -216,11 +218,11 @@ export function MembersDrawer({
             <MemberAvatar member={member} />
             <strong>{member.nickname}</strong>
             <small>
-              {selectedReady
-                ? t('membersDrawer.tracksRecommended', {
-                    count: selectedCount,
-                  })
-                : t('membersDrawer.loadingRecommendationCount')}
+              {selectedCount !== undefined
+                ? t('membersDrawer.tracksRecommended', { count: selectedCount })
+                : selectedLoading
+                  ? t('membersDrawer.loadingRecommendationCount')
+                  : '—'}
             </small>
           </div>
           <div
@@ -295,11 +297,7 @@ export function MembersDrawer({
                 <MemberAvatar member={member} />
                 <strong>{member.nickname}</strong>
                 {String(p.account?.userId) === member.uid && <span>{t('common.me')}</span>}
-                <small>
-                  {officialCount(member.uid) !== undefined || records.complete
-                    ? t('membersDrawer.memberTrackCount', { count: count(member.uid) })
-                    : '—'}
-                </small>
+                <small>{countLabel(member)}</small>
               </button>
             ))}
             {Array.from({ length: Math.min(8, missingMembers) }, (_, index) => (
@@ -329,7 +327,7 @@ export function MembersDrawer({
           {readError}
           <button
             className="text-btn"
-            disabled={!!p.busy || records.loading}
+            disabled={!!p.busy}
             onClick={() => {
               if (p.memberStatusError)
                 void p.act(t('membersDrawer.refreshMembers'), p.refreshMembers)
