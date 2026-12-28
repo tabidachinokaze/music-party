@@ -1,0 +1,495 @@
+//! 网易云接口。加密与传输用 ncm-api-rs；多人一起听接口是它没有的，这里按本项目文档补上。
+//! 不携带 checkToken：建房和房内操作实测不需要；加入房间需要，因此不提供，由官方客户端完成。
+use super::{
+    account::Account,
+    model::*,
+    room::{self, Member, Pick, Room, Talk, Timeline},
+};
+use ncm_api_rs::{ApiClient, CryptoType, RequestOption};
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    path::PathBuf,
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicU64, Ordering::Relaxed},
+    },
+    time::{Duration, Instant},
+};
+
+const MULTI: &str = "/api/listen/together/multi/";
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Error {
+    /// 登录失效
+    Login,
+    /// 服务端明确拒绝
+    Denied(String),
+    /// 网易云提示风险：停止一切请求，参数为剩余分钟
+    Risk(u64),
+    /// 没有得到明确结果：写操作不能直接重发
+    Unknown(String),
+}
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Login => write!(f, "登录已失效，请重新扫码"),
+            Error::Denied(m) => write!(f, "{m}"),
+            Error::Risk(n) => write!(f, "网易云提示网络环境有风险，已暂停请求，约 {n} 分钟后再试"),
+            Error::Unknown(m) => write!(f, "网络没有回应：{m}"),
+        }
+    }
+}
+pub type Res<T> = Result<T, Error>;
+
+pub fn runtime() -> &'static tokio::runtime::Runtime {
+    static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+    RT.get_or_init(|| {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        tokio::runtime::Builder::new_multi_thread().worker_threads(3).enable_all().build().expect("无法启动网络线程")
+    })
+}
+
+// —— 限速与风控暂停：全程序共用，重启后仍有效 ——
+
+const GAP: Duration = Duration::from_millis(350);
+const PAUSE_SECS: u64 = 30 * 60;
+
+fn unix() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+fn paused_until() -> &'static AtomicU64 {
+    static UNTIL: OnceLock<AtomicU64> = OnceLock::new();
+    UNTIL.get_or_init(|| AtomicU64::new(std::fs::read_to_string(super::account::data_dir().join("paused")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)))
+}
+fn risky(code: i64, msg: &str) -> bool {
+    matches!(code, -460 | -462 | -447) || msg.contains("风险") || msg.contains("安全验证")
+}
+fn pause_all() -> Error {
+    let t = unix() + PAUSE_SECS;
+    paused_until().store(t, Relaxed);
+    let _ = std::fs::write(super::account::data_dir().join("paused"), t.to_string());
+    Error::Risk(PAUSE_SECS / 60)
+}
+/// 排队取得发送机会：两次请求至少间隔 GAP
+async fn turn() -> Res<()> {
+    static NEXT: tokio::sync::Mutex<Option<Instant>> = tokio::sync::Mutex::const_new(None);
+    let mut next = NEXT.lock().await;
+    let left = paused_until().load(Relaxed).saturating_sub(unix());
+    if left > 0 {
+        return Err(Error::Risk(left.div_ceil(60)));
+    }
+    if let Some(t) = *next {
+        tokio::time::sleep_until(t.into()).await;
+    }
+    *next = Some(Instant::now() + GAP);
+    Ok(())
+}
+
+/// 演示数据：只在检查用的构建里存在，不联网
+#[cfg(any(test, feature = "shot"))]
+fn demo(uri: &str) -> Value {
+    static D: OnceLock<Value> = OnceLock::new();
+    let d = D.get_or_init(|| serde_json::from_str(include_str!("../../fixtures/demo.json")).expect("演示数据损坏"));
+    d.get(uri).cloned().or_else(|| d.as_object()?.iter().find(|(k, _)| k.ends_with('/') && uri.starts_with(k.as_str())).map(|(_, v)| v.clone())).unwrap_or(json!({"code": 404}))
+}
+#[cfg(not(any(test, feature = "shot")))]
+fn demo(_: &str) -> Value {
+    json!({"code": 404})
+}
+
+#[derive(Clone)]
+pub struct Api {
+    pub offline: bool,
+    client: Arc<ApiClient>,
+    pub me: u64,
+}
+
+fn page(size: u32) -> String {
+    json!({"size": size, "cursor": ""}).to_string()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Op {
+    Push = 1,
+    Up = 2,
+    Light = 3,
+    Skip = 4,
+    Remove = 7,
+}
+
+impl Api {
+    /// 不联网的演示账号
+    pub fn demo() -> Self {
+        Self { offline: true, me: 1101, ..Self::new(None) }
+    }
+    pub fn new(acc: Option<&Account>) -> Self {
+        runtime();
+        Self { offline: false, client: Arc::new(ApiClient::new(acc.map(Account::cookie_header))), me: acc.map_or(0, Account::uid_num) }
+    }
+
+    async fn call(&self, uri: &str, data: Value) -> Res<Value> {
+        if self.offline {
+            return Self::judge(demo(uri));
+        }
+        let opt = RequestOption { crypto: CryptoType::Eapi, timeout: Some(12_000), ..Default::default() };
+        let (client, uri) = (self.client.clone(), uri.to_owned());
+        let r = runtime()
+            .spawn(async move {
+                turn().await?;
+                Ok(client.request(&uri, data, opt).await)
+            })
+            .await
+            .map_err(|e| Error::Unknown(e.to_string()))??;
+        use ncm_api_rs::NcmError as N;
+        let body = match r {
+            Ok(r) => r.body,
+            Err(N::Response { response, .. }) => response.body,
+            Err(N::AuthRequired(_)) => return Err(Error::Login),
+            Err(N::RateLimited(_)) => return Err(pause_all()),
+            Err(N::Api { code, msg }) => return Err(if risky(code, &msg) { pause_all() } else { Error::Denied(msg) }),
+            // 去掉地址等细节，只留类别
+            Err(N::Http(e)) => return Err(Error::Unknown(if e.is_timeout() { "超时".into() } else { "连接失败".into() })),
+            Err(_) => return Err(Error::Unknown("返回内容无法识别".into())),
+        };
+        Self::judge(body)
+    }
+
+    fn judge(body: Value) -> Res<Value> {
+        match body["code"].as_i64() {
+            Some(200) => Ok(body),
+            Some(301 | 302) => Err(Error::Login),
+            Some(c) => {
+                let m = ["message", "msg"].iter().map(|k| text(&body[*k])).find(|s| !s.is_empty()).unwrap_or_default();
+                if risky(c, &m) {
+                    return Err(pause_all());
+                }
+                Err(Error::Denied(if m.is_empty() { format!("网易云拒绝了请求（{c}）") } else { m }))
+            }
+            None => Err(Error::Unknown("返回内容无法识别".into())),
+        }
+    }
+
+    // —— 账号 ——
+    pub async fn account(&self) -> Res<(u64, String, String)> {
+        let p = &self.call("/api/w/nuser/account/get", json!({})).await?["profile"];
+        let uid = num(&p["userId"]);
+        if uid == 0 { Err(Error::Login) } else { Ok((uid, text(&p["nickname"]), text(&p["avatarUrl"]))) }
+    }
+
+    // —— 曲库 ——
+    pub async fn daily(&self) -> Res<Vec<Song>> {
+        let d = &self.call("/api/v3/discovery/recommend/songs", json!({})).await?["data"];
+        Ok(Song::many(&d["dailySongs"], &Value::Null))
+    }
+    pub async fn recommended(&self) -> Res<Vec<Card>> {
+        let v = self.call("/api/personalized/playlist", json!({"limit": 12, "total": true, "n": 1000})).await?;
+        Ok(Card::many(&v["result"], |c| format!("{} 首", num(&c["trackCount"]))))
+    }
+    pub async fn toplists(&self) -> Res<Vec<Card>> {
+        let v = self.call("/api/toplist", json!({})).await?;
+        Ok(Card::many(&v["list"], |c| text(&c["updateFrequency"])))
+    }
+    pub async fn my_playlists(&self) -> Res<(Vec<Card>, Vec<Card>)> {
+        let v = self.call("/api/user/playlist", json!({"uid": self.me, "limit": 200, "offset": 0, "includeVideo": true})).await?;
+        let note = |c: &Value| format!("{} 首", num(&c["trackCount"]));
+        let (own, saved): (Vec<_>, Vec<_>) = v["playlist"].as_array().cloned().unwrap_or_default().into_iter().partition(|p| num(&p["userId"]) == self.me);
+        Ok((Card::many(&Value::Array(own), note), Card::many(&Value::Array(saved), note)))
+    }
+    pub async fn songs(&self, ids: &[u64]) -> Res<Vec<Song>> {
+        if ids.is_empty() {
+            return Ok(vec![]);
+        }
+        let c = Value::Array(ids.iter().map(|id| json!({"id": id})).collect()).to_string();
+        let v = self.call("/api/v3/song/detail", json!({"c": c})).await?;
+        let mut songs = Song::many(&v["songs"], &v["privileges"]);
+        songs.retain(|s| ids.contains(&s.id));
+        songs.sort_by_key(|s| ids.iter().position(|i| *i == s.id));
+        Ok(songs)
+    }
+    pub async fn playlist(&self, id: u64) -> Res<Playlist> {
+        let v = self.call("/api/v6/playlist/detail", json!({"id": id, "n": 100000, "s": 8})).await?;
+        let p = &v["playlist"];
+        let ids: Vec<u64> = p["trackIds"].as_array().map(|t| t.iter().map(|x| num(&x["id"])).collect()).unwrap_or_default();
+        // 首屏只取前 300 首，避免超大歌单一次请求过多
+        let songs = self.songs(&ids[..ids.len().min(300)]).await?;
+        let card = Card { id, name: text(&p["name"]), note: format!("{} 首", ids.len()), cover: text(&p["coverImgUrl"]) };
+        Ok(Playlist { card, owner: text(&p["creator"]["nickname"]), about: text(&p["description"]), rest: ids.iter().skip(300).copied().collect(), total: ids.len(), songs })
+    }
+    pub async fn artist(&self, id: u64) -> Res<Playlist> {
+        let v = self.call(&format!("/api/v1/artist/{id}"), json!({})).await?;
+        let a = &v["artist"];
+        let songs = Song::many(&v["hotSongs"], &Value::Null);
+        let card = Card { id, name: text(&a["name"]), note: format!("{} 首歌", num(&a["musicSize"])), cover: text(&a["picUrl"]) };
+        Ok(Playlist { card, owner: "歌手".into(), total: songs.len(), songs, ..Default::default() })
+    }
+    pub async fn search_songs(&self, kw: &str) -> Res<Vec<Song>> {
+        let v = self.call("/api/cloudsearch/pc", json!({"s": kw, "type": 1, "limit": 40, "offset": 0, "total": true})).await?;
+        Ok(Song::many(&v["result"]["songs"], &Value::Null))
+    }
+    pub async fn search_cards(&self, kw: &str, artists: bool) -> Res<Vec<Card>> {
+        let v = self.call("/api/cloudsearch/pc", json!({"s": kw, "type": if artists { 100 } else { 1000 }, "limit": 12, "offset": 0, "total": true})).await?;
+        Ok(if artists { Card::many(&v["result"]["artists"], |_| "歌手".into()) } else { Card::many(&v["result"]["playlists"], |c| format!("{} 首", num(&c["trackCount"]))) })
+    }
+    pub async fn hot_words(&self) -> Res<Vec<String>> {
+        let v = self.call("/api/hotsearchlist/get", json!({})).await?;
+        Ok(v["data"].as_array().map(|l| l.iter().map(|x| text(&x["searchWord"])).filter(|s| !s.is_empty()).take(10).collect()).unwrap_or_default())
+    }
+    pub async fn likes(&self) -> Res<Vec<u64>> {
+        let v = self.call("/api/song/like/get", json!({"uid": self.me})).await?;
+        Ok(v["ids"].as_array().map(|l| l.iter().map(num).collect()).unwrap_or_default())
+    }
+    pub async fn like(&self, id: u64, on: bool) -> Res<()> {
+        self.call("/api/radio/like", json!({"trackId": id, "like": on, "alg": "itembased", "time": "3"})).await.map(drop)
+    }
+    pub async fn lyric(&self, id: u64) -> Res<Vec<super::lyric::Line>> {
+        let v = self.call("/api/song/lyric", json!({"id": id, "lv": -1, "tv": -1, "rv": -1, "kv": -1})).await?;
+        Ok(super::lyric::merge(&text(&v["lrc"]["lyric"]), &text(&v["tlyric"]["lyric"])))
+    }
+    /// 音源地址。没有权限时返回说明，不尝试其他来源。
+    pub async fn song_url(&self, id: u64, level: &str) -> Res<String> {
+        let v = self.call("/api/song/enhance/player/url/v1", json!({"ids": format!("[{id}]"), "level": level, "encodeType": "flac"})).await?;
+        let d = &v["data"][0];
+        let url = text(&d["url"]);
+        if url.is_empty() { Err(Error::Denied("这首歌当前账号没有可用音源".into())) } else { Ok(url) }
+    }
+    pub async fn comments(&self, id: u64) -> Res<Vec<Comment>> {
+        let v = self.call(&format!("/api/v1/resource/comments/R_SO_4_{id}"), json!({"rid": id, "limit": 20, "offset": 0, "beforeTime": 0})).await?;
+        let hot = Comment::many(&v["hotComments"]);
+        Ok(if hot.is_empty() { Comment::many(&v["comments"]) } else { hot })
+    }
+    pub async fn similar(&self, id: u64) -> Res<Vec<Song>> {
+        let v = self.call("/api/v1/discovery/simiSong", json!({"songid": id, "limit": 20, "offset": 0})).await?;
+        Ok(Song::many(&v["songs"], &Value::Null))
+    }
+
+    // —— 私信 ——
+    pub async fn chats(&self) -> Res<Vec<Chat>> {
+        let v = self.call("/api/msg/private/users", json!({"offset": 0, "limit": 30, "total": "true"})).await?;
+        Ok(v["msgs"]
+            .as_array()
+            .map(|l| {
+                l.iter()
+                    .map(|m| {
+                        let peer = if num(&m["fromUser"]["userId"]) == self.me { &m["toUser"] } else { &m["fromUser"] };
+                        Chat { uid: num(&peer["userId"]), who: text(&peer["nickname"]), avatar: text(&peer["avatarUrl"]), last: message_text(&m["lastMsg"]), unread: num(&m["newMsgCount"]) }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+    pub async fn history(&self, peer: u64) -> Res<Vec<Message>> {
+        let v = self.call("/api/msg/private/history", json!({"userId": peer, "time": 0, "limit": 40, "total": "true"})).await?;
+        let mut out: Vec<_> = v["msgs"]
+            .as_array()
+            .map(|l| l.iter().map(|m| Message { id: num(&m["id"]), mine: num(&m["fromUser"]["userId"]) == self.me, text: message_text(&m["msg"]), time: num(&m["time"]) }).collect())
+            .unwrap_or_default();
+        out.sort_by_key(|m| (m.time, m.id));
+        Ok(out)
+    }
+    pub async fn send_private(&self, peer: u64, msg: &str) -> Res<()> {
+        self.call("/api/msg/private/send", json!({"type": "text", "msg": msg, "userIds": format!("[{peer}]")})).await.map(drop)
+    }
+
+    // —— 多人一起听 ——
+    pub async fn room(&self) -> Res<Option<Room>> {
+        let v = self.call(&format!("{MULTI}match/status/get"), json!({})).await?;
+        Ok(Room::parse(&v["data"]["multiLtRoomSnapshot"], Instant::now()))
+    }
+    pub async fn create_room(&self, song: u64, private: bool) -> Res<Room> {
+        let v = self.call(&format!("{MULTI}room/create"), json!({"type": if private { 1 } else { 2 }, "songId": song.to_string(), "groupIds": "[]", "inviteUids": "[]"})).await?;
+        let d = &v["data"];
+        if d["success"].as_bool() != Some(true) {
+            let m = text(&d["failedMessage"]);
+            return Err(Error::Denied(if m.is_empty() { "没能开房，换一首歌再试".into() } else { m }));
+        }
+        Room::parse(&d["multiLtRoomSnapshot"], Instant::now()).ok_or(Error::Unknown("没有收到房间信息".into()))
+    }
+    pub async fn leave_room(&self, id: &str) -> Res<()> {
+        let v = self.call(&format!("{MULTI}match/exit"), json!({"roomId": id, "exitType": "NORMAL_END"})).await?;
+        if v["data"]["success"].as_bool() == Some(true) { Ok(()) } else { Err(Error::Denied("没能退出房间".into())) }
+    }
+    /// 返回时间线与下次心跳间隔；None 表示房间已失效
+    pub async fn heartbeat(&self, id: &str) -> Res<Option<(Option<Timeline>, Duration)>> {
+        match self.call(&format!("{MULTI}match/heartbeat"), json!({"roomId": id})).await {
+            Ok(v) => Ok(Some((Timeline::parse(&v["data"]["roomPlaySongInfo"], Instant::now()), room::heartbeat_every(&v["data"])))),
+            Err(Error::Denied(m)) if m.contains("488") => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+    pub async fn queue(&self, id: &str) -> Res<Vec<Pick>> {
+        let v = self.call(&format!("{MULTI}match/wait/song/list"), json!({"roomId": id, "page": page(40)})).await?;
+        Ok(room::picks(&v["data"]["songLists"]))
+    }
+    pub async fn played(&self, id: &str) -> Res<Vec<Pick>> {
+        let v = self.call(&format!("{MULTI}match/played/song/list"), json!({"roomId": id, "sort": 2, "page": page(40)})).await?;
+        Ok(room::picks(&v["data"]["songLists"]))
+    }
+    pub async fn members(&self, id: &str) -> Res<Vec<Member>> {
+        let v = self.call(&format!("{MULTI}match/room/user/list"), json!({"roomId": id})).await?;
+        Ok(room::members(&v["data"]["multiLtRoomUserDTOList"]))
+    }
+    pub async fn operate(&self, id: &str, op: Op, song: u64, biz: u64) -> Res<String> {
+        let v = self.call(&format!("{MULTI}match/song/operate"), json!({"roomId": id, "songId": song.to_string(), "bizId": biz.to_string(), "operate": op as u8})).await?;
+        let d = &v["data"];
+        let msg = text(&d["failedMsg"]);
+        if room::accepted(d) { Ok(msg) } else { Err(Error::Denied(if msg.is_empty() { "操作没有成功".into() } else { msg })) }
+    }
+    pub async fn talks(&self, id: &str) -> Res<Vec<Talk>> {
+        let v = self.call(&format!("{MULTI}match/msg/history"), json!({"roomId": id, "direction": 0, "page": "{\"size\":40}"})).await?;
+        Ok(room::talks(&v["data"]["records"], self.me))
+    }
+    pub async fn say(&self, id: &str, chat_id: &str, msg: &str) -> Res<()> {
+        let ext = json!({"bizType": "listenTogether", "ltType": "MULTI_MATCH_SONG", "roomId": id}).to_string();
+        let v = self.call("/api/middle/im/chatroom/send", json!({"chatroomId": chat_id, "msgType": 0, "clientExt": ext, "msgBody": json!({"msg": msg, "msgType": 0}).to_string()})).await?;
+        if v["data"]["result"].as_bool() == Some(false) { Err(Error::Denied("这条消息没有发出去".into())) } else { Ok(()) }
+    }
+}
+
+// —— 下载：封面与音频，按地址缓存在本机 ——
+
+async fn get(url: &str) -> Res<Vec<u8>> {
+    static HTTP: OnceLock<reqwest::Client> = OnceLock::new();
+    let bad = |_| Error::Unknown("下载失败".into());
+    let http = HTTP.get_or_init(|| reqwest::Client::builder().timeout(Duration::from_secs(60)).build().expect("网络初始化失败"));
+    let r = http.get(url).send().await.map_err(bad)?.error_for_status().map_err(bad)?;
+    Ok(r.bytes().await.map_err(bad)?.to_vec())
+}
+
+fn cache_path(kind: &str, key: &str) -> PathBuf {
+    let h = key.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+    super::account::data_dir().join("cache").join(kind).join(format!("{h:016x}"))
+}
+
+async fn cached(kind: &'static str, key: String, url: String) -> Res<PathBuf> {
+    runtime()
+        .spawn(async move {
+            let path = cache_path(kind, &key);
+            if path.exists() {
+                return Ok(path);
+            }
+            let data = get(&url).await?;
+            let io = |_| Error::Unknown("写入缓存失败".into());
+            std::fs::create_dir_all(path.parent().unwrap()).map_err(io)?;
+            let tmp = path.with_extension(format!("{:08x}", rand::random::<u32>()));
+            std::fs::write(&tmp, data).map_err(io)?;
+            std::fs::rename(&tmp, &path).map_err(io)?;
+            Ok(path)
+        })
+        .await
+        .map_err(|e| Error::Unknown(e.to_string()))?
+}
+
+/// 封面缩略图，px 为边长
+pub async fn cover(url: String, px: u32) -> Res<PathBuf> {
+    let u = format!("{}?param={px}y{px}", url.split('?').next().unwrap_or(&url));
+    cached("cover", u.clone(), u).await
+}
+
+pub async fn audio(id: u64, level: &str, url: String) -> Res<PathBuf> {
+    cached("audio", format!("{id}-{level}"), url).await
+}
+
+// —— 扫码登录 ——
+
+pub struct Qr {
+    pub url: String,
+    key: String,
+    cookies: BTreeMap<String, String>,
+}
+pub enum QrState {
+    Waiting,
+    Scanned,
+    Expired,
+    Done(Account),
+}
+
+fn absorb(cookies: &mut BTreeMap<String, String>, set: &[String]) {
+    for line in set {
+        if let Some((k, v)) = line.split(';').next().and_then(|p| p.split_once('=')) {
+            if !v.is_empty() {
+                cookies.insert(k.trim().into(), v.trim().into());
+            }
+        }
+    }
+}
+
+async fn raw(cookies: &BTreeMap<String, String>, uri: &'static str, data: Value) -> Res<(Value, Vec<String>)> {
+    let c = ApiClient::new(Some(Account::new(String::new(), String::new(), cookies.clone()).cookie_header()));
+    let opt = RequestOption { timeout: Some(12_000), ..Default::default() };
+    let r = runtime()
+        .spawn(async move {
+            turn().await?;
+            Ok(c.request(uri, data, opt).await)
+        })
+        .await
+        .map_err(|e| Error::Unknown(e.to_string()))??;
+    let r = r.map_err(|_| Error::Unknown("登录服务没有回应".into()))?;
+    Ok((r.body, r.cookie))
+}
+
+pub async fn qr_new() -> Res<Qr> {
+    let hex = |n: usize| (0..n).map(|_| format!("{:X}", rand::random::<u8>() % 16)).collect::<String>();
+    let mut cookies: BTreeMap<_, _> = [("os", "pc"), ("appver", "3.1.17.204416"), ("osver", "Microsoft-Windows-10-Professional-build-19045-64bit"), ("channel", "netease"), ("__remember_me", "true"), ("WEVNSM", "1.0.0")]
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .into();
+    cookies.insert("deviceId".into(), hex(52));
+    cookies.insert("_ntes_nuid".into(), hex(32).to_lowercase());
+    let (b, set) = raw(&cookies, "/api/login/qrcode/unikey", json!({"type": 3})).await?;
+    absorb(&mut cookies, &set);
+    let key = text(&b["unikey"]);
+    if key.is_empty() {
+        return Err(Error::Denied("没有拿到二维码".into()));
+    }
+    Ok(Qr { url: format!("https://music.163.com/login?codekey={key}"), key, cookies })
+}
+
+impl Qr {
+    pub async fn poll(&mut self) -> Res<QrState> {
+        let (b, set) = raw(&self.cookies, "/api/login/qrcode/client/login", json!({"key": self.key, "type": 3})).await?;
+        match b["code"].as_i64() {
+            Some(801) => Ok(QrState::Waiting),
+            Some(802) => Ok(QrState::Scanned),
+            Some(800) => Ok(QrState::Expired),
+            Some(803) => {
+                absorb(&mut self.cookies, &set);
+                let probe = Account::new(String::new(), String::new(), self.cookies.clone());
+                let (uid, name, _) = Api::new(Some(&probe)).account().await?;
+                Ok(QrState::Done(Account::new(uid.to_string(), name, self.cookies.clone())))
+            }
+            _ => Err(Error::Denied(Some(text(&b["message"])).filter(|m| !m.is_empty()).unwrap_or("网易云拒绝了登录".into()))),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 所有读取接口都能解析演示数据，且字段落到位
+    #[test]
+    fn demo_reads() {
+        let a = Api::demo();
+        runtime().block_on(async {
+            assert_eq!(a.account().await.unwrap().1, "北岸");
+            assert_eq!(a.daily().await.unwrap().len(), 10);
+            assert_eq!(a.my_playlists().await.map(|(x, y)| (x.len(), y.len())).unwrap(), (8, 2));
+            assert_eq!(a.songs(&[4103, 4101]).await.unwrap().iter().map(|s| s.id).collect::<Vec<_>>(), [4103, 4101]);
+            let r = a.room().await.unwrap().unwrap();
+            assert_eq!((r.online, r.owner, r.private, r.now.unwrap().biz_id), (5, 1101, true, 7101));
+            assert_eq!(a.queue("room_demo").await.unwrap()[1].ups, 3);
+            assert_eq!(a.members("room_demo").await.unwrap().len(), 6);
+            assert_eq!(a.talks("room_demo").await.unwrap().len(), 5);
+            assert_eq!(a.history(1102).await.unwrap().iter().filter(|m| m.mine).count(), 1);
+            assert_eq!(a.operate("room_demo", Op::Push, 1, 0).await, Ok(String::new()));
+            assert!(matches!(a.song_url(1, "exhigh").await, Err(Error::Denied(_))));
+        });
+    }
+
+    #[test]
+    fn risk_words() {
+        assert!(risky(400, "检测到您的网络环境存在风险，请稍后再试"));
+        assert!(risky(-462, ""));
+        assert!(!risky(400, "操作频繁"));
+    }
+}

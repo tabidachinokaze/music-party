@@ -1,0 +1,116 @@
+//! 悬浮坞：全程序唯一的“玻璃”。左边导航，右边正在播放。
+use super::{shell::*, widgets::*};
+use crate::core::{api::Op, model::clock};
+use gpui_kit::component::slider::Slider;
+use gpui_kit::{prelude::*, *};
+
+impl Shell {
+    pub fn dock(&mut self, fit: Fit, dark: bool, cx: &mut Context<Self>) -> Div {
+        let fg = if dark { wt(1.) } else { c(INK) };
+        let blue = if dark { c(0xD3E4EB) } else { c(RIVER) };
+        let over = if dark { wt(0.14) } else { wt(0.7) };
+        let unread: u64 = self.chats.iter().map(|c| c.unread).sum();
+        let items = [(Page::Room, "room", "围坐"), (Page::Home, "home", "发现"), (Page::Search, "search", "搜索"), (Page::Library, "lib", "我的音乐"), (Page::Messages, "talk", "私信")];
+        let here = match self.page {
+            Page::Lyrics if self.mode == Mode::Room => Page::Room,
+            Page::Player | Page::Lyrics => Page::Library,
+            Page::List => self.trail.iter().rev().copied().find(|p| items.iter().any(|i| i.0 == *p)).unwrap_or(Page::Home),
+            p => p,
+        };
+        let mut nav = div().flex().items_center().gap(px(2.)).when(fit.phone(), |d| d.w_full().justify_between());
+        for (page, name, label) in items {
+            let on = page == here;
+            let mut b = ic(name, name, label, blue).size(px(46.)).hover(move |s| s.bg(over));
+            if on {
+                b = b.bg(if dark { wt(0.18) } else { ca(RIVER, 0.16) });
+            }
+            if page == Page::Messages && unread > 0 && !on {
+                b = b.child(div().absolute().right(px(1.)).top(px(1.)).min_w(px(18.)).px(px(4.)).rounded(px(9.)).bg(c(LAMP)).text_color(c(LAMP_INK)).text_size(px(12.)).line_height(px(18.)).text_center().child(if unread > 99 { "99+".into() } else { unread.to_string() }));
+            }
+            nav = nav.child(b.on_click(cx.listener(move |t, _, _, cx| if page == Page::Room { t.to_room(cx) } else { t.go(page, cx) })));
+        }
+
+        let solo = self.mode == Mode::Solo;
+        let song = self.now().cloned();
+        let (pos, total) = (self.position(), song.as_ref().map_or(0, |s| s.ms));
+        let title = song.as_ref().map_or(if self.room.is_some() { "房间里还没有歌" } else { "还没有在放的歌" }.to_string(), |s| s.name.clone());
+        let note = match &song {
+            None => "挑一首，或开一间房".to_string(),
+            Some(_) if self.loading => "正在取歌…".into(),
+            Some(s) if solo => format!("{} / {}", clock(pos), clock(s.ms)),
+            Some(_) if !self.playing => "静音中，房间还在继续".into(),
+            Some(_) => format!("{} / {}，已同步", clock(pos), clock(total)),
+        };
+        let mut play = div().flex().items_center().gap(px(10.)).min_w_0();
+        if solo && fit.w >= 740. {
+            play = play.child(ic("prev", "prev*", "上一首", fg).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(|t, _, _, cx| t.step(-1, cx))));
+        }
+        let say = match (solo, self.playing) {
+            (true, true) => "暂停",
+            (true, false) => "播放",
+            (false, true) => "只暂停我的声音",
+            (false, false) => "听房间的声音",
+        };
+        let mut main = ic("play", if self.playing { "pause" } else { "play" }, say, if dark { c(INK) } else { wt(1.) }).size(px(46.)).bg(if dark { wt(1.) } else { c(RIVER) }).hover(move |s| s.bg(if dark { wt(0.9) } else { c(LINK) }));
+        if dark && total > 0 {
+            main = main.child(div().absolute().inset(px(-4.)).child(ring(pos as f32 / total as f32, 3., wt(0.3), c(LAMP))));
+        }
+        play = play.child(main.on_click(cx.listener(|t, _, _, cx| t.toggle(cx))));
+        if solo {
+            play = play.child(ic("next", "next*", "下一首", fg).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(|t, _, _, cx| t.step(1, cx))));
+        }
+        play = play.child(
+            div()
+                .id("now")
+                .role(Role::Button)
+                .aria_label("正在播放")
+                .when_else(fit.phone(), |d| d.flex_1(), |d| d.w(px(156.)))
+                .min_w_0()
+                .cursor_pointer()
+                .text_color(fg)
+                .on_click(cx.listener(|t, _, _, cx| if t.mode == Mode::Solo { t.go(Page::Player, cx) } else { t.go(Page::Room, cx) }))
+                .child(div().font_weight(FontWeight::BOLD).truncate().child(title))
+                .child(div().text_size(px(12.)).text_color(if dark { c(0xD3E1E7) } else { c(SUB) }).truncate().child(note)),
+        );
+        if solo {
+            if self.room.is_some() {
+                play = play.child(btn("live", "回到现场", Tone::Lamp).on_click(cx.listener(|t, _, _, cx| t.to_room(cx))));
+            }
+        } else if let Some(s) = &song {
+            let id = s.id;
+            let on = self.likes.contains(&id);
+            let love = if dark { c(0xF2917A) } else { c(LOVE) };
+            play = play.child(ic("like", if on { "heart*" } else { "heart" }, if on { "取消喜欢" } else { "喜欢" }, if on { love } else { fg }).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(move |t, _, _, cx| t.like(id, cx))));
+            let lit = self.room.as_ref().and_then(|r| r.now.as_ref()).map_or(0, |n| n.lit);
+            play = play.child(
+                ic("lamp", "lamp", format!("点亮这首歌，已有 {lit} 次"), c(LAMP_INK))
+                    .size(px(46.))
+                    .bg(c(LAMP))
+                    .hover(|s| s.bg(c(0xF4B880)))
+                    .when(lit > 0, |d| d.child(div().absolute().right(px(-1.)).top(px(-6.)).min_w(px(17.)).px(px(4.)).rounded(px(9.)).bg(if dark { wt(1.) } else { c(INK) }).text_color(if dark { c(INK) } else { wt(1.) }).text_size(px(12.)).line_height(px(17.)).font_weight(FontWeight::BOLD).text_center().child(short(lit))))
+                    .on_click(cx.listener(|t, _, _, cx| t.on_current(Op::Light, cx))),
+            );
+            if fit.w >= 740. {
+                play = play.child(btn("skip", "请求切歌", if dark { Tone::Night } else { Tone::Plain }).on_click(cx.listener(|t, _, _, cx| t.on_current(Op::Skip, cx))));
+            }
+        }
+        if fit.full() {
+            play = play.child(div().flex().items_center().gap(px(8.)).pr(px(8.)).child(icon("vol", 20., blue)).child(div().w(px(76.)).child(Slider::new(&self.vol).accessibility_label("我的音量"))));
+        }
+
+        let glass = div()
+            .occlude()
+            .flex()
+            .p(px(10.))
+            .bg(if dark { ca(0x16394A, 0.92) } else { ca(0xF3F8FA, 0.95) })
+            .border_1()
+            .border_color(if dark { wt(0.2) } else { wt(0.9) })
+            .shadow(shadow(18., 44., if dark { 0.4 } else { 0.2 }));
+        if fit.phone() {
+            div().absolute().left(px(10.)).right(px(10.)).bottom(px(10.)).child(glass.flex_col().gap(px(6.)).rounded(px(34.)).child(play).child(nav))
+        } else {
+            let line = div().w(px(1.)).h(px(28.)).flex_none().bg(if dark { wt(0.22) } else { ca(INK, 0.18) });
+            div().absolute().left_0().right_0().bottom(px(22.)).flex().justify_center().child(glass.items_center().gap(px(14.)).rounded_full().child(nav).child(line).child(play))
+        }
+    }
+}

@@ -1,0 +1,1915 @@
+{
+ "/api/w/nuser/account/get": {
+  "profile": {
+   "userId": 1101,
+   "nickname": "北岸",
+   "avatarUrl": ""
+  },
+  "code": 200
+ },
+ "/api/v3/discovery/recommend/songs": {
+  "data": {
+   "dailySongs": [
+    {
+     "id": 4101,
+     "name": "桥边的灯",
+     "ar": [
+      {
+       "id": 5101,
+       "name": "纸飞机"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "末班站台",
+      "picUrl": ""
+     },
+     "dt": 193000,
+     "privilege": {
+      "id": 4101,
+      "st": 0,
+      "pl": 320000
+     }
+    },
+    {
+     "id": 4102,
+     "name": "最后一班电车",
+     "ar": [
+      {
+       "id": 5102,
+       "name": "纸飞机"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "末班站台",
+      "picUrl": ""
+     },
+     "dt": 242000,
+     "privilege": {
+      "id": 4102,
+      "st": 0,
+      "pl": 320000
+     }
+    },
+    {
+     "id": 4103,
+     "name": "慢慢天亮",
+     "ar": [
+      {
+       "id": 5103,
+       "name": "林间电台"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "天亮以前",
+      "picUrl": ""
+     },
+     "dt": 221000,
+     "privilege": {
+      "id": 4103,
+      "st": 0,
+      "pl": 320000
+     }
+    },
+    {
+     "id": 4104,
+     "name": "海盐与旧信",
+     "ar": [
+      {
+       "id": 5104,
+       "name": "岛屿来信"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "退潮以前",
+      "picUrl": ""
+     },
+     "dt": 205000,
+     "privilege": {
+      "id": 4104,
+      "st": 0,
+      "pl": 320000
+     }
+    },
+    {
+     "id": 4105,
+     "name": "雨停之后",
+     "ar": [
+      {
+       "id": 5105,
+       "name": "白噪音小队"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "伞下四分钟",
+      "picUrl": ""
+     },
+     "dt": 240000,
+     "privilege": {
+      "id": 4105,
+      "st": 0,
+      "pl": 320000
+     }
+    },
+    {
+     "id": 4106,
+     "name": "林中小憩",
+     "ar": [
+      {
+       "id": 5106,
+       "name": "林间电台"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "天亮以前",
+      "picUrl": ""
+     },
+     "dt": 310000,
+     "privilege": {
+      "id": 4106,
+      "st": 0,
+      "pl": 320000
+     }
+    },
+    {
+     "id": 4107,
+     "name": "退潮以前",
+     "ar": [
+      {
+       "id": 5107,
+       "name": "岛屿来信"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "退潮以前",
+      "picUrl": ""
+     },
+     "dt": 178000,
+     "privilege": {
+      "id": 4107,
+      "st": 0,
+      "pl": 320000
+     }
+    },
+    {
+     "id": 4108,
+     "name": "伞下四分钟",
+     "ar": [
+      {
+       "id": 5108,
+       "name": "白噪音小队"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "伞下四分钟",
+      "picUrl": ""
+     },
+     "dt": 244000,
+     "privilege": {
+      "id": 4108,
+      "st": 0,
+      "pl": 0
+     }
+    },
+    {
+     "id": 4109,
+     "name": "天亮以前，在很长很长的站台上等一班不会来的电车",
+     "ar": [
+      {
+       "id": 5109,
+       "name": "林间电台"
+      },
+      {
+       "id": 5109,
+       "name": "纸飞机"
+      },
+      {
+       "id": 5109,
+       "name": "白噪音小队与朋友们"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "天亮以前（十周年纪念现场版）",
+      "picUrl": ""
+     },
+     "dt": 381000,
+     "privilege": {
+      "id": 4109,
+      "st": 0,
+      "pl": 320000
+     }
+    },
+    {
+     "id": 4110,
+     "name": "末班站台",
+     "ar": [
+      {
+       "id": 5110,
+       "name": "纸飞机"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "末班站台",
+      "picUrl": ""
+     },
+     "dt": 227000,
+     "privilege": {
+      "id": 4110,
+      "st": -200,
+      "pl": 0
+     }
+    }
+   ]
+  },
+  "code": 200
+ },
+ "/api/personalized/playlist": {
+  "result": [
+   {
+    "id": 9000,
+    "name": "夜里慢慢走",
+    "trackCount": 20,
+    "userId": 1101,
+    "coverImgUrl": "",
+    "picUrl": ""
+   },
+   {
+    "id": 9001,
+    "name": "通勤四十分钟",
+    "trackCount": 27,
+    "userId": 1101,
+    "coverImgUrl": "",
+    "picUrl": ""
+   },
+   {
+    "id": 9002,
+    "name": "海边备用",
+    "trackCount": 34,
+    "userId": 1101,
+    "coverImgUrl": "",
+    "picUrl": ""
+   },
+   {
+    "id": 9003,
+    "name": "早起的人",
+    "trackCount": 41,
+    "userId": 1101,
+    "coverImgUrl": "",
+    "picUrl": ""
+   },
+   {
+    "id": 9004,
+    "name": "房间里听来的",
+    "trackCount": 48,
+    "userId": 1101,
+    "coverImgUrl": "",
+    "picUrl": ""
+   },
+   {
+    "id": 9005,
+    "name": "下雨别催我",
+    "trackCount": 55,
+    "userId": 1101,
+    "coverImgUrl": "",
+    "picUrl": ""
+   }
+  ],
+  "code": 200
+ },
+ "/api/toplist": {
+  "list": [
+   {
+    "id": 9100,
+    "name": "飙升榜",
+    "updateFrequency": "每天更新",
+    "coverImgUrl": ""
+   },
+   {
+    "id": 9101,
+    "name": "新歌榜",
+    "updateFrequency": "每天更新",
+    "coverImgUrl": ""
+   },
+   {
+    "id": 9102,
+    "name": "热歌榜",
+    "updateFrequency": "每天更新",
+    "coverImgUrl": ""
+   }
+  ],
+  "code": 200
+ },
+ "/api/user/playlist": {
+  "playlist": [
+   {
+    "id": 9010,
+    "name": "北岸喜欢的音乐",
+    "trackCount": 326,
+    "userId": 1101,
+    "coverImgUrl": "",
+    "picUrl": ""
+   },
+   {
+    "id": 9011,
+    "name": "夜里慢慢走",
+    "trackCount": 97,
+    "userId": 1101,
+    "coverImgUrl": "",
+    "picUrl": ""
+   },
+   {
+    "id": 9012,
+    "name": "通勤四十分钟",
+    "trackCount": 104,
+    "userId": 1101,
+    "coverImgUrl": "",
+    "picUrl": ""
+   },
+   {
+    "id": 9013,
+    "name": "海边备用",
+    "trackCount": 111,
+    "userId": 1101,
+    "coverImgUrl": "",
+    "picUrl": ""
+   },
+   {
+    "id": 9014,
+    "name": "下雨别催我",
+    "trackCount": 118,
+    "userId": 1101,
+    "coverImgUrl": "",
+    "picUrl": ""
+   },
+   {
+    "id": 9015,
+    "name": "早起的人",
+    "trackCount": 125,
+    "userId": 1101,
+    "coverImgUrl": "",
+    "picUrl": ""
+   },
+   {
+    "id": 9016,
+    "name": "房间里听来的",
+    "trackCount": 132,
+    "userId": 1101,
+    "coverImgUrl": "",
+    "picUrl": ""
+   },
+   {
+    "id": 9017,
+    "name": "一个名字特别特别长用来检查省略号的歌单",
+    "trackCount": 139,
+    "userId": 1101,
+    "coverImgUrl": "",
+    "picUrl": ""
+   },
+   {
+    "id": 9030,
+    "name": "别人的歌单",
+    "trackCount": 230,
+    "userId": 1,
+    "coverImgUrl": "",
+    "picUrl": ""
+   },
+   {
+    "id": 9031,
+    "name": "睡前",
+    "trackCount": 237,
+    "userId": 1,
+    "coverImgUrl": "",
+    "picUrl": ""
+   }
+  ],
+  "code": 200
+ },
+ "/api/v3/song/detail": {
+  "songs": [
+   {
+    "id": 4101,
+    "name": "桥边的灯",
+    "ar": [
+     {
+      "id": 5101,
+      "name": "纸飞机"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "末班站台",
+     "picUrl": ""
+    },
+    "dt": 193000,
+    "privilege": {
+     "id": 4101,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4102,
+    "name": "最后一班电车",
+    "ar": [
+     {
+      "id": 5102,
+      "name": "纸飞机"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "末班站台",
+     "picUrl": ""
+    },
+    "dt": 242000,
+    "privilege": {
+     "id": 4102,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4103,
+    "name": "慢慢天亮",
+    "ar": [
+     {
+      "id": 5103,
+      "name": "林间电台"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "天亮以前",
+     "picUrl": ""
+    },
+    "dt": 221000,
+    "privilege": {
+     "id": 4103,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4104,
+    "name": "海盐与旧信",
+    "ar": [
+     {
+      "id": 5104,
+      "name": "岛屿来信"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "退潮以前",
+     "picUrl": ""
+    },
+    "dt": 205000,
+    "privilege": {
+     "id": 4104,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4105,
+    "name": "雨停之后",
+    "ar": [
+     {
+      "id": 5105,
+      "name": "白噪音小队"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "伞下四分钟",
+     "picUrl": ""
+    },
+    "dt": 240000,
+    "privilege": {
+     "id": 4105,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4106,
+    "name": "林中小憩",
+    "ar": [
+     {
+      "id": 5106,
+      "name": "林间电台"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "天亮以前",
+     "picUrl": ""
+    },
+    "dt": 310000,
+    "privilege": {
+     "id": 4106,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4107,
+    "name": "退潮以前",
+    "ar": [
+     {
+      "id": 5107,
+      "name": "岛屿来信"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "退潮以前",
+     "picUrl": ""
+    },
+    "dt": 178000,
+    "privilege": {
+     "id": 4107,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4108,
+    "name": "伞下四分钟",
+    "ar": [
+     {
+      "id": 5108,
+      "name": "白噪音小队"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "伞下四分钟",
+     "picUrl": ""
+    },
+    "dt": 244000,
+    "privilege": {
+     "id": 4108,
+     "st": 0,
+     "pl": 0
+    }
+   },
+   {
+    "id": 4109,
+    "name": "天亮以前，在很长很长的站台上等一班不会来的电车",
+    "ar": [
+     {
+      "id": 5109,
+      "name": "林间电台"
+     },
+     {
+      "id": 5109,
+      "name": "纸飞机"
+     },
+     {
+      "id": 5109,
+      "name": "白噪音小队与朋友们"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "天亮以前（十周年纪念现场版）",
+     "picUrl": ""
+    },
+    "dt": 381000,
+    "privilege": {
+     "id": 4109,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4110,
+    "name": "末班站台",
+    "ar": [
+     {
+      "id": 5110,
+      "name": "纸飞机"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "末班站台",
+     "picUrl": ""
+    },
+    "dt": 227000,
+    "privilege": {
+     "id": 4110,
+     "st": -200,
+     "pl": 0
+    }
+   }
+  ],
+  "privileges": [
+   {
+    "id": 4101,
+    "st": 0,
+    "pl": 320000
+   },
+   {
+    "id": 4102,
+    "st": 0,
+    "pl": 320000
+   },
+   {
+    "id": 4103,
+    "st": 0,
+    "pl": 320000
+   },
+   {
+    "id": 4104,
+    "st": 0,
+    "pl": 320000
+   },
+   {
+    "id": 4105,
+    "st": 0,
+    "pl": 320000
+   },
+   {
+    "id": 4106,
+    "st": 0,
+    "pl": 320000
+   },
+   {
+    "id": 4107,
+    "st": 0,
+    "pl": 320000
+   },
+   {
+    "id": 4108,
+    "st": 0,
+    "pl": 0
+   },
+   {
+    "id": 4109,
+    "st": 0,
+    "pl": 320000
+   },
+   {
+    "id": 4110,
+    "st": -200,
+    "pl": 0
+   }
+  ],
+  "code": 200
+ },
+ "/api/v6/playlist/detail": {
+  "playlist": {
+   "id": 9001,
+   "name": "夜里慢慢走",
+   "description": "散步时听的，不赶路，也不想说话。",
+   "creator": {
+    "nickname": "北岸"
+   },
+   "coverImgUrl": "",
+   "trackIds": [
+    {
+     "id": 4101
+    },
+    {
+     "id": 4102
+    },
+    {
+     "id": 4103
+    },
+    {
+     "id": 4104
+    },
+    {
+     "id": 4105
+    },
+    {
+     "id": 4106
+    },
+    {
+     "id": 4107
+    },
+    {
+     "id": 4108
+    },
+    {
+     "id": 4109
+    },
+    {
+     "id": 4110
+    }
+   ]
+  },
+  "code": 200
+ },
+ "/api/v1/artist/": {
+  "artist": {
+   "id": 5101,
+   "name": "纸飞机",
+   "musicSize": 38,
+   "picUrl": ""
+  },
+  "hotSongs": [
+   {
+    "id": 4101,
+    "name": "桥边的灯",
+    "ar": [
+     {
+      "id": 5101,
+      "name": "纸飞机"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "末班站台",
+     "picUrl": ""
+    },
+    "dt": 193000,
+    "privilege": {
+     "id": 4101,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4102,
+    "name": "最后一班电车",
+    "ar": [
+     {
+      "id": 5102,
+      "name": "纸飞机"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "末班站台",
+     "picUrl": ""
+    },
+    "dt": 242000,
+    "privilege": {
+     "id": 4102,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4103,
+    "name": "慢慢天亮",
+    "ar": [
+     {
+      "id": 5103,
+      "name": "林间电台"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "天亮以前",
+     "picUrl": ""
+    },
+    "dt": 221000,
+    "privilege": {
+     "id": 4103,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4104,
+    "name": "海盐与旧信",
+    "ar": [
+     {
+      "id": 5104,
+      "name": "岛屿来信"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "退潮以前",
+     "picUrl": ""
+    },
+    "dt": 205000,
+    "privilege": {
+     "id": 4104,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4105,
+    "name": "雨停之后",
+    "ar": [
+     {
+      "id": 5105,
+      "name": "白噪音小队"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "伞下四分钟",
+     "picUrl": ""
+    },
+    "dt": 240000,
+    "privilege": {
+     "id": 4105,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4106,
+    "name": "林中小憩",
+    "ar": [
+     {
+      "id": 5106,
+      "name": "林间电台"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "天亮以前",
+     "picUrl": ""
+    },
+    "dt": 310000,
+    "privilege": {
+     "id": 4106,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4107,
+    "name": "退潮以前",
+    "ar": [
+     {
+      "id": 5107,
+      "name": "岛屿来信"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "退潮以前",
+     "picUrl": ""
+    },
+    "dt": 178000,
+    "privilege": {
+     "id": 4107,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4108,
+    "name": "伞下四分钟",
+    "ar": [
+     {
+      "id": 5108,
+      "name": "白噪音小队"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "伞下四分钟",
+     "picUrl": ""
+    },
+    "dt": 244000,
+    "privilege": {
+     "id": 4108,
+     "st": 0,
+     "pl": 0
+    }
+   },
+   {
+    "id": 4109,
+    "name": "天亮以前，在很长很长的站台上等一班不会来的电车",
+    "ar": [
+     {
+      "id": 5109,
+      "name": "林间电台"
+     },
+     {
+      "id": 5109,
+      "name": "纸飞机"
+     },
+     {
+      "id": 5109,
+      "name": "白噪音小队与朋友们"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "天亮以前（十周年纪念现场版）",
+     "picUrl": ""
+    },
+    "dt": 381000,
+    "privilege": {
+     "id": 4109,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4110,
+    "name": "末班站台",
+    "ar": [
+     {
+      "id": 5110,
+      "name": "纸飞机"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "末班站台",
+     "picUrl": ""
+    },
+    "dt": 227000,
+    "privilege": {
+     "id": 4110,
+     "st": -200,
+     "pl": 0
+    }
+   }
+  ],
+  "code": 200
+ },
+ "/api/cloudsearch/pc": {
+  "result": {
+   "songs": [
+    {
+     "id": 4101,
+     "name": "桥边的灯",
+     "ar": [
+      {
+       "id": 5101,
+       "name": "纸飞机"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "末班站台",
+      "picUrl": ""
+     },
+     "dt": 193000,
+     "privilege": {
+      "id": 4101,
+      "st": 0,
+      "pl": 320000
+     }
+    },
+    {
+     "id": 4102,
+     "name": "最后一班电车",
+     "ar": [
+      {
+       "id": 5102,
+       "name": "纸飞机"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "末班站台",
+      "picUrl": ""
+     },
+     "dt": 242000,
+     "privilege": {
+      "id": 4102,
+      "st": 0,
+      "pl": 320000
+     }
+    },
+    {
+     "id": 4103,
+     "name": "慢慢天亮",
+     "ar": [
+      {
+       "id": 5103,
+       "name": "林间电台"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "天亮以前",
+      "picUrl": ""
+     },
+     "dt": 221000,
+     "privilege": {
+      "id": 4103,
+      "st": 0,
+      "pl": 320000
+     }
+    },
+    {
+     "id": 4104,
+     "name": "海盐与旧信",
+     "ar": [
+      {
+       "id": 5104,
+       "name": "岛屿来信"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "退潮以前",
+      "picUrl": ""
+     },
+     "dt": 205000,
+     "privilege": {
+      "id": 4104,
+      "st": 0,
+      "pl": 320000
+     }
+    },
+    {
+     "id": 4105,
+     "name": "雨停之后",
+     "ar": [
+      {
+       "id": 5105,
+       "name": "白噪音小队"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "伞下四分钟",
+      "picUrl": ""
+     },
+     "dt": 240000,
+     "privilege": {
+      "id": 4105,
+      "st": 0,
+      "pl": 320000
+     }
+    },
+    {
+     "id": 4106,
+     "name": "林中小憩",
+     "ar": [
+      {
+       "id": 5106,
+       "name": "林间电台"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "天亮以前",
+      "picUrl": ""
+     },
+     "dt": 310000,
+     "privilege": {
+      "id": 4106,
+      "st": 0,
+      "pl": 320000
+     }
+    },
+    {
+     "id": 4107,
+     "name": "退潮以前",
+     "ar": [
+      {
+       "id": 5107,
+       "name": "岛屿来信"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "退潮以前",
+      "picUrl": ""
+     },
+     "dt": 178000,
+     "privilege": {
+      "id": 4107,
+      "st": 0,
+      "pl": 320000
+     }
+    },
+    {
+     "id": 4108,
+     "name": "伞下四分钟",
+     "ar": [
+      {
+       "id": 5108,
+       "name": "白噪音小队"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "伞下四分钟",
+      "picUrl": ""
+     },
+     "dt": 244000,
+     "privilege": {
+      "id": 4108,
+      "st": 0,
+      "pl": 0
+     }
+    },
+    {
+     "id": 4109,
+     "name": "天亮以前，在很长很长的站台上等一班不会来的电车",
+     "ar": [
+      {
+       "id": 5109,
+       "name": "林间电台"
+      },
+      {
+       "id": 5109,
+       "name": "纸飞机"
+      },
+      {
+       "id": 5109,
+       "name": "白噪音小队与朋友们"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "天亮以前（十周年纪念现场版）",
+      "picUrl": ""
+     },
+     "dt": 381000,
+     "privilege": {
+      "id": 4109,
+      "st": 0,
+      "pl": 320000
+     }
+    },
+    {
+     "id": 4110,
+     "name": "末班站台",
+     "ar": [
+      {
+       "id": 5110,
+       "name": "纸飞机"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "末班站台",
+      "picUrl": ""
+     },
+     "dt": 227000,
+     "privilege": {
+      "id": 4110,
+      "st": -200,
+      "pl": 0
+     }
+    }
+   ],
+   "artists": [
+    {
+     "id": 5101,
+     "name": "纸飞机",
+     "picUrl": "",
+     "musicSize": 38
+    },
+    {
+     "id": 5102,
+     "name": "林间电台",
+     "picUrl": ""
+    }
+   ],
+   "playlists": [
+    {
+     "id": 9040,
+     "name": "深夜电台",
+     "trackCount": 300,
+     "userId": 1101,
+     "coverImgUrl": "",
+     "picUrl": ""
+    },
+    {
+     "id": 9041,
+     "name": "雨天",
+     "trackCount": 307,
+     "userId": 1101,
+     "coverImgUrl": "",
+     "picUrl": ""
+    },
+    {
+     "id": 9042,
+     "name": "散步",
+     "trackCount": 314,
+     "userId": 1101,
+     "coverImgUrl": "",
+     "picUrl": ""
+    }
+   ]
+  },
+  "code": 200
+ },
+ "/api/hotsearchlist/get": {
+  "data": [
+   {
+    "searchWord": "桥边的灯"
+   },
+   {
+    "searchWord": "白噪音小队"
+   },
+   {
+    "searchWord": "慢慢天亮"
+   },
+   {
+    "searchWord": "末班站台"
+   },
+   {
+    "searchWord": "岛屿来信"
+   },
+   {
+    "searchWord": "雨停之后"
+   },
+   {
+    "searchWord": "林中小憩"
+   },
+   {
+    "searchWord": "退潮以前"
+   }
+  ],
+  "code": 200
+ },
+ "/api/song/like/get": {
+  "ids": [
+   4101,
+   4102,
+   4104,
+   4106
+  ],
+  "code": 200
+ },
+ "/api/radio/like": {
+  "code": 200
+ },
+ "/api/song/lyric": {
+  "lrc": {
+   "lyric": "[00:00.00]（前奏）\n[00:18.00]河岸收起了 白天的伞\n[00:30.00]桥边的灯 先亮了一盏\n[00:41.00]水面把它 折成两半\n[00:52.00]你说再等等 最后的船\n[01:04.00]风把话吹得 很慢很慢\n[01:17.00]我们没有约好 要去哪\n[01:30.00]只是同一首歌 走到这\n[01:44.00]灯一盏一盏 替人回答"
+  },
+  "tlyric": {
+   "lyric": "[00:41.00]The water folds it in half\n[00:52.00]You said to wait for the last boat"
+  },
+  "code": 200
+ },
+ "/api/song/enhance/player/url/v1": {
+  "data": [
+   {
+    "url": ""
+   }
+  ],
+  "code": 200
+ },
+ "/api/v1/resource/comments/": {
+  "hotComments": [
+   {
+    "commentId": 0,
+    "user": {
+     "nickname": "南桥"
+    },
+    "content": "凌晨四点的路口，只有这首歌是亮的。",
+    "likedCount": 12834
+   },
+   {
+    "commentId": 1,
+    "user": {
+     "nickname": "小满"
+    },
+    "content": "第二段鼓进来的时候，天真的亮了。",
+    "likedCount": 64
+   },
+   {
+    "commentId": 2,
+    "user": {
+     "nickname": "十七"
+    },
+    "content": "送给所有还没睡和刚起床的人。",
+    "likedCount": 0
+   }
+  ],
+  "code": 200
+ },
+ "/api/v1/discovery/simiSong": {
+  "songs": [
+   {
+    "id": 4103,
+    "name": "慢慢天亮",
+    "ar": [
+     {
+      "id": 5103,
+      "name": "林间电台"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "天亮以前",
+     "picUrl": ""
+    },
+    "dt": 221000,
+    "privilege": {
+     "id": 4103,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4104,
+    "name": "海盐与旧信",
+    "ar": [
+     {
+      "id": 5104,
+      "name": "岛屿来信"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "退潮以前",
+     "picUrl": ""
+    },
+    "dt": 205000,
+    "privilege": {
+     "id": 4104,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4105,
+    "name": "雨停之后",
+    "ar": [
+     {
+      "id": 5105,
+      "name": "白噪音小队"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "伞下四分钟",
+     "picUrl": ""
+    },
+    "dt": 240000,
+    "privilege": {
+     "id": 4105,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4106,
+    "name": "林中小憩",
+    "ar": [
+     {
+      "id": 5106,
+      "name": "林间电台"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "天亮以前",
+     "picUrl": ""
+    },
+    "dt": 310000,
+    "privilege": {
+     "id": 4106,
+     "st": 0,
+     "pl": 320000
+    }
+   }
+  ],
+  "code": 200
+ },
+ "/api/msg/private/users": {
+  "msgs": [
+   {
+    "fromUser": {
+     "userId": 1102,
+     "nickname": "南桥",
+     "avatarUrl": ""
+    },
+    "toUser": {
+     "userId": 1101
+    },
+    "lastMsg": "{\"msg\": \"这首歌的专辑也值得听。\"}",
+    "newMsgCount": 2
+   },
+   {
+    "fromUser": {
+     "userId": 1103,
+     "nickname": "阿禾",
+     "avatarUrl": ""
+    },
+    "toUser": {
+     "userId": 1101
+    },
+    "lastMsg": "{\"msg\": \"今晚还开房间吗？\"}",
+    "newMsgCount": 0
+   },
+   {
+    "fromUser": {
+     "userId": 1104,
+     "nickname": "木木",
+     "avatarUrl": ""
+    },
+    "toUser": {
+     "userId": 1101
+    },
+    "lastMsg": "{\"msg\": \"雨停之后收到了\"}",
+    "newMsgCount": 0
+   },
+   {
+    "fromUser": {
+     "userId": 1105,
+     "nickname": "小满",
+     "avatarUrl": ""
+    },
+    "toUser": {
+     "userId": 1101
+    },
+    "lastMsg": "{\"msg\": \"晚安\"}",
+    "newMsgCount": 0
+   }
+  ],
+  "code": 200
+ },
+ "/api/msg/private/history": {
+  "msgs": [
+   {
+    "id": 1,
+    "fromUser": {
+     "userId": 1102,
+     "nickname": "南桥",
+     "avatarUrl": ""
+    },
+    "toUser": {
+     "userId": 1101
+    },
+    "time": 1700000060000,
+    "msg": "{\"msg\": \"昨天那个房间几点散的\"}"
+   },
+   {
+    "id": 2,
+    "fromUser": {
+     "userId": 1101,
+     "nickname": "北岸",
+     "avatarUrl": ""
+    },
+    "toUser": {
+     "userId": 1102
+    },
+    "time": 1700000120000,
+    "msg": "{\"msg\": \"快一点，最后剩我和小满\"}"
+   },
+   {
+    "id": 3,
+    "fromUser": {
+     "userId": 1102,
+     "nickname": "南桥",
+     "avatarUrl": ""
+    },
+    "toUser": {
+     "userId": 1101
+    },
+    "time": 1700000180000,
+    "msg": "{\"msg\": \"这首歌的专辑也值得听。\"}"
+   }
+  ],
+  "code": 200
+ },
+ "/api/msg/private/send": {
+  "code": 200
+ },
+ "/api/listen/together/multi/match/status/get": {
+  "data": {
+   "multiLtRoomSnapshot": {
+    "roomId": "room_demo",
+    "roomTagList": [
+     "民谣",
+     "流行"
+    ],
+    "multiRoomInfoDTO": {
+     "chatRoomId": "1",
+     "creatorId": 1101,
+     "roomBizType": 1
+    },
+    "multiLtRoomUserAgg": {
+     "onlineNums": 5,
+     "onlineUserInfos": [
+      {
+       "uid": 1101,
+       "nickname": "北岸",
+       "avatar": ""
+      },
+      {
+       "uid": 1102,
+       "nickname": "南桥",
+       "avatar": ""
+      },
+      {
+       "uid": 1103,
+       "nickname": "阿禾",
+       "avatar": ""
+      },
+      {
+       "uid": 1104,
+       "nickname": "木木",
+       "avatar": ""
+      },
+      {
+       "uid": 1105,
+       "nickname": "小满",
+       "avatar": ""
+      }
+     ]
+    },
+    "roomPlaySongInfo": {
+     "version": 5,
+     "playedTime": 45000,
+     "songDuration": 193000,
+     "playingSongZanCnt": 2,
+     "playSong": {
+      "songId": 4101,
+      "songBizId": "7101",
+      "songRcmdUid": 1101
+     }
+    }
+   }
+  },
+  "code": 200
+ },
+ "/api/listen/together/multi/match/heartbeat": {
+  "data": {
+   "heartBeatDuration": 10,
+   "roomPlaySongInfo": {
+    "version": 5,
+    "playedTime": 45000,
+    "songDuration": 193000,
+    "playingSongZanCnt": 2,
+    "playSong": {
+     "songId": 4101,
+     "songBizId": "7101",
+     "songRcmdUid": 1101
+    }
+   }
+  },
+  "code": 200
+ },
+ "/api/listen/together/multi/match/wait/song/list": {
+  "data": {
+   "songLists": [
+    {
+     "songInfo": {
+      "resourceId": "4101",
+      "bizId": "7101",
+      "title": "桥边的灯",
+      "artistName": [
+       "纸飞机"
+      ],
+      "coverUrl": "",
+      "upCnt": 0,
+      "zanCnt": 0,
+      "uped": false
+     },
+     "rcmdUid": 1101,
+     "nickname": "北岸"
+    },
+    {
+     "songInfo": {
+      "resourceId": "4101",
+      "bizId": "7102",
+      "title": "桥边的灯",
+      "artistName": [
+       "纸飞机"
+      ],
+      "coverUrl": "",
+      "upCnt": 3,
+      "zanCnt": 0,
+      "uped": true
+     },
+     "rcmdUid": 1102,
+     "nickname": "南桥"
+    },
+    {
+     "songInfo": {
+      "resourceId": "4102",
+      "bizId": "7103",
+      "title": "最后一班电车",
+      "artistName": [
+       "纸飞机"
+      ],
+      "coverUrl": "",
+      "upCnt": 1,
+      "zanCnt": 0,
+      "uped": false
+     },
+     "rcmdUid": 0,
+     "nickname": ""
+    },
+    {
+     "songInfo": {
+      "resourceId": "4103",
+      "bizId": "7104",
+      "title": "慢慢天亮",
+      "artistName": [
+       "林间电台"
+      ],
+      "coverUrl": "",
+      "upCnt": 1,
+      "zanCnt": 0,
+      "uped": false
+     },
+     "rcmdUid": 1103,
+     "nickname": "阿禾"
+    },
+    {
+     "songInfo": {
+      "resourceId": "4104",
+      "bizId": "7105",
+      "title": "海盐与旧信",
+      "artistName": [
+       "岛屿来信"
+      ],
+      "coverUrl": "",
+      "upCnt": 0,
+      "zanCnt": 0,
+      "uped": false
+     },
+     "rcmdUid": 1101,
+     "nickname": "北岸"
+    },
+    {
+     "songInfo": {
+      "resourceId": "4109",
+      "bizId": "7106",
+      "title": "天亮以前，在很长很长的站台上等一班不会来的电车",
+      "artistName": [
+       "林间电台",
+       "纸飞机",
+       "白噪音小队与朋友们"
+      ],
+      "coverUrl": "",
+      "upCnt": 0,
+      "zanCnt": 0,
+      "uped": false
+     },
+     "rcmdUid": 1104,
+     "nickname": "木木"
+    }
+   ]
+  },
+  "code": 200
+ },
+ "/api/listen/together/multi/match/played/song/list": {
+  "data": {
+   "songLists": [
+    {
+     "songInfo": {
+      "resourceId": "4106",
+      "bizId": "7001",
+      "title": "林中小憩",
+      "artistName": [
+       "林间电台"
+      ],
+      "coverUrl": "",
+      "upCnt": 0,
+      "zanCnt": 4,
+      "uped": false
+     },
+     "rcmdUid": 1102,
+     "nickname": "南桥"
+    },
+    {
+     "songInfo": {
+      "resourceId": "4107",
+      "bizId": "7002",
+      "title": "退潮以前",
+      "artistName": [
+       "岛屿来信"
+      ],
+      "coverUrl": "",
+      "upCnt": 0,
+      "zanCnt": 2,
+      "uped": false
+     },
+     "rcmdUid": 1103,
+     "nickname": "阿禾"
+    },
+    {
+     "songInfo": {
+      "resourceId": "4105",
+      "bizId": "7003",
+      "title": "雨停之后",
+      "artistName": [
+       "白噪音小队"
+      ],
+      "coverUrl": "",
+      "upCnt": 0,
+      "zanCnt": 3,
+      "uped": false
+     },
+     "rcmdUid": 1101,
+     "nickname": "北岸"
+    },
+    {
+     "songInfo": {
+      "resourceId": "4103",
+      "bizId": "7004",
+      "title": "慢慢天亮",
+      "artistName": [
+       "林间电台"
+      ],
+      "coverUrl": "",
+      "upCnt": 0,
+      "zanCnt": 0,
+      "uped": false
+     },
+     "rcmdUid": 0,
+     "nickname": ""
+    }
+   ]
+  },
+  "code": 200
+ },
+ "/api/listen/together/multi/match/room/user/list": {
+  "data": {
+   "multiLtRoomUserDTOList": [
+    {
+     "userId": 1101,
+     "nickname": "北岸",
+     "avatarUrl": "",
+     "rcmdSongCount": 6,
+     "likeCount": 9
+    },
+    {
+     "userId": 1102,
+     "nickname": "南桥",
+     "avatarUrl": "",
+     "rcmdSongCount": 5,
+     "likeCount": 7
+    },
+    {
+     "userId": 1103,
+     "nickname": "阿禾",
+     "avatarUrl": "",
+     "rcmdSongCount": 4,
+     "likeCount": 5
+    },
+    {
+     "userId": 1104,
+     "nickname": "木木",
+     "avatarUrl": "",
+     "rcmdSongCount": 3,
+     "likeCount": 3
+    },
+    {
+     "userId": 1105,
+     "nickname": "小满",
+     "avatarUrl": "",
+     "rcmdSongCount": 2,
+     "likeCount": 1
+    },
+    {
+     "userId": 1106,
+     "nickname": "十七",
+     "leave": true,
+     "rcmdSongCount": 1,
+     "likeCount": 0
+    }
+   ]
+  },
+  "code": 200
+ },
+ "/api/listen/together/multi/match/msg/history": {
+  "data": {
+   "records": [
+    {
+     "sendUid": 1102,
+     "nickname": "南桥",
+     "msgType": 0,
+     "sendTime": 1700000060000,
+     "imChatRoomMsgBody": {
+      "msg": "这首歌的专辑也值得听。"
+     }
+    },
+    {
+     "sendUid": 1103,
+     "nickname": "阿禾",
+     "msgType": 2,
+     "sendTime": 1700000120000,
+     "imChatRoomMsgBody": {
+      "mainStateText": "阿禾 推了《慢慢天亮》"
+     }
+    },
+    {
+     "sendUid": 1103,
+     "nickname": "阿禾",
+     "msgType": 0,
+     "sendTime": 1700000180000,
+     "imChatRoomMsgBody": {
+      "msg": "前奏一出来就安静了"
+     }
+    },
+    {
+     "sendUid": 1101,
+     "nickname": "北岸",
+     "msgType": 0,
+     "sendTime": 1700000240000,
+     "imChatRoomMsgBody": {
+      "msg": "下一首还是它，南桥又推了一遍"
+     }
+    },
+    {
+     "sendUid": 1104,
+     "nickname": "木木",
+     "msgType": 0,
+     "sendTime": 1700000300000,
+     "imChatRoomMsgBody": {
+      "msg": "那我把雨停之后排后面"
+     }
+    }
+   ]
+  },
+  "code": 200
+ },
+ "/api/listen/together/multi/match/song/operate": {
+  "code": 200,
+  "data": {
+   "result": true,
+   "failedCode": 0
+  }
+ },
+ "/api/listen/together/multi/match/exit": {
+  "data": {
+   "success": true
+  },
+  "code": 200
+ },
+ "/api/listen/together/multi/room/create": {
+  "data": {
+   "success": true,
+   "multiLtRoomSnapshot": {
+    "roomId": "room_demo",
+    "roomTagList": [
+     "民谣",
+     "流行"
+    ],
+    "multiRoomInfoDTO": {
+     "chatRoomId": "1",
+     "creatorId": 1101,
+     "roomBizType": 1
+    },
+    "multiLtRoomUserAgg": {
+     "onlineNums": 5,
+     "onlineUserInfos": [
+      {
+       "uid": 1101,
+       "nickname": "北岸",
+       "avatar": ""
+      },
+      {
+       "uid": 1102,
+       "nickname": "南桥",
+       "avatar": ""
+      },
+      {
+       "uid": 1103,
+       "nickname": "阿禾",
+       "avatar": ""
+      },
+      {
+       "uid": 1104,
+       "nickname": "木木",
+       "avatar": ""
+      },
+      {
+       "uid": 1105,
+       "nickname": "小满",
+       "avatar": ""
+      }
+     ]
+    },
+    "roomPlaySongInfo": {
+     "version": 5,
+     "playedTime": 45000,
+     "songDuration": 193000,
+     "playingSongZanCnt": 2,
+     "playSong": {
+      "songId": 4101,
+      "songBizId": "7101",
+      "songRcmdUid": 1101
+     }
+    }
+   }
+  },
+  "code": 200
+ },
+ "/api/middle/im/chatroom/send": {
+  "code": 200,
+  "data": {
+   "result": true,
+   "failedCode": 0
+  }
+ }
+}

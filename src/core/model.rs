@@ -1,0 +1,183 @@
+//! 从接口 JSON 取出界面需要的字段。缺字段时给空值，不猜测。
+use serde_json::Value;
+
+pub fn num(v: &Value) -> u64 {
+    v.as_u64().or_else(|| v.as_str()?.parse().ok()).unwrap_or(0)
+}
+pub fn text(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        _ => String::new(),
+    }
+}
+fn list(v: &Value) -> &[Value] {
+    v.as_array().map(Vec::as_slice).unwrap_or(&[])
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Song {
+    pub id: u64,
+    pub name: String,
+    pub artist: String,
+    pub artist_id: u64,
+    pub album: String,
+    pub cover: String,
+    pub ms: u64,
+    /// 无音源（下架或地区限制）
+    pub dead: bool,
+    /// 当前账号只能试听
+    pub trial: bool,
+}
+
+impl Song {
+    pub fn parse(v: &Value, privilege: Option<&Value>) -> Self {
+        let ar = if v["ar"].is_array() { &v["ar"] } else { &v["artists"] };
+        let al = if v["al"].is_object() { &v["al"] } else { &v["album"] };
+        let p = privilege.or_else(|| v.get("privilege")).filter(|p| p.is_object());
+        let st = p.map_or(0, |p| p["st"].as_i64().unwrap_or(0));
+        let pl = p.map_or(1, |p| num(&p["pl"]));
+        Self {
+            id: num(&v["id"]),
+            name: text(&v["name"]),
+            artist: list(ar).iter().map(|a| text(&a["name"])).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" / "),
+            artist_id: list(ar).first().map_or(0, |a| num(&a["id"])),
+            album: text(&al["name"]),
+            cover: text(&al["picUrl"]),
+            ms: num(if v["dt"].is_null() { &v["duration"] } else { &v["dt"] }),
+            dead: st < 0,
+            trial: st >= 0 && pl == 0,
+        }
+    }
+    pub fn many(songs: &Value, privileges: &Value) -> Vec<Self> {
+        list(songs)
+            .iter()
+            .map(|s| Self::parse(s, list(privileges).iter().find(|p| p["id"] == s["id"])))
+            .filter(|s| s.id != 0)
+            .collect()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Card {
+    pub id: u64,
+    pub name: String,
+    pub note: String,
+    pub cover: String,
+}
+
+impl Card {
+    pub fn many(v: &Value, note: impl Fn(&Value) -> String) -> Vec<Self> {
+        list(v)
+            .iter()
+            .map(|c| Self {
+                id: num(&c["id"]),
+                name: text(&c["name"]),
+                note: note(c),
+                cover: ["coverImgUrl", "picUrl", "img1v1Url"].iter().map(|k| text(&c[*k])).find(|s| !s.is_empty()).unwrap_or_default(),
+            })
+            .filter(|c| c.id != 0)
+            .collect()
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Playlist {
+    pub card: Card,
+    pub owner: String,
+    pub about: String,
+    /// 尚未取详情的歌曲
+    pub rest: Vec<u64>,
+    pub total: usize,
+    pub songs: Vec<Song>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Comment {
+    pub id: u64,
+    pub who: String,
+    pub text: String,
+    pub likes: u64,
+    pub liked: bool,
+}
+
+impl Comment {
+    pub fn many(v: &Value) -> Vec<Self> {
+        list(v)
+            .iter()
+            .map(|c| Self {
+                id: num(&c["commentId"]),
+                who: text(&c["user"]["nickname"]),
+                text: text(&c["content"]),
+                likes: num(&c["likedCount"]),
+                liked: c["liked"].as_bool().unwrap_or(false),
+            })
+            .collect()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Chat {
+    pub uid: u64,
+    pub who: String,
+    pub avatar: String,
+    pub last: String,
+    pub unread: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Message {
+    pub id: u64,
+    pub mine: bool,
+    pub text: String,
+    pub time: u64,
+}
+
+/// 私信内容：文字直接显示；资源类只给出可确认的名称
+pub fn message_text(raw: &Value) -> String {
+    let parsed;
+    let v = match raw {
+        Value::String(s) => {
+            parsed = serde_json::from_str::<Value>(s).unwrap_or_else(|_| Value::String(s.clone()));
+            &parsed
+        }
+        v => v,
+    };
+    let t = text(&v["msg"]);
+    for (key, label) in [("song", "歌曲"), ("album", "专辑"), ("playlist", "歌单"), ("artist", "歌手")] {
+        let name = text(&v[key]["name"]);
+        if !name.is_empty() {
+            return format!("[{label}] {name}");
+        }
+    }
+    if !t.is_empty() { t } else if let Value::String(s) = v { s.clone() } else { "[暂不支持显示的消息]".into() }
+}
+
+pub fn clock(ms: u64) -> String {
+    let s = ms / 1000;
+    format!("{}:{:02}", s / 60, s % 60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn song_flags() {
+        let v = json!({"id": "9007199254740993", "name": "n", "ar": [{"id": 1, "name": "a"}, {"name": "b"}], "al": {"name": "x", "picUrl": "u"}, "dt": 61000});
+        let s = Song::parse(&v, Some(&json!({"st": -200, "pl": 0})));
+        assert_eq!((s.id, s.artist.as_str(), s.dead, s.trial), (9007199254740993, "a / b", true, false));
+        assert!(Song::parse(&v, Some(&json!({"st": 0, "pl": 0}))).trial);
+        assert!(!Song::parse(&v, None).trial);
+        assert_eq!(clock(s.ms), "1:01");
+    }
+
+    #[test]
+    fn messages() {
+        assert_eq!(message_text(&json!("{\"msg\":\"你好\"}")), "你好");
+        assert_eq!(message_text(&json!({"album": {"name": "沿河散步"}})), "[专辑] 沿河散步");
+        assert_eq!(message_text(&json!("纯文字")), "纯文字");
+        assert_eq!(message_text(&json!({"type": 9})), "[暂不支持显示的消息]");
+    }
+}

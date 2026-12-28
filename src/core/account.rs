@@ -1,0 +1,90 @@
+//! 本机保存的登录。凭据只在这里读写，不打印、不进日志。
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, fs, path::PathBuf, process::Command};
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Account {
+    pub uid: String,
+    pub nickname: String,
+    #[serde(default, rename = "savedAt")]
+    pub saved_at: String,
+    cookies: BTreeMap<String, String>,
+}
+
+// 手写 Debug：避免凭据随调试输出泄露
+impl std::fmt::Debug for Account {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Account").field("nickname", &self.nickname).finish_non_exhaustive()
+    }
+}
+
+impl Account {
+    pub fn new(uid: String, nickname: String, cookies: BTreeMap<String, String>) -> Self {
+        Self { uid, nickname, saved_at: String::new(), cookies }
+    }
+    pub fn uid_num(&self) -> u64 {
+        self.uid.parse().unwrap_or(0)
+    }
+    pub(crate) fn cookie_header(&self) -> String {
+        self.cookies.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; ")
+    }
+}
+
+pub fn data_dir() -> PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    base.join("music-party")
+}
+
+fn store() -> PathBuf {
+    data_dir().join("accounts")
+}
+
+/// 槽位名只取 a–z，避免拼出目录之外的路径
+fn file(slot: &str) -> Result<PathBuf> {
+    if slot.is_empty() || !slot.bytes().all(|b| b.is_ascii_lowercase()) {
+        bail!("账号槽位名无效");
+    }
+    Ok(store().join(format!("{slot}.json")))
+}
+
+pub fn load(slot: &str) -> Result<Account> {
+    let text = fs::read_to_string(file(slot)?).context("没有保存的登录")?;
+    serde_json::from_str(&text).context("登录文件损坏")
+}
+
+/// 所有已保存的账号，按槽位排序
+pub fn list() -> Vec<(String, Account)> {
+    let Ok(dir) = fs::read_dir(store()) else { return vec![] };
+    let mut out: Vec<_> = dir
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.strip_suffix(".json").map(str::to_owned))
+        .filter_map(|slot| load(&slot).ok().map(|a| (slot, a)))
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+/// 保存：同一账号沿用原槽位；目录只允许当前 Windows 用户访问。
+pub fn save(acc: &Account) -> Result<String> {
+    let known = list();
+    let slot = known.iter().find(|(_, a)| a.uid == acc.uid).map(|(s, _)| s.clone()).or_else(|| {
+        ('a'..='z').map(String::from).find(|s| !known.iter().any(|(k, _)| k == s) && !store().join(format!("{s}.json")).exists())
+    });
+    let slot = slot.context("账号已满")?;
+    let dir = store();
+    fs::create_dir_all(&dir)?;
+    #[cfg(windows)]
+    {
+        let who = format!("{}\\{}", std::env::var("USERDOMAIN")?, std::env::var("USERNAME")?);
+        let ok = Command::new("icacls").arg(&dir).args(["/inheritance:r", "/grant:r", &format!("{who}:(OI)(CI)F")]).output()?.status.success();
+        if !ok {
+            bail!("无法限制登录目录的访问权限，未保存");
+        }
+    }
+    let path = file(&slot)?;
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, serde_json::to_vec_pretty(acc)?)?;
+    fs::rename(&tmp, &path)?;
+    Ok(slot)
+}

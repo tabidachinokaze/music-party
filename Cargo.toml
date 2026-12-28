@@ -1,0 +1,43 @@
+[package]
+name = "music-party"
+version = "0.1.0"
+edition = "2024"
+autobins = false
+default-run = "music-party"
+
+[features]
+# 供界面核对使用：把窗口渲染成图片
+shot = ["gpui-kit/driver"]
+
+[dependencies]
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+qrcode = { version = "0.14", default-features = false }
+rand = "0.10"
+gpui-kit = "1.2"
+ncm-api-rs = { git = "https://github.com/linyisu/ncm-api-rs", rev = "582f7b76b83ac8ce50e3ad760a074c16bf7a0af3" }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rodio = "0.23"
+anyhow = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+
+[lib]
+name = "music_party"
+path = "src/lib.rs"
+
+[[bin]]
+name = "music-party"
+path = "src/main.rs"
+
+[[bin]]
+name = "mp-check"
+path = "src/bin/check.rs"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 1
+debug = false

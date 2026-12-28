@@ -1,0 +1,236 @@
+//! 多人房间的状态与时间线。以服务端为准：较旧的版本不覆盖较新的。
+use super::model::{num, text};
+use serde_json::Value;
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Member {
+    pub uid: u64,
+    pub name: String,
+    pub avatar: String,
+    pub pushed: u64,
+    pub likes: u64,
+    pub left: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pick {
+    pub song_id: u64,
+    pub biz_id: u64,
+    pub title: String,
+    pub artist: String,
+    pub cover: String,
+    pub by: String,
+    pub by_uid: u64,
+    pub ups: u64,
+    pub upped: bool,
+    pub lit: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Timeline {
+    pub song_id: u64,
+    pub biz_id: u64,
+    pub by_uid: u64,
+    pub version: u64,
+    pub total_ms: u64,
+    pub lit: u64,
+    played: u64,
+    sampled: Instant,
+}
+
+impl Timeline {
+    pub fn parse(v: &Value, sampled: Instant) -> Option<Self> {
+        let p = &v["playSong"];
+        let song_id = num(&p["songId"]);
+        (song_id != 0).then(|| Self {
+            song_id,
+            biz_id: num(&p["songBizId"]),
+            by_uid: num(&p["songRcmdUid"]),
+            version: num(&v["version"]),
+            total_ms: num(&v["songDuration"]),
+            lit: num(&v["playingSongZanCnt"]),
+            played: num(&v["playedTime"]),
+            sampled,
+        })
+    }
+    /// 房间此刻的播放位置
+    pub fn position(&self, now: Instant) -> u64 {
+        let ms = self.played + now.saturating_duration_since(self.sampled).as_millis() as u64;
+        if self.total_ms > 0 { ms.min(self.total_ms) } else { ms }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Room {
+    pub id: String,
+    pub chat_id: String,
+    pub owner: u64,
+    pub private: bool,
+    pub tags: Vec<String>,
+    pub online: u64,
+    pub members: Vec<Member>,
+    pub now: Option<Timeline>,
+    pub queue: Vec<Pick>,
+    pub played: Vec<Pick>,
+}
+
+impl Room {
+    pub fn parse(snap: &Value, sampled: Instant) -> Option<Self> {
+        let id = text(&snap["roomId"]);
+        let (info, agg) = (&snap["multiRoomInfoDTO"], &snap["multiLtRoomUserAgg"]);
+        (!id.is_empty()).then(|| Self {
+            id,
+            chat_id: text(&info["chatRoomId"]),
+            owner: num(&info["creatorId"]),
+            private: num(&info["roomBizType"]) == 1,
+            tags: snap["roomTagList"].as_array().map(|t| t.iter().map(text).collect()).unwrap_or_default(),
+            online: num(&agg["onlineNums"]),
+            members: agg["onlineUserInfos"].as_array().map(|m| m.iter().map(|u| Member { uid: num(&u["uid"]), name: text(&u["nickname"]), avatar: text(&u["avatar"]), ..Default::default() }).collect()).unwrap_or_default(),
+            now: Timeline::parse(&snap["roomPlaySongInfo"], sampled),
+            queue: vec![],
+            played: vec![],
+        })
+    }
+
+    /// 返回是否换歌。版本较旧的结果丢弃；同版本取采样较新的。
+    pub fn apply(&mut self, t: Timeline) -> bool {
+        if let Some(old) = &self.now {
+            if t.version < old.version || (t.version == old.version && t.sampled < old.sampled) {
+                return false;
+            }
+        }
+        let changed = self.now.as_ref().map(|o| o.biz_id) != Some(t.biz_id);
+        self.now = Some(t);
+        changed
+    }
+
+    /// 待播：服务端首批可能含正在播放的那条，按推荐 ID 去掉
+    pub fn upcoming(&self) -> impl Iterator<Item = &Pick> {
+        let cur = self.now.as_ref().map(|n| n.biz_id);
+        self.queue.iter().filter(move |p| Some(p.biz_id) != cur)
+    }
+
+    pub fn invite_url(&self, me: u64) -> String {
+        format!("https://st.music.163.com/listen-together/multishare/index.html?roomId={}&inviterUid={me}&isFLT=false", self.id)
+    }
+}
+
+pub fn picks(v: &Value) -> Vec<Pick> {
+    v.as_array()
+        .map(|l| {
+            l.iter()
+                .map(|x| {
+                    let s = &x["songInfo"];
+                    Pick {
+                        song_id: num(&s["resourceId"]),
+                        biz_id: num(&s["bizId"]),
+                        title: text(&s["title"]),
+                        artist: s["artistName"].as_array().map(|a| a.iter().map(text).collect::<Vec<_>>().join(" / ")).unwrap_or_default(),
+                        cover: text(&s["coverUrl"]),
+                        by: text(&x["nickname"]),
+                        by_uid: num(&x["rcmdUid"]),
+                        ups: num(&s["upCnt"]),
+                        upped: s["uped"].as_bool().or(x["uped"].as_bool()).unwrap_or(false),
+                        lit: num(&s["zanCnt"]),
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub fn members(v: &Value) -> Vec<Member> {
+    v.as_array()
+        .map(|l| {
+            l.iter()
+                .map(|u| Member { uid: num(&u["userId"]), name: text(&u["nickname"]), avatar: text(&u["avatarUrl"]), pushed: num(&u["rcmdSongCount"]), likes: num(&u["likeCount"]), left: u["leave"].as_bool().unwrap_or(false) })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Talk {
+    pub uid: u64,
+    pub who: String,
+    pub text: String,
+    pub time: u64,
+    /// 推歌、互动、通告等系统类记录
+    pub event: bool,
+}
+
+/// 房间聊天记录，旧的在前
+pub fn talks(v: &Value, me: u64) -> Vec<Talk> {
+    let mut out: Vec<_> = v
+        .as_array()
+        .map(|l| {
+            l.iter()
+                .filter(|r| r["onlyCanSeeUserIds"].as_array().is_none_or(|a| a.is_empty() || a.iter().any(|u| num(u) == me)))
+                .filter_map(|r| {
+                    let b = &r["imChatRoomMsgBody"];
+                    let t = ["msg", "mainStateText", "text"].iter().map(|k| text(&b[*k])).find(|s| !s.is_empty())?;
+                    Some(Talk { uid: num(&r["sendUid"]), who: text(&r["nickname"]), text: t, time: num(&r["sendTime"]), event: num(&r["msgType"]) != 0 })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    out.sort_by_key(|t| t.time);
+    out
+}
+
+/// 歌曲操作是否成功（文档“规则 A”与切歌、推歌的确认条件）
+pub fn accepted(data: &Value) -> bool {
+    data["result"].as_bool() != Some(false) && (data["failedCode"].as_i64() == Some(0) || data["result"].as_bool() == Some(true))
+}
+
+pub fn heartbeat_every(v: &Value) -> Duration {
+    Duration::from_secs(num(&v["heartBeatDuration"]).clamp(3, 30))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn t(version: u64, biz: u64, played: u64, at: Instant) -> Timeline {
+        Timeline::parse(&json!({"playSong": {"songId": 1, "songBizId": biz}, "version": version, "playedTime": played, "songDuration": 10_000}), at).unwrap()
+    }
+
+    #[test]
+    fn stale_timeline_is_ignored() {
+        let now = Instant::now();
+        let mut r = Room::parse(&json!({"roomId": "r", "roomPlaySongInfo": {}}), now).unwrap();
+        assert!(r.apply(t(5, 50, 1000, now)));
+        assert!(!r.apply(t(4, 40, 0, now + Duration::from_secs(9))));
+        assert_eq!(r.now.as_ref().unwrap().biz_id, 50);
+        assert!(!r.apply(t(5, 50, 3000, now + Duration::from_secs(2))));
+        assert!(r.apply(t(6, 60, 0, now)));
+    }
+
+    #[test]
+    fn position_stops_at_end() {
+        let now = Instant::now();
+        let x = t(1, 1, 9_000, now);
+        assert_eq!(x.position(now + Duration::from_millis(400)), 9_400);
+        assert_eq!(x.position(now + Duration::from_secs(60)), 10_000);
+    }
+
+    #[test]
+    fn upcoming_drops_only_current_pick() {
+        let now = Instant::now();
+        let mut r = Room::parse(&json!({"roomId": "r"}), now).unwrap();
+        r.queue = picks(&json!([{"songInfo": {"resourceId": 1, "bizId": 7101}}, {"songInfo": {"resourceId": "1", "bizId": "7102"}}]));
+        r.apply(t(1, 7101, 0, now));
+        assert_eq!(r.upcoming().map(|p| p.biz_id).collect::<Vec<_>>(), [7102]);
+    }
+
+    #[test]
+    fn write_results() {
+        assert!(accepted(&json!({"failedCode": 0})));
+        assert!(accepted(&json!({"result": true, "failedCode": 0})));
+        assert!(!accepted(&json!({"result": false, "failedCode": 0})));
+        assert!(!accepted(&json!({"failedCode": 3})));
+        assert!(!accepted(&json!({})));
+    }
+}

@@ -1,0 +1,1876 @@
+{
+  "description": "虚构的独立请求和响应节选。按 operation 与文档锚点对应。params 为编码前的业务参数，其中声明为 JSON 字符串的字段已完成内层编码。ID 保留精度。占位符不可用于真实请求。response 为 null 表示没有可靠的响应样本。",
+  "requests": {
+    "qr-key": {
+      "operation": "qr-key",
+      "method": "POST",
+      "path": "/api/login/qrcode/unikey",
+      "params": {
+        "type": 3
+      },
+      "response": {
+        "code": 200,
+        "unikey": "demo-qr-key"
+      }
+    },
+    "qr-check": {
+      "operation": "qr-check",
+      "method": "POST",
+      "path": "/api/login/qrcode/client/login",
+      "params": {
+        "key": "demo-qr-key",
+        "type": 3
+      },
+      "response": {
+        "code": 803
+      }
+    },
+    "account": {
+      "operation": "account",
+      "method": "POST",
+      "path": "/api/w/nuser/account/get",
+      "params": {},
+      "response": {
+        "code": 200,
+        "profile": {
+          "userId": "1101",
+          "nickname": "北岸",
+          "avatarUrl": ""
+        }
+      }
+    },
+    "logout": {
+      "operation": "logout",
+      "method": "POST",
+      "path": "/api/logout",
+      "params": {},
+      "response": null
+    },
+    "search": {
+      "operation": "search",
+      "method": "POST",
+      "path": "/api/cloudsearch/pc",
+      "params": {
+        "s": "桥边",
+        "type": 1,
+        "limit": 30,
+        "offset": 0,
+        "total": true
+      },
+      "response": {
+        "code": 200,
+        "result": {
+          "songs": [
+            {
+              "id": "4101",
+              "name": "桥边的灯",
+              "ar": [
+                {
+                  "id": "5101",
+                  "name": "纸飞机"
+                }
+              ],
+              "al": {
+                "id": "3101",
+                "name": "沿河散步",
+                "picUrl": ""
+              },
+              "dt": 193000
+            }
+          ],
+          "songCount": 1
+        }
+      }
+    },
+    "search-artists": {
+      "operation": "search",
+      "method": "POST",
+      "path": "/api/cloudsearch/pc",
+      "params": {
+        "s": "纸飞机",
+        "type": 100,
+        "limit": 30,
+        "offset": 0,
+        "total": true
+      },
+      "response": {
+        "code": 200,
+        "result": {
+          "artists": [
+            {
+              "id": "5101",
+              "name": "纸飞机",
+              "alias": [],
+              "picUrl": ""
+            }
+          ],
+          "artistCount": 1
+        }
+      }
+    },
+    "search-playlists": {
+      "operation": "search",
+      "method": "POST",
+      "path": "/api/cloudsearch/pc",
+      "params": {
+        "s": "散步",
+        "type": 1000,
+        "limit": 30,
+        "offset": 0,
+        "total": true
+      },
+      "response": {
+        "code": 200,
+        "result": {
+          "playlists": [
+            {
+              "id": "2101",
+              "name": "散步歌单",
+              "coverImgUrl": "",
+              "trackCount": 2,
+              "creator": {
+                "userId": "1101",
+                "nickname": "北岸",
+                "avatarUrl": ""
+              },
+              "specialType": 0
+            }
+          ],
+          "playlistCount": 1
+        }
+      }
+    },
+    "songs": {
+      "operation": "songs",
+      "method": "POST",
+      "path": "/api/v3/song/detail",
+      "params": {
+        "c": "[{\"id\":4101},{\"id\":4102}]"
+      },
+      "response": {
+        "code": 200,
+        "songs": [
+          {
+            "id": "4101",
+            "name": "桥边的灯",
+            "ar": [
+              {
+                "id": "5101",
+                "name": "纸飞机"
+              }
+            ],
+            "al": {
+              "id": "3101",
+              "name": "沿河散步",
+              "picUrl": ""
+            },
+            "dt": 193000
+          },
+          {
+            "id": "4102",
+            "name": "最后一班电车",
+            "ar": [
+              {
+                "id": "5101",
+                "name": "纸飞机"
+              }
+            ],
+            "al": {
+              "id": "3101",
+              "name": "沿河散步",
+              "picUrl": ""
+            },
+            "dt": 216000
+          }
+        ]
+      }
+    },
+    "audio": {
+      "operation": "audio",
+      "method": "POST",
+      "path": "/api/song/enhance/player/url/v1",
+      "params": {
+        "ids": "[4101]",
+        "level": "standard",
+        "encodeType": "flac"
+      },
+      "response": {
+        "code": 200,
+        "data": [
+          {
+            "id": "4101",
+            "url": "https://example.invalid/audio/4101",
+            "freeTrialInfo": null
+          }
+        ]
+      }
+    },
+    "audio-unavailable": {
+      "operation": "audio",
+      "method": "POST",
+      "path": "/api/song/enhance/player/url/v1",
+      "params": {
+        "ids": "[4102]",
+        "level": "standard",
+        "encodeType": "flac"
+      },
+      "response": {
+        "code": 200,
+        "data": [
+          {
+            "id": "4102",
+            "url": null,
+            "freeTrialInfo": null
+          }
+        ]
+      }
+    },
+    "audio-legacy": {
+      "operation": "audio-legacy",
+      "method": "POST",
+      "path": "/api/song/enhance/player/url",
+      "params": {
+        "ids": "[\"4101\"]",
+        "br": 320000
+      },
+      "response": {
+        "code": 200,
+        "data": [
+          {
+            "id": "4101",
+            "url": "https://example.invalid/audio/4101",
+            "freeTrialInfo": null
+          }
+        ]
+      }
+    },
+    "lyrics": {
+      "operation": "lyrics",
+      "method": "POST",
+      "path": "/api/song/lyric",
+      "params": {
+        "id": "4101",
+        "tv": -1,
+        "lv": -1,
+        "rv": -1,
+        "kv": -1,
+        "_nmclfl": 1
+      },
+      "response": {
+        "code": 200,
+        "lrc": {
+          "lyric": "[00:00.00]桥上的风\n[00:42.00]点亮了岸边的灯"
+        },
+        "tlyric": {
+          "lyric": "[00:00.00]The wind on the bridge\n[00:42.00]Lights the lamps along the riverbank"
+        }
+      }
+    },
+    "playlists": {
+      "operation": "playlists",
+      "method": "POST",
+      "path": "/api/user/playlist",
+      "params": {
+        "uid": "1101",
+        "limit": 50,
+        "offset": 0,
+        "includeVideo": true
+      },
+      "response": {
+        "code": 200,
+        "playlist": [
+          {
+            "id": "2101",
+            "name": "散步歌单",
+            "coverImgUrl": "",
+            "trackCount": 2,
+            "creator": {
+              "userId": "1101",
+              "nickname": "北岸",
+              "avatarUrl": ""
+            },
+            "specialType": 0
+          },
+          {
+            "id": "2102",
+            "name": "北岸喜欢的音乐",
+            "coverImgUrl": "",
+            "trackCount": 1,
+            "creator": {
+              "userId": "1101",
+              "nickname": "北岸",
+              "avatarUrl": ""
+            },
+            "specialType": 5
+          }
+        ],
+        "more": false
+      }
+    },
+    "playlist": {
+      "operation": "playlist",
+      "method": "POST",
+      "path": "/api/v6/playlist/detail",
+      "params": {
+        "id": "2101",
+        "n": 100000,
+        "s": 8
+      },
+      "response": {
+        "code": 200,
+        "playlist": {
+          "id": "2101",
+          "name": "散步歌单",
+          "coverImgUrl": "",
+          "trackCount": 2,
+          "creator": {
+            "userId": "1101",
+            "nickname": "北岸",
+            "avatarUrl": ""
+          },
+          "specialType": 0,
+          "trackIds": [
+            {
+              "id": "4102"
+            },
+            {
+              "id": "4101"
+            }
+          ]
+        }
+      }
+    },
+    "playlist-add": {
+      "operation": "playlist-add",
+      "method": "POST",
+      "path": "/api/playlist/manipulate/tracks",
+      "params": {
+        "op": "add",
+        "pid": "2103",
+        "trackIds": "[\"4102\"]",
+        "imme": "true"
+      },
+      "response": {
+        "code": 200
+      }
+    },
+    "albums": {
+      "operation": "albums",
+      "method": "POST",
+      "path": "/api/album/sublist",
+      "params": {
+        "limit": 50,
+        "offset": 0,
+        "total": true
+      },
+      "response": {
+        "code": 200,
+        "data": [
+          {
+            "id": "3101",
+            "name": "沿河散步",
+            "picUrl": "",
+            "artists": [
+              {
+                "id": "5101",
+                "name": "纸飞机"
+              }
+            ],
+            "size": 2
+          }
+        ],
+        "count": 1,
+        "hasMore": false
+      }
+    },
+    "album": {
+      "operation": "album",
+      "method": "POST",
+      "path": "/api/v1/album/{id}",
+      "params": {},
+      "response": {
+        "code": 200,
+        "album": {
+          "id": "3101",
+          "name": "沿河散步",
+          "picUrl": ""
+        },
+        "songs": [
+          {
+            "id": "4101",
+            "name": "桥边的灯",
+            "ar": [
+              {
+                "id": "5101",
+                "name": "纸飞机"
+              }
+            ],
+            "al": {
+              "id": "3101",
+              "name": "沿河散步",
+              "picUrl": ""
+            },
+            "dt": 193000
+          },
+          {
+            "id": "4102",
+            "name": "最后一班电车",
+            "ar": [
+              {
+                "id": "5101",
+                "name": "纸飞机"
+              }
+            ],
+            "al": {
+              "id": "3101",
+              "name": "沿河散步",
+              "picUrl": ""
+            },
+            "dt": 216000
+          }
+        ]
+      },
+      "pathParams": {
+        "id": "3101"
+      }
+    },
+    "artist-songs": {
+      "operation": "artist-songs",
+      "method": "POST",
+      "path": "/api/v1/artist/songs",
+      "params": {
+        "id": "5101",
+        "private_cloud": "true",
+        "work_type": 1,
+        "order": "hot",
+        "offset": 0,
+        "limit": 100
+      },
+      "response": {
+        "code": 200,
+        "songs": [
+          {
+            "id": "4101",
+            "name": "桥边的灯",
+            "ar": [
+              {
+                "id": "5101",
+                "name": "纸飞机"
+              }
+            ],
+            "al": {
+              "id": "3101",
+              "name": "沿河散步",
+              "picUrl": ""
+            },
+            "dt": 193000
+          },
+          {
+            "id": "4102",
+            "name": "最后一班电车",
+            "ar": [
+              {
+                "id": "5101",
+                "name": "纸飞机"
+              }
+            ],
+            "al": {
+              "id": "3101",
+              "name": "沿河散步",
+              "picUrl": ""
+            },
+            "dt": 216000
+          }
+        ],
+        "total": 2,
+        "more": false
+      }
+    },
+    "likes": {
+      "operation": "likes",
+      "method": "POST",
+      "path": "/api/song/like/get",
+      "params": {
+        "uid": "1101"
+      },
+      "response": {
+        "code": 200,
+        "ids": [
+          "4101"
+        ]
+      }
+    },
+    "like": {
+      "operation": "like",
+      "method": "POST",
+      "path": "/api/radio/like",
+      "params": {
+        "trackId": "4102",
+        "like": true,
+        "alg": "itembased",
+        "time": "3"
+      },
+      "response": {
+        "code": 200
+      }
+    },
+    "preview": {
+      "operation": "preview",
+      "method": "POST",
+      "path": "/api/listen/together/multi/landing/info/get",
+      "params": {
+        "roomId": "room_demo",
+        "inviterUid": "1102"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "roomStatus": "AVAILABLE",
+          "inviter": {
+            "userId": "1102",
+            "nickname": "南桥",
+            "avatarUrl": ""
+          },
+          "roomCreator": {
+            "userId": "1101",
+            "nickname": "北岸",
+            "avatarUrl": ""
+          },
+          "songData": {
+            "name": "桥边的灯"
+          }
+        }
+      }
+    },
+    "create": {
+      "operation": "create",
+      "method": "POST",
+      "path": "/api/listen/together/multi/room/create",
+      "params": {
+        "type": 1,
+        "songId": "4101",
+        "groupIds": "[]",
+        "inviteUids": "[]",
+        "checkToken": "<checkToken>"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "success": true,
+          "multiLtRoomSnapshot": {
+            "roomId": "room_demo",
+            "multiRoomInfoDTO": {
+              "chatRoomId": "8101",
+              "creatorId": "1101",
+              "roomBizType": 1
+            }
+          }
+        }
+      }
+    },
+    "match": {
+      "operation": "match",
+      "method": "POST",
+      "path": "/api/listen/together/multi/match",
+      "params": {
+        "songId": "4101",
+        "checkToken": "<checkToken>"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "success": true,
+          "startMatchTimeMills": 1700000000000,
+          "maxWaitTimeMills": 30000
+        }
+      }
+    },
+    "cancel-match": {
+      "operation": "cancel-match",
+      "method": "POST",
+      "path": "/api/listen/together/multi/match/cancel",
+      "params": {},
+      "response": {
+        "code": 200
+      }
+    },
+    "join": {
+      "operation": "join",
+      "method": "POST",
+      "path": "/api/listen/together/multi/match/ack",
+      "params": {
+        "roomId": "room_demo",
+        "inviterUid": "1102",
+        "agree": true,
+        "checkToken": "<checkToken>"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "success": true,
+          "multiLtRoomSnapshot": {
+            "roomId": "room_demo",
+            "multiRoomInfoDTO": {
+              "chatRoomId": "8101",
+              "creatorId": "1101",
+              "roomBizType": 1
+            }
+          }
+        }
+      }
+    },
+    "match-ack": {
+      "operation": "join",
+      "method": "POST",
+      "path": "/api/listen/together/multi/match/ack",
+      "params": {
+        "roomId": "room_demo",
+        "inviterUid": "0",
+        "agree": true,
+        "checkToken": "<checkToken>"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "success": true,
+          "multiLtRoomSnapshot": {
+            "roomId": "room_demo",
+            "multiRoomInfoDTO": {
+              "chatRoomId": "8101",
+              "roomBizType": 3
+            }
+          }
+        }
+      }
+    },
+    "room-status": {
+      "operation": "room-status",
+      "method": "POST",
+      "path": "/api/listen/together/multi/match/status/get",
+      "params": {},
+      "response": {
+        "code": 200,
+        "data": {
+          "status": "RECONNECT_SUCCESS",
+          "multiLtRoomSnapshot": {
+            "roomId": "room_demo",
+            "multiLtRoomUserAgg": {
+              "onlineNums": 1,
+              "onlineUserInfos": [
+                {
+                  "uid": "1101",
+                  "nickname": "北岸",
+                  "avatar": ""
+                }
+              ]
+            },
+            "multiRoomInfoDTO": {
+              "chatRoomId": "8101",
+              "creatorId": "1101",
+              "roomBizType": 1
+            },
+            "roomPlaySongInfo": {
+              "playSong": {
+                "songId": "4101",
+                "songBizId": "7101",
+                "songRcmdUid": "1101"
+              },
+              "nextSongs": [
+                {
+                  "songId": "4101",
+                  "songBizId": "7102",
+                  "songRcmdUid": "1102"
+                },
+                {
+                  "songId": "4102",
+                  "songBizId": "7103",
+                  "songRcmdUid": "0"
+                }
+              ],
+              "version": 12,
+              "playedTime": 45000,
+              "songDuration": 193000,
+              "forceSync": false,
+              "waitSongCount": 2,
+              "playingSongZanCnt": 2
+            }
+          }
+        }
+      }
+    },
+    "heartbeat": {
+      "operation": "heartbeat",
+      "method": "POST",
+      "path": "/api/listen/together/multi/match/heartbeat",
+      "params": {
+        "roomId": "room_demo"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "heartBeatDuration": 5,
+          "roomPlaySongInfo": {
+            "playSong": {
+              "songId": "4101",
+              "songBizId": "7101",
+              "songRcmdUid": "1101"
+            },
+            "nextSongs": [
+              {
+                "songId": "4101",
+                "songBizId": "7102",
+                "songRcmdUid": "1102"
+              },
+              {
+                "songId": "4102",
+                "songBizId": "7103",
+                "songRcmdUid": "0"
+              }
+            ],
+            "version": 12,
+            "playedTime": 45000,
+            "songDuration": 193000,
+            "forceSync": false,
+            "waitSongCount": 2,
+            "playingSongZanCnt": 2
+          }
+        }
+      }
+    },
+    "leave": {
+      "operation": "leave",
+      "method": "POST",
+      "path": "/api/listen/together/multi/match/exit",
+      "params": {
+        "roomId": "room_demo",
+        "exitType": "NORMAL_END"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "success": true
+        }
+      }
+    },
+    "change-room": {
+      "operation": "leave",
+      "method": "POST",
+      "path": "/api/listen/together/multi/match/exit",
+      "params": {
+        "roomId": "room_demo",
+        "exitType": "CHANGE_ROOM"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "success": true
+        }
+      }
+    },
+    "members": {
+      "operation": "members",
+      "method": "POST",
+      "path": "/api/listen/together/multi/match/room/user/list",
+      "params": {
+        "roomId": "room_demo"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "multiLtRoomUserDTOList": [
+            {
+              "userId": "1101",
+              "nickname": "北岸",
+              "avatarUrl": "",
+              "rcmdSongCount": 2,
+              "likeCount": 2,
+              "follow": false,
+              "leave": false
+            },
+            {
+              "userId": "1102",
+              "nickname": "南桥",
+              "avatarUrl": "",
+              "rcmdSongCount": 1,
+              "likeCount": 0,
+              "follow": true,
+              "leave": false
+            }
+          ],
+          "totalUserNum": 2
+        }
+      }
+    },
+    "member-tracks": {
+      "operation": "member-tracks",
+      "method": "POST",
+      "path": "/api/listen/together/multi/match/room/user/info",
+      "params": {
+        "roomId": "room_demo",
+        "userId": "1102",
+        "page": "{\"size\":1000,\"cursor\":\"\"}"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "multiLtRoomUserDTO": {
+            "userId": "1102",
+            "nickname": "南桥",
+            "avatarUrl": "",
+            "rcmdSongCount": 1,
+            "likeCount": 0,
+            "follow": true,
+            "leave": false
+          },
+          "songInfoVo": {
+            "songLists": [
+              {
+                "rcmdUid": "1102",
+                "nickname": "南桥",
+                "selfRcmd": false,
+                "liked": false,
+                "songInfo": {
+                  "resourceId": "4101",
+                  "bizId": "7102",
+                  "title": "桥边的灯",
+                  "artistName": [
+                    "纸飞机"
+                  ],
+                  "coverUrl": "",
+                  "uped": false,
+                  "upCnt": 0,
+                  "zanCnt": 0
+                },
+                "status": 0
+              }
+            ],
+            "page": {
+              "more": false,
+              "cursor": null
+            }
+          }
+        }
+      }
+    },
+    "queue": {
+      "operation": "queue",
+      "method": "POST",
+      "path": "/api/listen/together/multi/match/wait/song/list",
+      "params": {
+        "roomId": "room_demo",
+        "page": "{\"size\":20,\"cursor\":\"\"}"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "roomTagList": [
+            "民谣",
+            "流行"
+          ],
+          "songLists": [
+            {
+              "rcmdUid": "1101",
+              "nickname": "北岸",
+              "selfRcmd": true,
+              "liked": false,
+              "songInfo": {
+                "resourceId": "4101",
+                "bizId": "7101",
+                "title": "桥边的灯",
+                "artistName": [
+                  "纸飞机"
+                ],
+                "coverUrl": "",
+                "uped": false,
+                "upCnt": 0,
+                "zanCnt": 2
+              }
+            },
+            {
+              "rcmdUid": "1102",
+              "nickname": "南桥",
+              "selfRcmd": false,
+              "liked": false,
+              "songInfo": {
+                "resourceId": "4101",
+                "bizId": "7102",
+                "title": "桥边的灯",
+                "artistName": [
+                  "纸飞机"
+                ],
+                "coverUrl": "",
+                "uped": false,
+                "upCnt": 0,
+                "zanCnt": 0
+              }
+            },
+            {
+              "rcmdUid": "0",
+              "nickname": "",
+              "selfRcmd": false,
+              "liked": false,
+              "songInfo": {
+                "resourceId": "4102",
+                "bizId": "7103",
+                "title": "最后一班电车",
+                "artistName": [
+                  "纸飞机"
+                ],
+                "coverUrl": "",
+                "uped": false,
+                "zanCnt": 0
+              }
+            }
+          ],
+          "page": {
+            "more": false,
+            "cursor": null
+          }
+        }
+      }
+    },
+    "played": {
+      "operation": "played",
+      "method": "POST",
+      "path": "/api/listen/together/multi/match/played/song/list",
+      "params": {
+        "roomId": "room_demo",
+        "sort": 2,
+        "page": "{\"size\":20,\"cursor\":\"\"}"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "songLists": [
+            {
+              "rcmdUid": "1101",
+              "nickname": "北岸",
+              "selfRcmd": true,
+              "liked": false,
+              "songInfo": {
+                "resourceId": "4102",
+                "bizId": "7100",
+                "title": "最后一班电车",
+                "artistName": [
+                  "纸飞机"
+                ],
+                "coverUrl": "",
+                "zanCnt": 1
+              }
+            }
+          ],
+          "page": {
+            "more": false,
+            "cursor": null
+          }
+        }
+      }
+    },
+    "recommendation": {
+      "operation": "recommendation",
+      "method": "POST",
+      "path": "/api/listen/together/multi/played/song/info",
+      "params": {
+        "roomId": "room_demo",
+        "songBizId": "7101"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "liked": false,
+          "songInfo": {
+            "zanCnt": 2
+          }
+        }
+      }
+    },
+    "room-operate": {
+      "operation": "room-operate",
+      "method": "POST",
+      "path": "/api/listen/together/multi/match/song/operate",
+      "params": {
+        "roomId": "room_demo",
+        "songId": "4102",
+        "bizId": "0",
+        "operate": 1,
+        "checkToken": "<checkToken>"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "failedCode": 0
+        }
+      }
+    },
+    "promote": {
+      "operation": "room-operate",
+      "method": "POST",
+      "path": "/api/listen/together/multi/match/song/operate",
+      "params": {
+        "roomId": "room_demo",
+        "songId": "4101",
+        "bizId": "7102",
+        "operate": 2,
+        "checkToken": "<checkToken>"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "failedCode": 0,
+          "result": true
+        }
+      }
+    },
+    "applaud": {
+      "operation": "room-operate",
+      "method": "POST",
+      "path": "/api/listen/together/multi/match/song/operate",
+      "params": {
+        "roomId": "room_demo",
+        "songId": "4101",
+        "bizId": "7101",
+        "operate": 3,
+        "checkToken": "<checkToken>"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "failedCode": 0,
+          "result": true
+        }
+      }
+    },
+    "skip": {
+      "operation": "room-operate",
+      "method": "POST",
+      "path": "/api/listen/together/multi/match/song/operate",
+      "params": {
+        "roomId": "room_demo",
+        "songId": "4101",
+        "bizId": "7101",
+        "operate": 4,
+        "checkToken": "<checkToken>"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "failedCode": 0
+        }
+      }
+    },
+    "favorite-activity": {
+      "operation": "room-operate",
+      "method": "POST",
+      "path": "/api/listen/together/multi/match/song/operate",
+      "params": {
+        "roomId": "room_demo",
+        "songId": "4101",
+        "bizId": "7101",
+        "operate": 5,
+        "checkToken": "<checkToken>"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "failedCode": 0,
+          "result": true
+        }
+      }
+    },
+    "remove-recommendation": {
+      "operation": "room-operate",
+      "method": "POST",
+      "path": "/api/listen/together/multi/match/song/operate",
+      "params": {
+        "roomId": "room_demo",
+        "songId": "4102",
+        "bizId": "7104",
+        "operate": 7,
+        "checkToken": "<checkToken>"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "failedCode": 0,
+          "result": true
+        }
+      }
+    },
+    "chat-history": {
+      "operation": "chat-history",
+      "method": "POST",
+      "path": "/api/listen/together/multi/match/msg/history",
+      "params": {
+        "roomId": "room_demo",
+        "direction": 0,
+        "page": "{\"size\":50}"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "records": [
+            {
+              "roomId": "room_demo",
+              "sendUid": "1102",
+              "sendTime": 1700000003000,
+              "nickname": "南桥",
+              "avatarUrl": "",
+              "msgType": 2,
+              "imChatRoomMsgBody": {
+                "mainStateText": "推荐了歌曲《桥边的灯》"
+              },
+              "resourceInfo": {
+                "resourceId": "4101",
+                "title": "桥边的灯",
+                "artistName": [
+                  "纸飞机"
+                ]
+              }
+            }
+          ],
+          "page": {
+            "more": false,
+            "cursor": null
+          }
+        }
+      }
+    },
+    "chat-send": {
+      "operation": "chat-send",
+      "method": "POST",
+      "path": "/api/middle/im/chatroom/send",
+      "params": {
+        "chatroomId": "8101",
+        "msgType": 0,
+        "clientExt": "{\"bizType\":\"listenTogether\",\"ltType\":\"MULTI_MATCH_SONG\",\"roomId\":\"room_demo\"}",
+        "msgBody": "{\"msg\":\"一起听这首歌。\",\"msgType\":0}"
+      },
+      "response": {
+        "code": 200
+      }
+    },
+    "chat-emoji": {
+      "operation": "chat-send",
+      "method": "POST",
+      "path": "/api/middle/im/chatroom/send",
+      "params": {
+        "chatroomId": "8101",
+        "msgType": 0,
+        "clientExt": "{\"bizType\":\"listenTogether\",\"ltType\":\"MULTI_MATCH_SONG\",\"roomId\":\"room_demo\",\"emoji\":{\"emojiId\":\"9223372036854775801\",\"emojiGroupId\":\"-1\",\"emojiName\":\"灯\",\"emojiImgUrl\":\"https://example.invalid/lamp.png\",\"width\":160,\"height\":160,\"format\":\"png\"}}",
+        "msgBody": "{\"msg\":\"[灯]\",\"msgType\":0}"
+      },
+      "response": {
+        "code": 200
+      }
+    },
+    "chat-image": {
+      "operation": "chat-send",
+      "method": "POST",
+      "path": "/api/middle/im/chatroom/send",
+      "params": {
+        "chatroomId": "8101",
+        "msgType": 0,
+        "clientExt": "{\"bizType\":\"listenTogether\",\"ltType\":\"MULTI_MATCH_SONG\",\"roomId\":\"room_demo\",\"emoji\":{\"emojiId\":\"0\",\"emojiGroupId\":\"0\",\"emojiName\":\"桥.png\",\"emojiImgUrl\":\"https://example.invalid/bridge.png\",\"width\":160,\"height\":160,\"format\":\"png\"}}",
+        "msgBody": "{\"msg\":\"[桥.png]\",\"msgType\":0}"
+      },
+      "response": {
+        "code": 200
+      }
+    },
+    "conversations": {
+      "operation": "conversations",
+      "method": "POST",
+      "path": "/api/msg/private/users",
+      "params": {
+        "offset": 0,
+        "limit": 30,
+        "total": "true"
+      },
+      "response": {
+        "code": 200,
+        "msgs": [
+          {
+            "fromUser": {
+              "userId": "1102",
+              "nickname": "南桥",
+              "avatarUrl": ""
+            },
+            "toUser": {
+              "userId": "1101",
+              "nickname": "北岸",
+              "avatarUrl": ""
+            },
+            "lastMsg": {
+              "msg": "这首歌的专辑也值得听。",
+              "type": 1
+            },
+            "lastMsgTime": 1700000005000,
+            "newMsgCount": 1
+          }
+        ],
+        "more": false
+      }
+    },
+    "history": {
+      "operation": "history",
+      "method": "POST",
+      "path": "/api/msg/private/history",
+      "params": {
+        "userId": "1102",
+        "time": 0,
+        "limit": 30,
+        "total": "true"
+      },
+      "response": {
+        "code": 200,
+        "msgs": [
+          {
+            "id": "9101",
+            "fromUser": {
+              "userId": "1102",
+              "nickname": "南桥",
+              "avatarUrl": ""
+            },
+            "toUser": {
+              "userId": "1101",
+              "nickname": "北岸",
+              "avatarUrl": ""
+            },
+            "time": 1700000005000,
+            "msg": {
+              "msg": "这首歌的专辑也值得听。",
+              "type": 1
+            }
+          },
+          {
+            "id": "9100",
+            "fromUser": {
+              "userId": "1102",
+              "nickname": "南桥",
+              "avatarUrl": ""
+            },
+            "toUser": {
+              "userId": "1101",
+              "nickname": "北岸",
+              "avatarUrl": ""
+            },
+            "time": 1700000004000,
+            "msg": {
+              "album": {
+                "id": "3101",
+                "name": "沿河散步",
+                "artists": [
+                  {
+                    "id": "5101",
+                    "name": "纸飞机"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "more": false
+      }
+    },
+    "read": {
+      "operation": "read",
+      "method": "POST",
+      "path": "/api/communication/msg/unread/count/clean",
+      "params": {
+        "userId": "1102"
+      },
+      "response": {
+        "code": 200,
+        "data": true
+      }
+    },
+    "send-text": {
+      "operation": "send-text",
+      "method": "POST",
+      "path": "/api/msg/private/send",
+      "params": {
+        "type": "text",
+        "msg": "我听到了。",
+        "userIds": "[1102]"
+      },
+      "response": {
+        "code": 200
+      }
+    },
+    "send-invite": {
+      "operation": "send-text",
+      "method": "POST",
+      "path": "/api/msg/private/send",
+      "params": {
+        "type": "text",
+        "msg": "https://st.music.163.com/listen-together/multishare/index.html?roomId=room_demo&inviterUid=1101&isFLT=false",
+        "userIds": "[1102]"
+      },
+      "response": {
+        "code": 200
+      }
+    },
+    "send-file-link": {
+      "operation": "send-text",
+      "method": "POST",
+      "path": "/api/msg/private/send",
+      "params": {
+        "type": "text",
+        "msg": "曲目清单.txt\nhttps://example.invalid/list.txt",
+        "userIds": "[1102]"
+      },
+      "response": {
+        "code": 200
+      }
+    },
+    "presence": {
+      "operation": "presence",
+      "method": "POST",
+      "path": "/api/communication/msg/setting/get",
+      "params": {
+        "userId": "1102",
+        "scene": 1
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "online": true,
+          "personalHomepage": {
+            "userProfileData": {
+              "userId": "1102",
+              "nickname": "南桥",
+              "avatarUrl": ""
+            }
+          }
+        }
+      }
+    },
+    "presence-unknown": {
+      "operation": "presence",
+      "method": "POST",
+      "path": "/api/communication/msg/setting/get",
+      "params": {
+        "userId": "1102",
+        "scene": 1
+      },
+      "response": {
+        "code": 200,
+        "data": {}
+      }
+    },
+    "follows": {
+      "operation": "follows",
+      "method": "POST",
+      "path": "/api/user/getfollows/{uid}",
+      "params": {
+        "offset": 0,
+        "limit": 30,
+        "order": true
+      },
+      "response": {
+        "code": 200,
+        "follow": [
+          {
+            "userId": "1102",
+            "nickname": "南桥",
+            "avatarUrl": ""
+          }
+        ],
+        "more": false
+      },
+      "pathParams": {
+        "uid": "1101"
+      }
+    },
+    "upload-key": {
+      "operation": "upload-key",
+      "method": "POST",
+      "path": "/api/nos/token/alloc",
+      "params": {
+        "filename": "桥.png",
+        "type": "other",
+        "bucket": "yyimgs",
+        "nos_product": 0,
+        "ext": "png",
+        "local": false,
+        "md5": "00000000000000000000000000000000",
+        "fileSize": 4096
+      },
+      "response": {
+        "code": 200,
+        "result": {
+          "bucket": "yyimgs",
+          "objectKey": "demo/bridge.png",
+          "docId": "9100000000000000123",
+          "token": "<nos-token>",
+          "channel": 1,
+          "outerUrl": "https://example.invalid/bridge.png"
+        }
+      }
+    },
+    "av-key": {
+      "operation": "av-key",
+      "method": "POST",
+      "path": "/api/nos/token/whalealloc",
+      "params": {
+        "filename": "voice.wav",
+        "type": "audio",
+        "bucket": "ymusic",
+        "bizKey": "519abfd2",
+        "contentType": "audio/wav",
+        "md5": "00000000000000000000000000000000",
+        "fileSize": 32044
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "bucket": "ymusic",
+          "objectKey": "demo/voice.wav",
+          "docId": "6201",
+          "token": "<nos-token>",
+          "channel": 1
+        }
+      }
+    },
+    "video-key": {
+      "operation": "av-key",
+      "method": "POST",
+      "path": "/api/nos/token/whalealloc",
+      "params": {
+        "filename": "video.mp4",
+        "type": "video",
+        "bucket": "cloudmusic",
+        "bizKey": "cb8c016e",
+        "contentType": "video/mp4",
+        "md5": "00000000000000000000000000000000",
+        "fileSize": 98000
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "bucket": "cloudmusic",
+          "objectKey": "demo/video.mp4",
+          "docId": "6202",
+          "token": "<nos-token>",
+          "channel": 1
+        }
+      }
+    },
+    "upload-part": {
+      "operation": "upload-part",
+      "method": "POST",
+      "path": "https://nosup-hz1.127.net/{bucket}/{objectKey}",
+      "params": {
+        "offset": 0,
+        "complete": true,
+        "version": "1.0"
+      },
+      "response": {
+        "offset": 4096
+      },
+      "pathParams": {
+        "bucket": "yyimgs",
+        "objectKey": "demo/bridge.png"
+      },
+      "headers": {
+        "x-nos-token": "<nos-token>",
+        "Content-Type": "image/png"
+      },
+      "body": "<4096 bytes>"
+    },
+    "send-media": {
+      "operation": "send-media",
+      "method": "POST",
+      "path": "/api/communication/send/msg",
+      "params": {
+        "checkToken": "<checkToken>",
+        "sendMsgBody": "{\"scene\":1,\"receiverUserIds\":\"1102\",\"channelId\":\"1102\",\"symphonyId\":\"\",\"refMsgBody\":{},\"msgBody\":{\"msgType\":1,\"body\":\"{\\\"url\\\":\\\"https://example.invalid/bridge.png\\\",\\\"width\\\":160,\\\"height\\\":160,\\\"name\\\":\\\"桥.png\\\",\\\"size\\\":4096,\\\"md5\\\":\\\"00000000000000000000000000000000\\\",\\\"format\\\":\\\"png\\\",\\\"emojiId\\\":0,\\\"emojiGroupId\\\":\\\"0\\\"}\",\"unikey\":\"00000000-0000-4000-8000-000000000001\",\"msgTime\":1700000011000,\"status\":1,\"sendStatus\":0,\"sender\":{\"user\":{\"userId\":\"1101\"}},\"text\":{\"textBody\":\"\",\"atBody\":[]}}}"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "msgBody": {
+            "msgId": "9201",
+            "status": 1
+          }
+        }
+      }
+    },
+    "send-sticker": {
+      "operation": "send-media",
+      "method": "POST",
+      "path": "/api/communication/send/msg",
+      "params": {
+        "checkToken": "<checkToken>",
+        "sendMsgBody": "{\"scene\":1,\"receiverUserIds\":\"1102\",\"channelId\":\"1102\",\"symphonyId\":\"\",\"refMsgBody\":{},\"msgBody\":{\"msgType\":1,\"body\":\"{\\\"url\\\":\\\"https://example.invalid/lamp.png\\\",\\\"emojiId\\\":\\\"9223372036854775801\\\",\\\"emojiGroupId\\\":\\\"-1\\\",\\\"width\\\":160,\\\"height\\\":160,\\\"format\\\":\\\"png\\\",\\\"name\\\":\\\"灯\\\"}\",\"unikey\":\"00000000-0000-4000-8000-000000000002\",\"msgTime\":1700000012000,\"status\":1,\"sendStatus\":0,\"sender\":{\"user\":{\"userId\":\"1101\"}},\"text\":{\"textBody\":\"\",\"atBody\":[]}}}"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "msgBody": {
+            "msgId": "9202",
+            "status": 1
+          }
+        }
+      }
+    },
+    "send-voice": {
+      "operation": "send-media",
+      "method": "POST",
+      "path": "/api/communication/send/msg",
+      "params": {
+        "checkToken": "<checkToken>",
+        "sendMsgBody": "{\"scene\":1,\"receiverUserIds\":\"1102\",\"channelId\":\"1102\",\"symphonyId\":\"\",\"refMsgBody\":{},\"msgBody\":{\"msgType\":4,\"body\":\"{\\\"voiceKey\\\":\\\"6201\\\",\\\"nosKey\\\":\\\"ymusic/demo/voice.wav\\\",\\\"voiceUrl\\\":\\\"https://example.invalid/voice.wav\\\",\\\"duration\\\":1,\\\"localFile\\\":false}\",\"unikey\":\"00000000-0000-4000-8000-000000000003\",\"msgTime\":1700000013000,\"status\":1,\"sendStatus\":0,\"sender\":{\"user\":{\"userId\":\"1101\"}},\"text\":{\"textBody\":\"\",\"atBody\":[]}}}"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "msgBody": {
+            "msgId": "9203",
+            "status": 1
+          }
+        }
+      }
+    },
+    "send-video": {
+      "operation": "send-media",
+      "method": "POST",
+      "path": "/api/communication/send/msg",
+      "params": {
+        "checkToken": "<checkToken>",
+        "sendMsgBody": "{\"scene\":1,\"receiverUserIds\":\"1102\",\"channelId\":\"1102\",\"symphonyId\":\"\",\"refMsgBody\":{},\"msgBody\":{\"msgType\":5,\"body\":\"{\\\"videoKey\\\":\\\"6202\\\",\\\"nosKey\\\":\\\"cloudmusic/demo/video.mp4\\\",\\\"videoUrl\\\":\\\"https://example.invalid/video.mp4\\\",\\\"duration\\\":3200,\\\"size\\\":98000}\",\"unikey\":\"00000000-0000-4000-8000-000000000004\",\"msgTime\":1700000014000,\"status\":1,\"sendStatus\":0,\"sender\":{\"user\":{\"userId\":\"1101\"}},\"text\":{\"textBody\":\"\",\"atBody\":[]}}}"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "msgBody": {
+            "msgId": "9204",
+            "status": 1
+          }
+        }
+      }
+    },
+    "emoji-groups": {
+      "operation": "emoji-groups",
+      "method": "POST",
+      "path": "/api/social/emoji/groups",
+      "params": {
+        "resourceType": 2
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "emojiGroups": [
+            {
+              "id": "-1",
+              "name": "自定义表情",
+              "edit": true
+            }
+          ]
+        }
+      }
+    },
+    "emoji-list": {
+      "operation": "emoji-list",
+      "method": "POST",
+      "path": "/api/social/emoji/groups/detail/page",
+      "params": {
+        "emojiGroupId": "-1",
+        "cursor": "",
+        "size": 10
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "emojis": [
+            {
+              "emojiId": "9223372036854775801",
+              "emojiGroupId": "-1",
+              "emojiName": "灯",
+              "emojiImgUrl": "https://example.invalid/lamp.png",
+              "width": 160,
+              "height": 160,
+              "format": "png",
+              "picId": "6101",
+              "enable": true
+            }
+          ],
+          "page": {
+            "more": false,
+            "cursor": null
+          }
+        }
+      }
+    },
+    "emoji-collect": {
+      "operation": "emoji-collect",
+      "method": "POST",
+      "path": "/api/social/emoji/collect",
+      "params": {
+        "emojiId": "9223372036854775801",
+        "emojiGroupId": "-1"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "result": true
+        }
+      }
+    },
+    "emoji-upload": {
+      "operation": "emoji-upload",
+      "method": "POST",
+      "path": "/api/social/emoji/upload",
+      "params": {
+        "imgs": "[{\"picId\":\"9100000000000000123\",\"width\":160,\"height\":160,\"format\":\"png\"}]"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "emojiMap": [
+            {
+              "emojiId": "9223372036854775802",
+              "emojiGroupId": "-1",
+              "emojiName": "桥",
+              "emojiImgUrl": "https://example.invalid/bridge.png",
+              "width": 160,
+              "height": 160,
+              "format": "png",
+              "picId": "9100000000000000123"
+            }
+          ]
+        }
+      }
+    },
+    "emoji-remove": {
+      "operation": "emoji-remove",
+      "method": "POST",
+      "path": "/api/social/emoji/cancel",
+      "params": {
+        "emojiIds": "[9223372036854775801]"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "result": true
+        }
+      }
+    },
+    "mini-token": {
+      "operation": "mini-token",
+      "method": "POST",
+      "path": "/api/middle/im/token/get",
+      "params": {
+        "bizTag": "platform"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "accId": "<im-account>",
+          "token": "<im-token>"
+        }
+      }
+    },
+    "room-token": {
+      "operation": "room-token",
+      "method": "POST",
+      "path": "/api/middle/im/token-and-chatroom-addr/get",
+      "params": {
+        "bizName": "music_listenTogether",
+        "roomId": "8101",
+        "appType": "6"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "accId": "<nim-account>",
+          "token": "<nim-token>"
+        }
+      }
+    },
+    "nim-address": {
+      "operation": "nim-address",
+      "method": "GET",
+      "path": "https://lbs.netease.im/lbs/webconf.jsp",
+      "params": {
+        "appkey": "<app-key>"
+      },
+      "response": {
+        "common": {
+          "link": [
+            "chatwl.example.invalid"
+          ]
+        }
+      }
+    }
+  },
+  "events": {
+    "match-ready": {
+      "msgType": 132,
+      "bizType": "music_listenTogether_multi_match_song",
+      "serverExt": {
+        "subType": "STRANGER_MULTI_MATCH_WAIT_ACK",
+        "data": {
+          "roomId": "room_demo"
+        }
+      }
+    },
+    "match-failed": {
+      "msgType": 132,
+      "bizType": "music_listenTogether_multi_match_song",
+      "serverExt": {
+        "subType": "STRANGER_MULTI_MATCH_FAILED",
+        "data": {
+          "failedType": "<failedType>"
+        }
+      }
+    },
+    "members-partial": {
+      "serverExt": {
+        "type": 30005,
+        "content": {
+          "roomId": "room_demo",
+          "version": 8,
+          "onlineNums": 2,
+          "onlineUserInfos": [
+            {
+              "uid": "1101",
+              "nickname": "北岸",
+              "avatar": ""
+            }
+          ]
+        }
+      }
+    },
+    "members-complete": {
+      "serverExt": {
+        "type": 30005,
+        "content": {
+          "roomId": "room_demo",
+          "version": 9,
+          "onlineNums": 2,
+          "onlineUserInfos": [
+            {
+              "uid": "1101",
+              "nickname": "北岸",
+              "avatar": ""
+            },
+            {
+              "uid": "1102",
+              "nickname": "南桥",
+              "avatar": ""
+            }
+          ]
+        }
+      }
+    },
+    "private-message": {
+      "msgType": 133,
+      "bizType": "music_communication_realtime_msg_notice",
+      "decodedData": {
+        "scene": 1,
+        "channelId": "1102",
+        "senderUserId": "1102",
+        "targetUserList": "[\"1101\"]",
+        "msgBody": {
+          "msgId": "9101",
+          "msgTime": 1700000005000,
+          "msgType": 0,
+          "sender": {
+            "user": {
+              "userId": "1102",
+              "nickname": "南桥",
+              "avatarUrl": ""
+            }
+          },
+          "text": {
+            "textBody": "这首歌的专辑也值得听。"
+          }
+        }
+      }
+    }
+  },
+  "failures": {
+    "qr-expired": {
+      "requestKey": "qr-check",
+      "response": {
+        "code": 800
+      }
+    },
+    "no-session": {
+      "requestKey": "room-status",
+      "response": {
+        "code": 302
+      }
+    },
+    "invalid-song": {
+      "requestKey": "create",
+      "overrideParams": {
+        "songId": "0"
+      },
+      "response": {
+        "code": 200,
+        "data": {
+          "success": false,
+          "failedType": "MULTI_SONG_NOT_SATISFIED"
+        }
+      }
+    },
+    "expired-invite": {
+      "requestKey": "preview",
+      "response": {
+        "code": 200,
+        "data": {
+          "roomStatus": "EXPIRED"
+        }
+      }
+    },
+    "room-expired": {
+      "requestKey": "heartbeat",
+      "response": {
+        "code": 488
+      }
+    },
+    "rate-limit": {
+      "requestKey": "chat-send",
+      "response": {
+        "code": 405
+      }
+    },
+    "rejected-content": {
+      "requestKey": "chat-send",
+      "response": {
+        "code": 407
+      }
+    },
+    "rejected-operation": {
+      "requestKey": "promote",
+      "response": {
+        "code": 200,
+        "data": {
+          "failedCode": 0,
+          "result": false
+        }
+      }
+    },
+    "interrupted-page": {
+      "requestKey": "played",
+      "response": {
+        "code": 200,
+        "data": {
+          "songLists": [],
+          "page": {
+            "more": true,
+            "cursor": null
+          }
+        }
+      }
+    },
+    "unconfirmed-delivery": {
+      "requestKey": "send-text",
+      "transport": "timeout",
+      "phase": "after-submit",
+      "response": null
+    }
+  }
+}

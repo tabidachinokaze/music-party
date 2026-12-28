@@ -1,0 +1,1195 @@
+//! 应用状态与动作。界面渲染在同目录其他文件。
+use crate::core::{
+    account::{self, Account},
+    api::{self, Api, Error, Op, QrState, Res},
+    audio::Audio,
+    lyric::{self, Line},
+    model::*,
+    room::{Pick, Room, Talk, Timeline},
+};
+use gpui_kit::component::{
+    input::{InputEvent, InputState},
+    slider::{SliderEvent, SliderState},
+};
+use gpui_kit::{prelude::*, *};
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    Room,
+    Home,
+    Search,
+    Library,
+    List,
+    Player,
+    Lyrics,
+    Messages,
+    Settings,
+    Login,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mode {
+    Room,
+    Solo,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tab {
+    Queue,
+    Played,
+    Chat,
+    People,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Side {
+    Next,
+    Comments,
+    Similar,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Dialog {
+    Invite,
+    Leave,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Repeat {
+    All,
+    One,
+    Shuffle,
+}
+#[derive(Default)]
+pub struct Found {
+    pub word: String,
+    pub busy: bool,
+    pub songs: Vec<Song>,
+    pub artists: Vec<Card>,
+    pub lists: Vec<Card>,
+    pub tab: usize,
+}
+#[derive(Default)]
+pub struct Login {
+    pub qr: Option<String>,
+    pub note: String,
+    pub seq: u64,
+}
+
+pub struct Shell {
+    pub api: Api,
+    pub acc: Option<Account>,
+    pub accounts: Vec<(String, Account)>,
+    pub avatar: String,
+    pub page: Page,
+    pub trail: Vec<Page>,
+    pub daily: Vec<Song>,
+    pub recs: Vec<Card>,
+    pub tops: Vec<Card>,
+    pub own: Vec<Card>,
+    pub saved: Vec<Card>,
+    pub lib_saved: bool,
+    pub likes: HashSet<u64>,
+    pub hot: Vec<String>,
+    pub recent: Vec<String>,
+    pub found: Found,
+    pub list: Option<Playlist>,
+    pub list_busy: bool,
+    pub list_artist: bool,
+    pub chats: Vec<Chat>,
+    pub peer: Option<Chat>,
+    pub history: Vec<Message>,
+    pub room: Option<Room>,
+    pub room_checked: bool,
+    pub room_song: Option<Song>,
+    pub talks: Vec<Talk>,
+    pub tab: Tab,
+    pub side: Side,
+    pub drawer: bool,
+    pub seed: Option<Song>,
+    pub queue_all: bool,
+    pub picking: bool,
+    pub pick_busy: bool,
+    pub picks: Vec<Song>,
+    pub pick: Entity<InputState>,
+    /// 在房间里点了别的歌，等用户确认是否自己听
+    pub ask: Option<(Vec<Song>, usize)>,
+    /// 歌单里挑歌推送时选中的歌
+    pub sel: Option<BTreeSet<u64>>,
+    pub shown: usize,
+    pub loved: Vec<Song>,
+    pub chat_scroll: ScrollHandle,
+    pub dm_scroll: ScrollHandle,
+    epoch: u64,
+    pub mode: Mode,
+    pub playing: bool,
+    pub loading: bool,
+    pub queue: Vec<Song>,
+    pub idx: usize,
+    pub repeat: Repeat,
+    pub lines: Vec<Line>,
+    lines_for: u64,
+    pub comments: Vec<Comment>,
+    pub similar: Vec<Song>,
+    extra_for: u64,
+    pub translate: bool,
+    pub level: &'static str,
+    audio: Audio,
+    ended: u64,
+    seq: u64,
+    pub covers: HashMap<String, Option<PathBuf>>,
+    pub busy: HashSet<String>,
+    pub toast: Option<(String, u64)>,
+    pub dialog: Option<Dialog>,
+    pub login: Login,
+    pub kw: Entity<InputState>,
+    pub say: Entity<InputState>,
+    pub dm: Entity<InputState>,
+    pub vol: Entity<SliderState>,
+    pub seek: Entity<SliderState>,
+    pub seeking: bool,
+    pub paper: HashMap<[u32; 3], Arc<RenderImage>>,
+    _subs: Vec<Subscription>,
+}
+
+/// 截图核对或自动检查时不出声、不写入
+fn quiet() -> bool {
+    std::env::var_os("MP_SILENT").is_some()
+}
+
+impl Shell {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let demo = cfg!(feature = "shot") && std::env::var_os("MP_DEMO").is_some();
+        let accounts = if demo { vec![("a".into(), Account::new("1101".into(), "北岸".into(), Default::default())), ("b".into(), Account::new("1102".into(), "南桥".into(), Default::default()))] } else { account::list() };
+        let want = std::env::var("MP_ACCOUNT").ok();
+        let acc = accounts.iter().find(|(s, _)| Some(s) == want.as_ref()).or(accounts.first()).map(|(_, a)| a.clone());
+        let input = |hint: &'static str, window: &mut Window, cx: &mut Context<Self>| cx.new(|cx| InputState::new(window, cx).placeholder(hint));
+        let (kw, say, dm, pick) = (input("歌名、歌手，或一句歌词", window, cx), input("说点什么", window, cx), input("写点什么", window, cx), input("搜歌名或歌手", window, cx));
+        let vol = cx.new(|_| SliderState::new().min(0.).max(100.).step(1.).default_value(70.));
+        let seek = cx.new(|_| SliderState::new().min(0.).max(1000.).step(1.).default_value(0.));
+        let subs = vec![
+            cx.subscribe_in(&kw, window, |t, s, e: &InputEvent, _, cx| {
+                if let InputEvent::PressEnter { .. } = e {
+                    let w = s.read(cx).value().to_string();
+                    t.search(w, cx)
+                }
+            }),
+            cx.subscribe_in(&pick, window, |t, s, e: &InputEvent, _, cx| {
+                if let InputEvent::PressEnter { .. } = e {
+                    let w = s.read(cx).value().trim().to_string();
+                    t.find_picks(w, cx)
+                }
+            }),
+            cx.subscribe_in(&say, window, |t, _, e: &InputEvent, w, cx| {
+                if let InputEvent::PressEnter { .. } = e {
+                    t.send_room(w, cx)
+                }
+            }),
+            cx.subscribe_in(&dm, window, |t, _, e: &InputEvent, w, cx| {
+                if let InputEvent::PressEnter { .. } = e {
+                    t.send_dm(w, cx)
+                }
+            }),
+            cx.subscribe(&vol, |t, _, e: &SliderEvent, _| {
+                if let SliderEvent::Change(v) = e {
+                    t.audio.volume(v.start() / 100.)
+                }
+            }),
+            cx.subscribe(&seek, |t, _, e: &SliderEvent, cx| match e {
+                SliderEvent::Change(_) => t.seeking = true,
+                SliderEvent::Release(v) => {
+                    t.seeking = false;
+                    if let (Mode::Solo, Some(s)) = (t.mode, t.now()) {
+                        t.audio.seek((s.ms as f32 * v.start() / 1000.) as u64);
+                        cx.notify()
+                    }
+                }
+            }),
+        ];
+        let mut t = Self {
+            api: if demo { Api::demo() } else { Api::new(acc.as_ref()) },
+            page: if acc.is_some() { Page::Room } else { Page::Login },
+            acc,
+            accounts,
+            avatar: String::new(),
+            trail: vec![],
+            daily: vec![],
+            recs: vec![],
+            tops: vec![],
+            own: vec![],
+            saved: vec![],
+            lib_saved: false,
+            likes: HashSet::new(),
+            hot: vec![],
+            recent: vec![],
+            found: Found::default(),
+            list: None,
+            list_busy: false,
+            list_artist: false,
+            chats: vec![],
+            peer: None,
+            history: vec![],
+            room: None,
+            room_checked: false,
+            room_song: None,
+            talks: vec![],
+            tab: Tab::Queue,
+            side: Side::Next,
+            drawer: false,
+            seed: None,
+            queue_all: false,
+            picking: false,
+            pick_busy: false,
+            picks: vec![],
+            pick,
+            ask: None,
+            sel: None,
+            shown: 60,
+            loved: vec![],
+            chat_scroll: ScrollHandle::new(),
+            dm_scroll: ScrollHandle::new(),
+            epoch: 0,
+            mode: Mode::Room,
+            playing: false,
+            loading: false,
+            queue: vec![],
+            idx: 0,
+            repeat: Repeat::All,
+            lines: vec![],
+            lines_for: 0,
+            comments: vec![],
+            similar: vec![],
+            extra_for: 0,
+            translate: false,
+            level: "exhigh",
+            audio: Audio::new(quiet()),
+            ended: 0,
+            seq: 0,
+            covers: HashMap::new(),
+            busy: HashSet::new(),
+            toast: None,
+            dialog: None,
+            login: Login::default(),
+            kw,
+            say,
+            dm,
+            vol,
+            seek,
+            seeking: false,
+            paper: HashMap::new(),
+            _subs: subs,
+        };
+        if t.acc.is_some() { t.boot(cx) } else { t.start_login(cx) }
+        t.ticker(window, cx);
+        t
+    }
+
+    // —— 基础 ——
+
+    /// 等结果，再回到界面线程更新。账号切换后的旧结果由 epoch 丢弃。
+    fn run<T: 'static>(&self, cx: &mut Context<Self>, fut: impl Future<Output = T> + 'static, done: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static) {
+        let uid = self.api.me;
+        cx.spawn(async move |this, cx| {
+            let v = fut.await;
+            this.update(cx, |t, cx| {
+                if t.api.me == uid {
+                    done(t, v, cx);
+                    cx.notify()
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// 只读加载：失败时提示一次
+    fn load<T: 'static>(&self, cx: &mut Context<Self>, fut: impl Future<Output = Res<T>> + 'static, done: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static) {
+        self.run(cx, fut, |t, r, cx| match r {
+            Ok(v) => done(t, v, cx),
+            Err(e) => t.fail(e, cx),
+        })
+    }
+
+    fn fail(&mut self, e: Error, cx: &mut Context<Self>) {
+        if e == Error::Login && self.page != Page::Login {
+            self.page = Page::Login;
+            self.start_login(cx);
+        }
+        self.tell(e.to_string(), cx)
+    }
+
+    pub fn tell(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {
+        let n = self.toast.as_ref().map_or(0, |t| t.1) + 1;
+        self.toast = Some((msg.into(), n));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(3200)).await;
+            this.update(cx, |t, cx| {
+                if t.toast.as_ref().is_some_and(|t| t.1 == n) {
+                    t.toast = None;
+                    cx.notify()
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn go(&mut self, p: Page, cx: &mut Context<Self>) {
+        if p != self.page {
+            self.trail.push(self.page);
+            if self.trail.len() > 30 {
+                self.trail.remove(0);
+            }
+            self.page = p;
+        }
+        self.drawer = false;
+        self.shown = 60;
+        self.sel = None;
+        match p {
+            Page::Messages => self.load_chats(cx),
+            Page::Room if self.room.is_none() => self.find_room(cx),
+            Page::Player => self.load_extra(cx),
+            _ => {}
+        }
+        cx.notify()
+    }
+    pub fn back(&mut self, cx: &mut Context<Self>) {
+        self.page = self.trail.pop().unwrap_or(Page::Home);
+        cx.notify()
+    }
+
+    /// 封面：已下载则返回本地路径，否则开始下载
+    pub fn cover(&mut self, url: &str, px: u32, cx: &mut Context<Self>) -> Option<PathBuf> {
+        if url.is_empty() {
+            return None;
+        }
+        let key = format!("{px}|{url}");
+        if let Some(p) = self.covers.get(&key) {
+            return p.clone();
+        }
+        self.covers.insert(key.clone(), None);
+        self.run(cx, api::cover(url.to_owned(), px), move |t, r, _| {
+            if let Ok(p) = r {
+                t.covers.insert(key, Some(p));
+            }
+        });
+        None
+    }
+
+    fn boot(&mut self, cx: &mut Context<Self>) {
+        let a = self.api.clone();
+        self.load(cx, async move { a.account().await }, |t, (_, name, avatar), _| {
+            t.avatar = avatar;
+            if let Some(acc) = &mut t.acc {
+                acc.nickname = name
+            }
+        });
+        let a = self.api.clone();
+        self.run(cx, async move { a.daily().await }, |t, r, _| t.daily = r.unwrap_or_default());
+        let a = self.api.clone();
+        self.run(cx, async move { (a.recommended().await, a.toplists().await, a.hot_words().await) }, |t, (r, tops, hot), _| {
+            t.recs = r.unwrap_or_default();
+            t.tops = tops.unwrap_or_default();
+            t.hot = hot.unwrap_or_default();
+        });
+        let a = self.api.clone();
+        self.run(cx, async move { (a.my_playlists().await, a.likes().await) }, |t, (p, l), cx| {
+            (t.own, t.saved) = p.unwrap_or_default();
+            let l = l.unwrap_or_default();
+            t.likes = l.iter().copied().collect();
+            let (a, head) = (t.api.clone(), l.into_iter().take(4).collect::<Vec<_>>());
+            t.run(cx, async move { a.songs(&head).await }, |t, r, _| t.loved = r.unwrap_or_default());
+        });
+        self.find_room(cx);
+        self.load_chats(cx);
+    }
+
+    fn ticker(&self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            let mut n = 0u32;
+            loop {
+                cx.background_executor().timer(Duration::from_millis(250)).await;
+                n = n.wrapping_add(1);
+                if this.update_in(cx, |t, w, cx| t.tick(n, w, cx)).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn tick(&mut self, n: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let ended = self.audio.ended();
+        if ended != self.ended {
+            self.ended = ended;
+            if self.mode == Mode::Solo {
+                if self.repeat == Repeat::One { self.play_at(self.idx, cx) } else { self.step(1, cx) }
+            }
+        }
+        if self.audio.failed() && self.playing {
+            self.playing = false;
+            self.audio.stop();
+            self.tell("没能播放这首歌，请检查声音设备", cx);
+        }
+        // 与房间差得明显才纠正，避免频繁跳动
+        if self.mode == Mode::Room && self.playing && !self.loading && n % 8 == 0 && !quiet() {
+            let at = self.position();
+            if self.audio.position().abs_diff(at) > 1500 && self.room_song.as_ref().is_some_and(|s| at + 2000 < s.ms) {
+                self.audio.seek(at)
+            }
+        }
+        // 没有房间时低频查看：在官方客户端加入后自动接管
+        if n % 60 == 0 && self.page == Page::Room && self.room.is_none() && self.acc.is_some() {
+            self.find_room(cx)
+        }
+        if self.mode == Mode::Solo && !self.seeking {
+            if let Some(total) = self.now().map(|s| s.ms).filter(|m| *m > 0) {
+                let v = self.position() as f32 / total as f32 * 1000.;
+                self.seek.update(cx, |s, cx| s.set_value(v, window, cx))
+            }
+        }
+        if self.playing || self.room.is_some() {
+            cx.notify()
+        }
+    }
+
+    // —— 播放 ——
+
+    pub fn now(&self) -> Option<&Song> {
+        match self.mode {
+            Mode::Room => self.room_song.as_ref(),
+            Mode::Solo => self.queue.get(self.idx),
+        }
+    }
+    pub fn position(&self) -> u64 {
+        match self.mode {
+            Mode::Room => self.room.as_ref().and_then(|r| r.now.as_ref()).map_or(0, |n| n.position(Instant::now())),
+            Mode::Solo => self.audio.position(),
+        }
+    }
+    pub fn line(&self) -> Option<usize> {
+        lyric::current(&self.lines, self.position() + 150)
+    }
+
+    /// 换歌后调用：取歌词；需要出声时取音源
+    fn sync_song(&mut self, cx: &mut Context<Self>) {
+        self.seq += 1;
+        self.audio.stop();
+        let Some(song) = self.now().cloned() else {
+            self.lines.clear();
+            self.lines_for = 0;
+            return;
+        };
+        if self.lines_for != song.id {
+            self.lines_for = song.id;
+            self.lines.clear();
+            let (a, id) = (self.api.clone(), song.id);
+            self.run(cx, async move { a.lyric(id).await }, move |t, r, _| {
+                if t.lines_for == id {
+                    t.lines = r.unwrap_or_default()
+                }
+            });
+        }
+        if self.page == Page::Player {
+            self.load_extra(cx)
+        }
+        if self.playing {
+            self.fetch_audio(song, cx)
+        }
+    }
+
+    fn fetch_audio(&mut self, song: Song, cx: &mut Context<Self>) {
+        if self.api.offline {
+            return self.audio.seek(44_000);
+        }
+        self.loading = true;
+        let (a, seq, level) = (self.api.clone(), self.seq, self.level);
+        let fut = async move {
+            let url = a.song_url(song.id, level).await?;
+            api::audio(song.id, level, url).await
+        };
+        self.run(cx, fut, move |t, r, cx| {
+            if t.seq != seq {
+                return;
+            }
+            t.loading = false;
+            match r {
+                Ok(file) => {
+                    let at = if t.mode == Mode::Room { t.position() } else { 0 };
+                    t.audio.load(file, at, t.playing)
+                }
+                Err(e) => {
+                    if t.mode == Mode::Solo {
+                        t.playing = false
+                    }
+                    t.fail(e, cx)
+                }
+            }
+        });
+    }
+
+    pub fn toggle(&mut self, cx: &mut Context<Self>) {
+        let Some(song) = self.now().cloned() else { return self.tell("先选一首歌", cx) };
+        self.playing = !self.playing;
+        if self.mode == Mode::Room {
+            // 房间一直在走，恢复时重新对准进度
+            self.audio.stop();
+            self.seq += 1;
+            self.loading = false;
+            if self.playing {
+                self.fetch_audio(song, cx)
+            }
+        } else if self.playing && self.audio.position() == 0 && !self.loading {
+            self.seq += 1;
+            self.fetch_audio(song, cx)
+        } else {
+            self.audio.pause(!self.playing)
+        }
+        cx.notify()
+    }
+
+    /// 用户想自己听：人在房间时先问一句
+    pub fn want(&mut self, songs: Vec<Song>, at: usize, cx: &mut Context<Self>) {
+        if self.room.is_some() && self.mode == Mode::Room {
+            self.ask = Some((songs, at));
+            cx.notify()
+        } else {
+            self.play_list(songs, at, cx)
+        }
+    }
+    pub fn play_list(&mut self, songs: Vec<Song>, at: usize, cx: &mut Context<Self>) {
+        let want = songs.get(at).map(|s| s.id);
+        self.queue = songs.into_iter().filter(|s| !s.dead).collect();
+        let Some(i) = self.queue.iter().position(|s| Some(s.id) == want).or((!self.queue.is_empty()).then_some(0)) else {
+            return self.tell("这些歌暂时没有音源", cx);
+        };
+        self.play_at(i, cx)
+    }
+    pub fn play_at(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.mode = Mode::Solo;
+        self.idx = i;
+        self.playing = true;
+        self.sync_song(cx);
+        cx.notify()
+    }
+    pub fn step(&mut self, by: isize, cx: &mut Context<Self>) {
+        let n = self.queue.len();
+        if n == 0 {
+            return;
+        }
+        let i = if self.repeat == Repeat::Shuffle && n > 1 {
+            (self.idx + 1 + rand::random::<u32>() as usize % (n - 1)) % n
+        } else {
+            (self.idx as isize + by).rem_euclid(n as isize) as usize
+        };
+        self.play_at(i, cx)
+    }
+    pub fn to_room(&mut self, cx: &mut Context<Self>) {
+        if self.mode == Mode::Solo {
+            self.mode = Mode::Room;
+            self.sync_song(cx);
+        }
+        self.go(Page::Room, cx)
+    }
+
+    fn load_extra(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.now().map(|s| s.id).filter(|i| *i != self.extra_for) else { return };
+        self.extra_for = id;
+        self.comments.clear();
+        self.similar.clear();
+        let a = self.api.clone();
+        self.run(cx, async move { (a.comments(id).await, a.similar(id).await) }, move |t, (c, s), _| {
+            if t.extra_for == id {
+                t.comments = c.unwrap_or_default();
+                t.similar = s.unwrap_or_default()
+            }
+        });
+    }
+
+    pub fn like(&mut self, id: u64, cx: &mut Context<Self>) {
+        let key = format!("like{id}");
+        if !self.busy.insert(key.clone()) {
+            return;
+        }
+        let on = !self.likes.contains(&id);
+        let a = self.api.clone();
+        self.run(cx, async move { a.like(id, on).await }, move |t, r, cx| {
+            t.busy.remove(&key);
+            match r {
+                Ok(()) => {
+                    if on { t.likes.insert(id); } else { t.likes.remove(&id); }
+                    t.tell(if on { "已加入喜欢" } else { "已取消喜欢" }, cx)
+                }
+                Err(e) => t.fail(e, cx),
+            }
+        });
+        cx.notify()
+    }
+
+    // —— 房间 ——
+
+    pub fn find_room(&mut self, cx: &mut Context<Self>) {
+        let a = self.api.clone();
+        self.run(cx, async move { a.room().await }, |t, r, cx| {
+            t.room_checked = true;
+            match r {
+                Ok(Some(r)) if t.room.as_ref().map(|x| &x.id) != Some(&r.id) => t.enter(r, cx),
+                Ok(_) => {}
+                Err(e) => t.fail(e, cx),
+            }
+        });
+    }
+
+    /// 接管房间。默认不出声，由用户点播放。
+    fn enter(&mut self, r: Room, cx: &mut Context<Self>) {
+        self.epoch += 1;
+        self.talks.clear();
+        let tl = r.now.clone();
+        self.room = Some(r);
+        self.room_song = None;
+        self.pull_song(tl, cx);
+        self.refresh_room(cx);
+        let (a, epoch, uid) = (self.api.clone(), self.epoch, self.api.me);
+        let id = self.room.as_ref().unwrap().id.clone();
+        cx.spawn(async move |this, cx| {
+            let (mut wait, mut n) = (Duration::from_secs(4), 0u32);
+            loop {
+                cx.background_executor().timer(wait).await;
+                let r = a.heartbeat(&id).await;
+                n += 1;
+                let go_on = this.update(cx, |t, cx| {
+                    if t.epoch != epoch || t.api.me != uid {
+                        return false;
+                    }
+                    match r {
+                        Ok(Some((tl, every))) => {
+                            wait = every;
+                            if let (Some(tl), Some(room)) = (tl, &mut t.room) {
+                                let changed = room.apply(tl.clone());
+                                if changed {
+                                    t.pull_song(Some(tl), cx);
+                                }
+                                if changed || n % 6 == 0 {
+                                    t.refresh_room(cx)
+                                } else if n % 2 == 0 {
+                                    t.refresh_talk(cx)
+                                }
+                            }
+                            true
+                        }
+                        Ok(None) => {
+                            t.drop_room(cx);
+                            t.tell("这间房已经结束了", cx);
+                            false
+                        }
+                        // 断网时保留画面，放慢重试
+                        Err(e) => {
+                            wait = Duration::from_secs(12);
+                            if e == Error::Login { t.fail(e, cx); false } else { true }
+                        }
+                    }
+                });
+                if !matches!(go_on, Ok(true)) {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn drop_room(&mut self, cx: &mut Context<Self>) {
+        self.epoch += 1;
+        self.room = None;
+        self.room_song = None;
+        self.talks.clear();
+        self.dialog = None;
+        self.drawer = false;
+        if self.mode == Mode::Room {
+            self.playing = false;
+            self.sync_song(cx)
+        }
+        cx.notify()
+    }
+
+    fn pull_song(&mut self, tl: Option<Timeline>, cx: &mut Context<Self>) {
+        let Some(tl) = tl else { return };
+        let (a, epoch) = (self.api.clone(), self.epoch);
+        self.run(cx, async move { a.songs(&[tl.song_id]).await }, move |t, r, cx| {
+            let still = t.epoch == epoch && t.room.as_ref().and_then(|r| r.now.as_ref()).is_some_and(|n| n.biz_id == tl.biz_id);
+            if let (true, Some(s)) = (still, r.ok().and_then(|s| s.into_iter().next())) {
+                t.room_song = Some(s);
+                if t.mode == Mode::Room {
+                    t.sync_song(cx)
+                }
+            }
+        });
+    }
+
+    pub fn refresh_room(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.room.as_ref().map(|r| r.id.clone()) else { return };
+        let (a, epoch) = (self.api.clone(), self.epoch);
+        let fut = async move { (a.queue(&id).await, a.members(&id).await, a.talks(&id).await, a.played(&id).await, a.room().await) };
+        self.run(cx, fut, move |t, (q, m, c, p, snap), _| {
+            if t.epoch != epoch {
+                return;
+            }
+            let Some(room) = &mut t.room else { return };
+            if let Ok(q) = q { room.queue = q }
+            if let Ok(p) = p { room.played = p }
+            if let Ok(m) = m {
+                room.members = m;
+            }
+            if let Ok(Some(s)) = snap {
+                if s.id == room.id {
+                    room.online = s.online;
+                    room.tags = s.tags;
+                }
+            }
+            t.set_talks(c)
+        });
+    }
+
+    /// 只看队列和聊天，比整体刷新少三次请求
+    fn refresh_talk(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.room.as_ref().map(|r| r.id.clone()) else { return };
+        let (a, epoch) = (self.api.clone(), self.epoch);
+        self.run(cx, async move { (a.queue(&id).await, a.talks(&id).await) }, move |t, (q, c), _| {
+            if t.epoch == epoch {
+                if let (Ok(q), Some(r)) = (q, &mut t.room) { r.queue = q }
+                t.set_talks(c)
+            }
+        });
+    }
+    /// 有新消息时滚到底
+    fn set_talks(&mut self, c: Res<Vec<Talk>>) {
+        let Ok(c) = c else { return };
+        if c.last() != self.talks.last() {
+            self.chat_scroll.scroll_to_bottom()
+        }
+        self.talks = c
+    }
+
+    pub fn create_room(&mut self, cx: &mut Context<Self>) {
+        let Some(song) = self.seed.clone().or_else(|| self.daily.iter().find(|s| !s.dead).cloned()) else { return self.tell("先选第一首歌", cx) };
+        if !self.busy.insert("create".into()) {
+            return;
+        }
+        let a = self.api.clone();
+        // 先核对：账号可能已在别处进了房间，不能把它带离
+        let fut = async move {
+            match a.room().await? {
+                Some(r) => Ok((r, true)),
+                None => a.create_room(song.id, true).await.map(|r| (r, false)),
+            }
+        };
+        self.run(cx, fut, |t, r, cx| {
+            t.busy.remove("create");
+            match r {
+                Ok((r, old)) => {
+                    t.mode = Mode::Room;
+                    t.playing = !old && !quiet();
+                    t.enter(r, cx);
+                    t.tell(if old { "你已经在一间房里，已为你接上" } else { "房间开好了，邀请朋友来听吧" }, cx)
+                }
+                Err(e @ Error::Unknown(_)) => {
+                    t.tell(format!("{e}，正在核对是否已开房"), cx);
+                    t.find_room(cx)
+                }
+                Err(e) => t.fail(e, cx),
+            }
+        });
+        cx.notify()
+    }
+
+    pub fn leave_room(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.room.as_ref().map(|r| r.id.clone()) else { return };
+        if !self.busy.insert("leave".into()) {
+            return;
+        }
+        let a = self.api.clone();
+        let fut = async move {
+            match a.leave_room(&id).await {
+                // 没回应时以账号当前状态为准
+                Err(Error::Unknown(m)) => match a.room().await {
+                    Ok(None) => Ok(()),
+                    _ => Err(Error::Unknown(m)),
+                },
+                r => r,
+            }
+        };
+        self.run(cx, fut, |t, r, cx| {
+            t.busy.remove("leave");
+            match r {
+                Ok(()) => {
+                    t.drop_room(cx);
+                    t.tell("已离开房间", cx)
+                }
+                Err(e) => t.fail(e, cx),
+            }
+        });
+        cx.notify()
+    }
+
+    /// 房内歌曲操作。结果不明时先核对再告诉用户，不自动重发。
+    pub fn operate(&mut self, op: Op, song: u64, biz: u64, cx: &mut Context<Self>) {
+        let Some(id) = self.room.as_ref().map(|r| r.id.clone()) else { return self.tell("先开一间房，再把歌推给大家", cx) };
+        let key = format!("op{}-{song}-{biz}", op as u8);
+        if !self.busy.insert(key.clone()) {
+            return;
+        }
+        let (a, me) = (self.api.clone(), self.api.me);
+        let fut = async move {
+            match a.operate(&id, op, song, biz).await {
+                Err(Error::Unknown(m)) if op == Op::Push => match a.queue(&id).await {
+                    Ok(q) if q.iter().any(|p| p.song_id == song && p.by_uid == me) => Ok("已在队列里".to_string()),
+                    _ => Err(Error::Unknown(m)),
+                },
+                r => r,
+            }
+        };
+        self.run(cx, fut, move |t, r, cx| {
+            t.busy.remove(&key);
+            match r {
+                Ok(m) => {
+                    let m = match op {
+                        Op::Push => "已推进房间",
+                        Op::Up => "顶了一下",
+                        Op::Light => "点亮了这首歌",
+                        Op::Remove => "已撤回",
+                        Op::Skip if m.is_empty() => "已请求切歌",
+                        Op::Skip => &m,
+                    };
+                    if op == Op::Light {
+                        if let Some(n) = t.room.as_mut().and_then(|r| r.now.as_mut()).filter(|n| n.biz_id == biz) {
+                            n.lit += 1
+                        }
+                    }
+                    t.tell(m.to_string(), cx);
+                    t.refresh_room(cx)
+                }
+                Err(e) => {
+                    t.fail(e, cx);
+                    t.refresh_room(cx)
+                }
+            }
+        });
+        cx.notify()
+    }
+    pub fn push(&mut self, song: &Song, cx: &mut Context<Self>) {
+        self.operate(Op::Push, song.id, 0, cx)
+    }
+    pub fn in_queue(&self, song: u64) -> bool {
+        self.room.as_ref().is_some_and(|r| r.upcoming().any(|p| p.song_id == song && p.by_uid == self.api.me))
+    }
+    fn find_picks(&mut self, word: String, cx: &mut Context<Self>) {
+        self.picks.clear();
+        if word.is_empty() {
+            return cx.notify();
+        }
+        self.pick_busy = true;
+        let a = self.api.clone();
+        self.run(cx, async move { a.search_songs(&word).await }, |t, r, cx| {
+            t.pick_busy = false;
+            match r {
+                Ok(s) => t.picks = s.into_iter().filter(|s| !s.dead).take(12).collect(),
+                Err(e) => t.fail(e, cx),
+            }
+        });
+        cx.notify()
+    }
+    pub fn choose(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(sel) = &mut self.sel else { return };
+        if !sel.remove(&id) {
+            if sel.len() >= 5 {
+                return self.tell("一次最多推 5 首", cx);
+            }
+            sel.insert(id);
+        }
+        cx.notify()
+    }
+    /// 逐首推送；一旦结果不明就停下，不重发
+    pub fn push_many(&mut self, cx: &mut Context<Self>) {
+        let (Some(room), Some(sel)) = (self.room.as_ref().map(|r| r.id.clone()), self.sel.clone()) else { return };
+        if sel.is_empty() || !self.busy.insert("many".into()) {
+            return;
+        }
+        let a = self.api.clone();
+        let fut = async move {
+            let (mut done, mut err) = (vec![], None);
+            for id in sel {
+                match a.operate(&room, Op::Push, id, 0).await {
+                    Ok(_) => done.push(id),
+                    Err(e) => {
+                        let stop = !matches!(e, Error::Denied(_));
+                        err = Some(e);
+                        if stop { break }
+                    }
+                }
+            }
+            (done, err)
+        };
+        self.run(cx, fut, |t, (done, err), cx| {
+            t.busy.remove("many");
+            if let Some(sel) = &mut t.sel {
+                sel.retain(|s| !done.contains(s))
+            }
+            match err {
+                None => {
+                    t.sel = None;
+                    t.tell(format!("{} 首都推进房间了", done.len()), cx)
+                }
+                Some(e) => t.tell(format!("推进了 {} 首，其余没有成功：{e}", done.len()), cx),
+            }
+            t.refresh_room(cx)
+        });
+        cx.notify()
+    }
+    /// 对正在播放的推荐操作
+    pub fn on_current(&mut self, op: Op, cx: &mut Context<Self>) {
+        match self.room.as_ref().and_then(|r| r.now.as_ref()).map(|n| (n.song_id, n.biz_id)) {
+            Some((s, b)) => self.operate(op, s, b, cx),
+            None => self.tell("房间里还没有歌在放", cx),
+        }
+    }
+    pub fn on_pick(&mut self, op: Op, p: &Pick, cx: &mut Context<Self>) {
+        self.operate(op, p.song_id, p.biz_id, cx)
+    }
+
+    fn take(input: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>, max: usize) -> Option<String> {
+        let v = input.read(cx).value().trim().to_string();
+        if v.is_empty() || v.encode_utf16().count() > max {
+            return None;
+        }
+        input.update(cx, |s, cx| s.set_value("", window, cx));
+        Some(v)
+    }
+    fn give_back(input: &Entity<InputState>, text: String, window: AnyWindowHandle, cx: &mut Context<Self>) {
+        let input = input.clone();
+        cx.defer(move |cx| {
+            window.update(cx, |_, w, cx| input.update(cx, |s, cx| if s.value().is_empty() { s.set_value(text, w, cx) })).ok();
+        });
+    }
+
+    pub fn send_room(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((id, chat)) = self.room.as_ref().map(|r| (r.id.clone(), r.chat_id.clone())) else { return };
+        let Some(msg) = Self::take(&self.say, window, cx, 100) else { return self.tell("消息要在 1 到 100 字之间", cx) };
+        let (a, back, win) = (self.api.clone(), msg.clone(), window.window_handle());
+        self.run(cx, async move { a.say(&id, &chat, &msg).await }, move |t, r, cx| {
+            if let Err(e) = r {
+                Self::give_back(&t.say, back, win, cx);
+                t.fail(e, cx)
+            }
+            t.refresh_room(cx)
+        })
+    }
+
+    // —— 私信 ——
+
+    pub fn load_chats(&mut self, cx: &mut Context<Self>) {
+        let a = self.api.clone();
+        self.run(cx, async move { a.chats().await }, |t, r, _| {
+            if let Ok(c) = r { t.chats = c }
+        })
+    }
+    pub fn open_chat(&mut self, c: Chat, cx: &mut Context<Self>) {
+        self.history.clear();
+        self.peer = Some(c);
+        self.load_history(cx);
+        cx.notify()
+    }
+    fn load_history(&mut self, cx: &mut Context<Self>) {
+        let Some(uid) = self.peer.as_ref().map(|p| p.uid) else { return };
+        let a = self.api.clone();
+        self.load(cx, async move { a.history(uid).await }, move |t, h, _| {
+            if t.peer.as_ref().is_some_and(|p| p.uid == uid) {
+                t.history = h;
+                t.dm_scroll.scroll_to_bottom()
+            }
+        })
+    }
+    pub fn send_dm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(uid) = self.peer.as_ref().map(|p| p.uid) else { return };
+        let Some(msg) = Self::take(&self.dm, window, cx, 500) else { return self.tell("消息要在 1 到 500 字之间", cx) };
+        let (a, back, win) = (self.api.clone(), msg.clone(), window.window_handle());
+        self.run(cx, async move { a.send_private(uid, &msg).await }, move |t, r, cx| {
+            if let Err(e) = r {
+                Self::give_back(&t.dm, back, win, cx);
+                t.fail(e, cx)
+            }
+            t.load_history(cx)
+        })
+    }
+    pub fn invite(&mut self, c: &Chat, cx: &mut Context<Self>) {
+        let Some(url) = self.room.as_ref().map(|r| r.invite_url(self.api.me)) else { return };
+        let key = format!("inv{}", c.uid);
+        if !self.busy.insert(key.clone()) {
+            return;
+        }
+        let (a, uid, who) = (self.api.clone(), c.uid, c.who.clone());
+        self.run(cx, async move { a.send_private(uid, &url).await }, move |t, r, cx| match r {
+            Ok(()) => t.tell(format!("邀请已发给{who}"), cx),
+            Err(e) => {
+                t.busy.remove(&key);
+                t.fail(e, cx)
+            }
+        });
+        cx.notify()
+    }
+
+    // —— 浏览 ——
+
+    pub fn search_for(&mut self, word: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.kw.update(cx, |s, cx| s.set_value(word.clone(), window, cx));
+        self.search(word, cx)
+    }
+    /// 歌单继续往下：先显示已取到的，不够再取 200 首
+    pub fn more_songs(&mut self, cx: &mut Context<Self>) {
+        self.shown += 60;
+        cx.notify();
+        let Some(l) = self.list.as_ref().filter(|l| l.songs.len() < self.shown && !l.rest.is_empty()) else { return };
+        if !self.busy.insert("more".into()) {
+            return;
+        }
+        let (a, id, ids) = (self.api.clone(), l.card.id, l.rest.iter().take(200).copied().collect::<Vec<_>>());
+        let n = ids.len();
+        self.run(cx, async move { a.songs(&ids).await }, move |t, r, cx| {
+            t.busy.remove("more");
+            match r {
+                Ok(s) => {
+                    if let Some(l) = t.list.as_mut().filter(|l| l.card.id == id) {
+                        l.songs.extend(s);
+                        l.rest.drain(..n);
+                    }
+                }
+                Err(e) => t.fail(e, cx),
+            }
+        })
+    }
+
+    pub fn search(&mut self, word: String, cx: &mut Context<Self>) {
+        let word = word.trim().to_string();
+        let tab = self.found.tab;
+        self.found = Found { word: word.clone(), busy: !word.is_empty(), tab, ..Default::default() };
+        cx.notify();
+        if word.is_empty() {
+            return;
+        }
+        self.recent.retain(|w| *w != word);
+        self.recent.insert(0, word.clone());
+        self.recent.truncate(8);
+        let (a, w) = (self.api.clone(), word.clone());
+        self.run(cx, async move { (a.search_songs(&w).await, a.search_cards(&w, true).await, a.search_cards(&w, false).await) }, move |t, (s, ar, pl), cx| {
+            if t.found.word != word {
+                return;
+            }
+            t.found.busy = false;
+            t.found.artists = ar.unwrap_or_default();
+            t.found.lists = pl.unwrap_or_default();
+            match s {
+                Ok(s) => t.found.songs = s,
+                Err(e) => t.fail(e, cx),
+            }
+        });
+    }
+    pub fn open_list(&mut self, id: u64, artist: bool, cx: &mut Context<Self>) {
+        if id == 0 {
+            return;
+        }
+        self.list = None;
+        self.list_busy = true;
+        self.list_artist = artist;
+        self.go(Page::List, cx);
+        let a = self.api.clone();
+        self.run(cx, async move { if artist { a.artist(id).await } else { a.playlist(id).await } }, |t, r, cx| {
+            t.list_busy = false;
+            match r {
+                Ok(p) => t.list = Some(p),
+                Err(e) => t.fail(e, cx),
+            }
+        })
+    }
+
+    // —— 账号 ——
+
+    pub fn switch(&mut self, slot: &str, cx: &mut Context<Self>) {
+        let Some(acc) = self.accounts.iter().find(|(s, _)| s == slot).map(|(_, a)| a.clone()) else { return };
+        if self.acc.as_ref().is_some_and(|a| a.uid == acc.uid) {
+            return self.go(Page::Room, cx);
+        }
+        self.drop_room(cx);
+        self.playing = false;
+        self.audio.stop();
+        self.api = if self.api.offline { Api::demo() } else { Api::new(Some(&acc)) };
+        self.acc = Some(acc);
+        (self.queue, self.idx, self.mode, self.room_checked) = (vec![], 0, Mode::Room, false);
+        (self.daily, self.recs, self.tops, self.own, self.saved, self.chats) = Default::default();
+        (self.history, self.peer, self.list, self.seed) = Default::default();
+        self.likes.clear();
+        (self.loved, self.picks, self.ask, self.sel) = Default::default();
+        self.busy.clear();
+        self.avatar.clear();
+        self.trail.clear();
+        self.page = Page::Room;
+        self.boot(cx);
+        cx.notify()
+    }
+
+    pub fn start_login(&mut self, cx: &mut Context<Self>) {
+        self.login.seq += 1;
+        let seq = self.login.seq;
+        self.login.qr = None;
+        self.login.note = "正在取二维码".into();
+        cx.spawn(async move |this, cx| {
+            let alive = |t: &Self| t.login.seq == seq && t.page == Page::Login;
+            loop {
+                let mut qr = match api::qr_new().await {
+                    Ok(q) => q,
+                    Err(e) => {
+                        this.update(cx, |t, cx| { t.login.note = e.to_string(); cx.notify() }).ok();
+                        return;
+                    }
+                };
+                let ok = this.update(cx, |t, cx| {
+                    t.login.qr = Some(qr.url.clone());
+                    t.login.note = "等待扫码".into();
+                    cx.notify();
+                    alive(t)
+                });
+                if !matches!(ok, Ok(true)) {
+                    return;
+                }
+                loop {
+                    cx.background_executor().timer(Duration::from_millis(2500)).await;
+                    if !matches!(this.update(cx, |t, _| alive(t)), Ok(true)) {
+                        return;
+                    }
+                    let note = match qr.poll().await {
+                        Ok(QrState::Waiting) | Err(Error::Unknown(_)) => "等待扫码".to_string(),
+                        Ok(QrState::Scanned) => "已扫码，请在手机上确认".to_string(),
+                        Ok(QrState::Expired) => break,
+                        Ok(QrState::Done(acc)) => {
+                            this.update(cx, |t, cx| match account::save(&acc) {
+                                Ok(slot) => {
+                                    t.accounts = account::list();
+                                    t.acc = None;
+                                    t.switch(&slot, cx)
+                                }
+                                Err(e) => { t.login.note = format!("登录成功，但没能保存：{e}"); cx.notify() }
+                            })
+                            .ok();
+                            return;
+                        }
+                        Err(e) => {
+                            this.update(cx, |t, cx| { t.login.qr = None; t.login.note = e.to_string(); cx.notify() }).ok();
+                            return;
+                        }
+                    };
+                    this.update(cx, |t, cx| { t.login.note = note; cx.notify() }).ok();
+                }
+            }
+        })
+        .detach();
+    }
+}
