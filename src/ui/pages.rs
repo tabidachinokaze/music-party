@@ -41,12 +41,7 @@ impl Render for Shell {
             .font_family("Microsoft YaHei UI")
             .text_size(px(14.))
             .line_height(relative(1.5));
-        root = if dark {
-            // 深色页面：右上一团暖光
-            root.child(div().absolute().inset_0().bg(linear_gradient(200., linear_color_stop(c(0x28607A), 0.), linear_color_stop(c(0x123243), 0.75))))
-        } else {
-            root.child(self.paper(tints))
-        };
+        root = root.child(if dark { self.paper(0x123243, [0x235468, 0x173D50, 0x7A6450]) } else { self.paper(PAPER, tints) });
         root = root.child(div().absolute().inset_0().child(page));
         if self.page != Page::Login {
             root = root.child(match (&self.ask, self.sel.is_some() && self.page == Page::List) {
@@ -329,7 +324,7 @@ impl Shell {
                 let id = s.id;
                 let art = self.cov(&s.cover, &s.name, 44., 12., cx);
                 rows = rows.child(
-                    row(("sel", i)).role(Role::CheckBox).aria_label(s.name.clone()).cursor_pointer().child(art).child(pair(s.name.clone(), s.artist.clone())).child(div().size(px(22.)).mr(px(9.)).flex_none().rounded(px(7.)).flex().items_center().justify_center().when_else(on, |d| d.bg(c(RIVER)).child(icon("ok", 16., wt(1.))), |d| d.border_2().border_color(ca(RIVER, 0.5)).bg(wt(0.6)))).on_click(cx.listener(move |t, _, _, cx| t.choose(id, cx))),
+                    row(("sel", i)).role(Role::CheckBox).aria_label(s.name.clone()).cursor_pointer().child(art).child(pair(s.name.clone(), s.artist.clone())).child(div().size(px(22.)).flex_none().rounded(px(7.)).flex().items_center().justify_center().when_else(on, |d| d.bg(c(RIVER)).child(icon("ok", 16., wt(1.))), |d| d.border_2().border_color(ca(RIVER, 0.5)).bg(wt(0.6)))).on_click(cx.listener(move |t, _, _, cx| t.choose(id, cx))),
                 );
             }
         } else {
@@ -353,13 +348,13 @@ impl Shell {
     fn ask_bar(&self, name: String, fit: Fit, cx: &mut Context<Self>) -> Div {
         div().absolute().left_0().right_0().bottom(px(if fit.phone() { 10. } else { 22. })).flex().justify_center().child(
             self.bar(fit)
-                .when(fit.phone(), |d| d.flex_wrap())
-                .child(div().flex_1().min_w(px(200.)).child(div().font_weight(FontWeight::BOLD).truncate().child(format!("自己听《{name}》？"))).child(sub("你会留在房间里，只是暂时听不到大家的歌。")))
-                .child(btn("ask-no", "留在现场", Tone::Soft).on_click(cx.listener(|t, _, _, cx| {
+                .when(fit.phone(), |d| d.flex_wrap().px(px(18.)))
+                .child(div().when_else(fit.phone(), |d| d.w_full(), |d| d.flex_1().min_w_0()).child(div().font_weight(FontWeight::BOLD).truncate().child(format!("自己听《{name}》？"))).child(sub("你会留在房间里，只是暂时听不到大家的歌。")))
+                .child(btn("ask-no", "留在现场", Tone::Soft).when(fit.phone(), |b| b.flex_1()).on_click(cx.listener(|t, _, _, cx| {
                     t.ask = None;
                     cx.notify()
                 })))
-                .child(btn("ask-yes", "自己听", Tone::Primary).on_click(cx.listener(|t, _, _, cx| {
+                .child(btn("ask-yes", "自己听", Tone::Primary).when(fit.phone(), |b| b.flex_1()).on_click(cx.listener(|t, _, _, cx| {
                     if let Some((s, i)) = t.ask.take() {
                         t.play_list(s, i, cx)
                     }
@@ -377,7 +372,7 @@ impl Shell {
             return body("player", fit, 16.).child(h1("自己听")).child(sub("还没有在放的歌，去发现页挑一首吧。")).into_any_element();
         };
         let w = if fit.phone() { (fit.w * 0.76).min(fit.h * 0.33) } else if fit.two() { (fit.inner - 36.) / 2. } else if fit.full() { 400. } else if fit.w >= 1080. { 330. } else { 300. };
-        let w = w.min(fit.h * 0.48);
+        let w = w.min(fit.h * if fit.two() { 0.42 } else { 0.48 });
         let (side, gap) = if fit.full() { (320., 52.) } else if fit.w >= 1080. { (290., 36.) } else { (270., 28.) };
         let (cur, total) = self.time_left();
         let (id, artist, liked, queued) = (s.id, s.artist_id, self.likes.contains(&s.id), self.in_queue(s.id));
@@ -579,11 +574,11 @@ impl Shell {
             .flex_col()
             .items_start()
             .gap(px(12.))
-            .max_w(px(400.))
+            .max_w(px(400f32.min(fit.inner)))
             .child(div().relative().size(px(52.)).child(ring(0.74, 5., ca(RIVER, 0.), c(RIVER))).child(div().absolute().left(px(17.)).top(px(17.)).size(px(18.)).rounded_full().bg(c(LAMP))))
             .child(div().text_size(px(30.)).line_height(relative(1.35)).font_weight(FontWeight::BOLD).child("进来坐，歌已经开始了"))
             .child(div().text_color(c(SUB)).child("用网易云音乐 App 扫码，就能带着你的歌单和好友一起过来。"))
-            .child(div().text_size(px(12.)).text_color(c(SUB)).child("这是第三方播放器，和网易云音乐官方无关。登录信息只保存在这台电脑上。"))
+            .child(div().text_size(px(12.)).text_color(c(SUB)).child(div().child("这是第三方播放器，和网易云音乐官方无关。")).child(div().child("登录信息只保存在这台电脑上。")))
             .when(self.acc.is_some(), |d| d.child(txt("login-back", "先不添加，返回").on_click(cx.listener(|t, _, _, cx| {
                 t.login.seq += 1;
                 t.back(cx)

@@ -375,7 +375,7 @@ impl Shell {
         let gap = if fit.full() { 56. } else if fit.two() { 36. } else { 44. };
         let right = if fit.phone() { fit.inner } else { fit.inner - art_w - gap };
         let cell = if fit.phone() { 8. } else { 24. };
-        let w = ((right - cell * 4.) / 5.).min(150.).floor();
+        let w = ((right - cell * 4.) / 5. - 0.01).min(190.);
         let mut picks = div().flex().gap(px(cell));
         for (i, s) in songs.into_iter().enumerate() {
             let on = chosen.as_ref().is_some_and(|c| c.id == s.id);
@@ -526,7 +526,7 @@ impl Shell {
 
     /// 搜索框：左边线对齐，头像在右
     pub fn search_box(&mut self, fit: Fit, cx: &mut Context<Self>) -> Div {
-        let w = if fit.phone() { fit.inner - 56. } else { 400f32.min(fit.w * 0.44) };
+        let w = if fit.phone() { fit.inner - 68. } else { 400f32.min(fit.w * 0.44) };
         let full = !self.kw.read(cx).value().is_empty();
         div()
             .flex()

@@ -280,9 +280,66 @@ impl Shell {
             paper: HashMap::new(),
             _subs: subs,
         };
+        if !demo {
+            std::thread::spawn(api::trim_cache);
+        }
         if t.acc.is_some() { t.boot(cx) } else { t.start_login(cx) }
         t.ticker(window, cx);
+        if demo {
+            t.preview(cx)
+        }
         t
+    }
+
+    /// 界面核对：按 MP_PAGE 直接打开某页（页名，可加 drawer、ask、invite、leave、pick、empty）
+    fn preview(&mut self, cx: &mut Context<Self>) {
+        let want = std::env::var("MP_PAGE").unwrap_or_default();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(900)).await;
+            this.update(cx, |t, cx| {
+                for w in want.split_whitespace() {
+                    match w {
+                        "home" => t.go(Page::Home, cx),
+                        "search" => t.go(Page::Search, cx),
+                        "hit" => {
+                            t.go(Page::Search, cx);
+                            t.search("纸飞机".into(), cx)
+                        }
+                        "library" => t.go(Page::Library, cx),
+                        "list" => t.open_list(9001, false, cx),
+                        "player" => {
+                            t.play_list(t.daily.clone(), 2, cx);
+                            t.go(Page::Player, cx)
+                        }
+                        "lyrics" => t.go(Page::Lyrics, cx),
+                        "messages" => t.go(Page::Messages, cx),
+                        "thread" => {
+                            t.go(Page::Messages, cx);
+                            if let Some(c) = t.chats.first().cloned() { t.open_chat(c, cx) }
+                        }
+                        "settings" => t.go(Page::Settings, cx),
+                        "login" => {
+                            t.go(Page::Login, cx);
+                            t.login.qr = Some("https://music.163.com/login?codekey=demo".into());
+                            t.login.note = "等待扫码".into()
+                        }
+                        "ask" => t.want(t.daily.clone(), 2, cx),
+                        "invite" => t.dialog = Some(Dialog::Invite),
+                        "leave" => t.dialog = Some(Dialog::Leave),
+                        "chat" => t.tab = Tab::Chat,
+                        "people" => t.tab = Tab::People,
+                        "comments" => t.side = Side::Comments,
+                        "pick" => t.sel = Some(t.daily.iter().take(2).map(|s| s.id).collect()),
+                        "empty" => t.drop_room(cx),
+                        _ => {}
+                    }
+                }
+                t.drawer = want.contains("drawer");
+                cx.notify()
+            })
+            .ok();
+        })
+        .detach()
     }
 
     // —— 基础 ——
@@ -632,11 +689,14 @@ impl Shell {
 
     pub fn find_room(&mut self, cx: &mut Context<Self>) {
         let a = self.api.clone();
-        self.run(cx, async move { a.room().await }, |t, r, cx| {
+        let quietly = self.room_checked;
+        self.run(cx, async move { a.room().await }, move |t, r, cx| {
             t.room_checked = true;
             match r {
                 Ok(Some(r)) if t.room.as_ref().map(|x| &x.id) != Some(&r.id) => t.enter(r, cx),
                 Ok(_) => {}
+                // 暂停请求期间会反复来看，不重复提示
+                Err(Error::Risk(_)) if t.toast.is_some() || quietly => {}
                 Err(e) => t.fail(e, cx),
             }
         });

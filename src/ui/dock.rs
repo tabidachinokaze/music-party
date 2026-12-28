@@ -43,7 +43,7 @@ impl Shell {
         };
         let mut play = div().flex().items_center().gap(px(10.)).min_w_0();
         if solo && fit.w >= 740. {
-            play = play.child(ic("prev", "prev*", "上一首", fg).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(|t, _, _, cx| t.step(-1, cx))));
+            play = play.child(ic("prev", "prev", "上一首", fg).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(|t, _, _, cx| t.step(-1, cx))));
         }
         let say = match (solo, self.playing) {
             (true, true) => "暂停",
@@ -57,7 +57,7 @@ impl Shell {
         }
         play = play.child(main.on_click(cx.listener(|t, _, _, cx| t.toggle(cx))));
         if solo {
-            play = play.child(ic("next", "next*", "下一首", fg).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(|t, _, _, cx| t.step(1, cx))));
+            play = play.child(ic("next", "next", "下一首", fg).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(|t, _, _, cx| t.step(1, cx))));
         }
         play = play.child(
             div()
@@ -95,7 +95,7 @@ impl Shell {
             }
         }
         if fit.full() {
-            play = play.child(div().flex().items_center().gap(px(8.)).pr(px(8.)).child(icon("vol", 20., blue)).child(div().w(px(76.)).child(Slider::new(&self.vol).accessibility_label("我的音量"))));
+            play = play.child(div().flex().items_center().gap(px(8.)).pr(px(8.)).child(icon("vol", 20., blue)).child(div().w(px(76.)).child(Slider::new(&self.vol).accessibility_label("我的音量").when(dark, |s| s.bg(c(LAMP))))));
         }
 
         let glass = div()

@@ -267,7 +267,7 @@ impl Shell {
         out
     }
     /// 三团柔和的光斑；GPUI 没有大范围模糊，这里直接算成小图再放大
-    pub fn paper(&mut self, tints: [u32; 3]) -> Img {
+    pub fn paper(&mut self, base: u32, tints: [u32; 3]) -> Img {
         let pic = self.paper.entry(tints).or_insert_with(|| {
             const W: u32 = 272;
             const H: u32 = 172;
@@ -275,7 +275,7 @@ impl Shell {
             let spots = [(0.33, 0.19, 0.27), (0.6, 0.58, 0.22), (0.85, 0.82, 0.27)];
             let buf = image::RgbaImage::from_fn(W, H, |x, y| {
                 let (u, v) = (x as f32 / W as f32, y as f32 / H as f32 * 0.632);
-                let mut p = ch(PAPER);
+                let mut p = ch(base);
                 for ((cx, cy, r), t) in spots.iter().zip(tints) {
                     let d = ((u - cx).powi(2) + (v - cy * 0.632).powi(2)).sqrt() / r;
                     let k = (-d * d * 2.2).exp();

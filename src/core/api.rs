@@ -361,6 +361,24 @@ fn cache_path(kind: &str, key: &str) -> PathBuf {
     super::account::data_dir().join("cache").join(kind).join(format!("{h:016x}"))
 }
 
+/// 清理缓存：超出上限时从最久未写入的开始删
+pub fn trim_cache() {
+    for (kind, limit) in [("audio", 1u64 << 30), ("cover", 200 << 20)] {
+        let Ok(dir) = std::fs::read_dir(super::account::data_dir().join("cache").join(kind)) else { continue };
+        let mut files: Vec<_> = dir.flatten().filter_map(|e| e.metadata().ok().map(|m| (m.modified().ok(), m.len(), e.path()))).collect();
+        let mut total: u64 = files.iter().map(|f| f.1).sum();
+        files.sort();
+        for (_, len, path) in files {
+            if total <= limit {
+                break;
+            }
+            if std::fs::remove_file(path).is_ok() {
+                total -= len
+            }
+        }
+    }
+}
+
 async fn cached(kind: &'static str, key: String, url: String) -> Res<PathBuf> {
     runtime()
         .spawn(async move {
