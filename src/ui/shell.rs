@@ -14,6 +14,7 @@ use crate::core::{
 use super::{
     browse::{Adding, Found, Seen},
     extra::{Making, Tidy},
+    handy::Menu,
     look::Wall,
     talk::{Person, Stickers},
 };
@@ -127,6 +128,11 @@ pub struct Shell {
     pub anchor: Option<ScrollAnchor>,
     /// 刚清掉的队列和当时的位置
     pub wiped: Option<(Vec<Song>, usize)>,
+    /// 正在放的后面，有几首是指定要先放的
+    pub ups: usize,
+    pub menu: Option<Menu>,
+    /// 空格还没松开
+    pub space_held: bool,
     pub heard: Vec<memo::Heard>,
     /// 已记进最近播放的那一次播放
     pub heard_for: u64,
@@ -236,7 +242,7 @@ pub struct Shell {
     /// 上次写入的偏好与队列特征，变了才写
     prefs: Prefs,
     kept: u64,
-    audio: Audio,
+    pub(super) audio: Audio,
     ended: u64,
     pub(super) seq: u64,
     pub covers: HashMap<String, Option<PathBuf>>,
@@ -340,7 +346,10 @@ impl Shell {
                 }
             }),
             cx.observe_window_appearance(window, |t, w, cx| if t.theme == 2 { t.recolor(w, cx) }),
-            cx.observe_keystrokes(|t, e, _, cx| t.zoom_key(&e.keystroke, cx)),
+            cx.observe_keystrokes(|t, e, w, cx| {
+                t.zoom_key(&e.keystroke, cx);
+                t.play_key(e, w, cx)
+            }),
         ];
         let mut t = Self {
             api: if demo { Api::demo() } else { Api::new(acc.as_ref()) },
@@ -374,6 +383,9 @@ impl Shell {
             tidy: None,
             anchor: None,
             wiped: None,
+            ups: 0,
+            menu: None,
+            space_held: false,
             heard: vec![],
             heard_for: 0,
             peek: None,
@@ -949,7 +961,7 @@ impl Shell {
         if ended != self.ended {
             self.ended = ended;
             if self.mode == Mode::Solo {
-                if self.repeat == Repeat::One { self.play_at(self.idx, cx) } else { self.step(1, cx) }
+                if self.repeat == Repeat::One && self.ups == 0 { self.play_at(self.idx, cx) } else { self.step(1, cx) }
             }
         }
         if self.audio.failed() && self.playing {
@@ -1063,6 +1075,7 @@ impl Shell {
         let n = self.queue.len();
         match self.repeat {
             _ if n == 0 => None,
+            _ if self.ups > 0 && self.idx + 1 < n => Some(self.idx + 1),
             Repeat::Shuffle if n > 1 => Some((self.idx + 1 + self.dice as usize % (n - 1)) % n),
             _ => Some((self.idx + 1) % n),
         }
@@ -1089,7 +1102,7 @@ impl Shell {
         }
         let next = if in_room {
             self.room.as_ref().and_then(|r| r.upcoming().next()).map(|p| p.song_id)
-        } else if self.repeat == Repeat::One {
+        } else if self.repeat == Repeat::One && self.ups == 0 {
             None
         } else {
             self.next_idx().and_then(|i| self.queue.get(i)).map(|s| s.id)
@@ -1142,7 +1155,7 @@ impl Shell {
     }
     pub fn play_list(&mut self, songs: Vec<Song>, at: usize, cx: &mut Context<Self>) {
         let want = songs.get(at).map(|s| s.id);
-        self.wiped = None;
+        (self.wiped, self.ups) = (None, 0);
         self.queue = songs.into_iter().filter(|s| !s.dead).collect();
         let Some(i) = self.queue.iter().position(|s| Some(s.id) == want).or((!self.queue.is_empty()).then_some(0)) else {
             return self.tell("这些歌暂时没有音源", cx);
@@ -1151,6 +1164,8 @@ impl Shell {
     }
     pub fn play_at(&mut self, i: usize, cx: &mut Context<Self>) {
         self.mode = Mode::Solo;
+        // 轮到指定的那首就少一首；跳到别处则不再算数
+        self.ups = if i == self.idx { self.ups } else if i == self.idx + 1 { self.ups.saturating_sub(1) } else { 0 };
         self.idx = i;
         self.resume_at = 0;
         self.dice = rand::random();
@@ -1167,6 +1182,9 @@ impl Shell {
         }
     }
     pub fn step(&mut self, by: isize, cx: &mut Context<Self>) {
+        if by < 0 {
+            self.ups = 0
+        }
         let Some(next) = self.next_idx() else { return };
         let i = if by > 0 || self.repeat == Repeat::Shuffle { next } else { (self.idx + self.queue.len() - 1) % self.queue.len() };
         self.play_at(i, cx)
@@ -1534,6 +1552,7 @@ impl Shell {
                     if let (Mode::Room, Some((songs, at)), Some(cur)) = (t.mode, songs, t.room_song.clone()) {
                         t.resume_at = t.position();
                         t.queue = songs;
+                        t.ups = 0;
                         // 离开途中可能刚好换了歌，以正在放的为准
                         t.idx = if t.queue.get(at).is_some_and(|s| s.id == cur.id) { at } else { t.queue.iter().rposition(|s| s.id == cur.id).unwrap_or_else(|| { t.queue.insert(at, cur); at }) };
                         t.mode = Mode::Solo;
@@ -1721,6 +1740,7 @@ impl Shell {
 
     pub fn send_room(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, chat)) = self.room.as_ref().map(|r| (r.id.clone(), r.chat_id.clone())) else { return };
+        self.say.update(cx, |s, cx| s.focus(window, cx));
         let Some(msg) = Self::take(&self.say, window, cx, 100) else { return self.tell("消息要在 1 到 100 字之间", cx) };
         let (a, back, win) = (self.api.clone(), msg.clone(), window.window_handle());
         self.run(cx, async move { a.say(&id, &chat, &msg, None).await }, move |t, r, cx| {
@@ -1771,6 +1791,7 @@ impl Shell {
     }
     pub fn send_dm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(uid) = self.peer.as_ref().map(|p| p.uid) else { return };
+        self.dm.update(cx, |s, cx| s.focus(window, cx));
         let Some(msg) = Self::take(&self.dm, window, cx, 500) else { return self.tell("消息要在 1 到 500 字之间", cx) };
         let (a, back, win) = (self.api.clone(), msg.clone(), window.window_handle());
         self.run(cx, async move { a.send_private(uid, &msg).await }, move |t, r, cx| {
@@ -1879,6 +1900,7 @@ impl Shell {
         self.seen.clear();
         (self.albums, self.adding, self.dialog) = Default::default();
         (self.tidy, self.anchor, self.wiped, self.heard) = Default::default();
+        (self.ups, self.menu) = (0, None);
         cx.notify()
     }
 

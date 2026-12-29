@@ -1,10 +1,10 @@
 //! 其余页面与总渲染。
-use super::{browse::TABS, look, room_view::bubble, shell::*, widgets::*};
+use super::{browse::TABS, handy::Origin, look, room_view::bubble, shell::*, widgets::*};
 use super::widgets::px;
 use crate::core::model::{Kind, Song, clock};
 use gpui_kit::component::slider::Slider;
 use gpui_kit::{prelude::*, *};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, rc::Rc};
 
 const BLUE: [u32; 3] = [0xA9D0DE, 0xF6DDC2, 0xB4D6D8];
 const MINT: [u32; 3] = [0xC3DDD5, 0xF6DDC2, 0xA9D0DE];
@@ -67,6 +67,9 @@ impl Render for Shell {
                 root = root.child(self.drawer(fit, b, cx))
             }
         }
+        if let Some(m) = self.menu_view(cx) {
+            root = root.child(m)
+        }
         if let Some(d) = self.dialog {
             root = root.child(self.dialog(d, fit, cx))
         }
@@ -104,7 +107,8 @@ impl Shell {
         let s = songs[i].clone();
         let on = self.mode == Mode::Solo && self.now().is_some_and(|n| n.id == s.id);
         let art = self.cov(&s.cover, &s.name, 44., 12., cx);
-        let list = songs.to_vec();
+        let list = Rc::new(songs.to_vec());
+        let from = Origin::List(list.clone(), i);
         let dead = s.dead;
         let play = div()
             .id((key, i * 8))
@@ -121,7 +125,7 @@ impl Shell {
                 } else if on {
                     t.toggle(cx)
                 } else {
-                    t.want(list.clone(), i, cx)
+                    t.want((*list).clone(), i, cx)
                 }
             }));
         let label = if dead { Some("暂无音源") } else if s.trial { Some("仅试听") } else { None };
@@ -149,15 +153,15 @@ impl Shell {
             let one = s.clone();
             acts = acts.child(tint(ic((key, i * 8 + 5), "add", "加到歌单", c(INK))).on_click(cx.listener(move |t, _, w, cx| t.start_add(one.clone(), w, cx))));
         }
-        let queued = self.in_queue(s.id);
+        let (queued, one) = (self.in_queue(s.id), s.clone());
         acts = acts.child(tint(ic((key, i * 8 + 3), if queued { "ok" } else { "push" }, if queued { "已在队列" } else { "推到房间" }, c(INK))).on_click(cx.listener(move |t, _, _, cx| {
-            if dead { t.tell("这首歌暂时没有音源", cx) } else if queued { t.tell("已经在队列里了", cx) } else { t.push(&s, cx) }
+            if dead { t.tell("这首歌暂时没有音源", cx) } else if queued { t.tell("已经在队列里了", cx) } else { t.push(&one, cx) }
         })));
         out = out.child(acts);
         if !fit.phone() {
             out = out.child(sub(clock(songs[i].ms)).w(px(40.)).flex_none().text_right());
         }
-        out
+        self.with_menu(out, s, from, cx)
     }
     fn tracks(&mut self, key: &'static str, songs: &[Song], n: usize, compact: bool, fit: Fit, cx: &mut Context<Self>) -> Div {
         let mut out = div().flex().flex_col();
@@ -548,9 +552,14 @@ impl Shell {
                     list = list.child(sub(if next { "后面没有了，会从头开始" } else { "还没有取到相似歌曲" }));
                 }
                 for (i, s) in songs.iter().enumerate().skip(start).take(60) {
+                    if next {
+                        list = list.child(self.queue_row(i, s, drawer, cx));
+                        continue;
+                    }
                     let art = self.cov(&s.cover, &s.name, 44., 12., cx);
                     let one = s.clone();
-                    list = list.child(row(("as", i)).cursor_pointer().child(art).child(pair(s.name.clone(), s.artist.clone())).child(sub(clock(s.ms))).on_click(cx.listener(move |t, _, _, cx| if next { t.play_at(i, cx) } else { t.play_list(vec![one.clone()], 0, cx) })));
+                    let r = row(("sim", i)).cursor_pointer().child(art).child(pair(s.name.clone(), s.artist.clone())).child(sub(clock(s.ms))).on_click(cx.listener(move |t, _, _, cx| t.play_list(vec![one.clone()], 0, cx)));
+                    list = list.child(self.with_menu(r, s.clone(), Origin::One, cx));
                 }
             }
         }
@@ -679,6 +688,7 @@ impl Shell {
         body("settings", fit, 20.)
             .child(top().child(h1("设置")))
             .child(div().flex().flex_none().flex_wrap().gap_x(px(72.)).gap_y(px(28.)).child(acc).child(play).child(look))
+            .child(div().flex_none().child(hd("快捷操作")).child(sub("空格：播放或暂停。左右方向键：后退、快进 5 秒。上下方向键：调音量。Ctrl F：搜索。").max_w(px(720.))).child(sub("歌曲上点右键：下一首播放、加到队列、加到歌单等。“接下来”里的歌可以拖动排序。").max_w(px(720.))))
             .child(div().flex_none().child(hd("说明")).child(sub("这是第三方播放器，和网易云音乐官方无关。登录信息只保存在这台电脑上。网易云提示网络有风险时，程序会先问你是否继续，每次打开只问一次；不继续就暂停所有请求 30 分钟。").max_w(px(720.))).when(self.risk_never, |d| {
                 d.child(div().mt(px(8.)).child(sub("你选过不再提示，现在遇到风险会直接继续。"))).child(div().flex().child(txt("risk-back", "恢复风险提示").on_click(cx.listener(|t, _, _, cx| t.restore_risk(cx)))))
             }))

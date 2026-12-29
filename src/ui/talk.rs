@@ -358,14 +358,15 @@ impl Shell {
             for p in part {
                 let art = self.cov(&p.cover, &p.title, 44., 12., cx);
                 let note = if p.biz_id == playing { format!("{}，正在放", p.artist) } else { p.artist.clone() };
-                let key = p.biz_id;
+                let (key, title, whole) = (p.biz_id, p.title.clone(), p.clone());
                 let act = if wait && playing != key {
                     let q = p.clone();
                     tint(ic(("who-up", key), "top", format!("顶《{}》，已有 {} 次", p.title, p.ups), c(if p.upped { 0x8A4A12 } else { INK }))).children(count(p.ups, RIVER, drawer)).on_click(cx.listener(move |t, _, _, cx| if q.upped { t.tell("已经顶过这首了", cx) } else { t.on_pick(Op::Up, &q, cx) }))
                 } else {
                     hidden(ic(("who-push", key), "plus", format!("推《{}》", p.title), c(INK)), drawer).on_click(cx.listener(move |t, _, _, cx| t.operate(Op::Push, p.song_id, 0, cx)))
                 };
-                rows = rows.child(row(("who", key)).child(art).child(pair(p.title.clone(), note)).child(act));
+                let r = row(("who", key)).child(art).child(pair(title, note)).child(act);
+                rows = rows.child(self.with_pick_menu(r, &whole, cx));
             }
         }
         if busy && picks.is_empty() {

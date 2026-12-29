@@ -44,7 +44,7 @@ impl Shell {
     pub(super) fn wipe_queue(&mut self, cx: &mut Context<Self>) {
         let Some(cur) = self.queue.get(self.idx).cloned().filter(|_| self.queue.len() > 1) else { return };
         self.wiped = Some((std::mem::replace(&mut self.queue, vec![cur]), self.idx));
-        self.idx = 0;
+        (self.idx, self.ups) = (0, 0);
         cx.notify()
     }
     pub(super) fn unwipe(&mut self, cx: &mut Context<Self>) {
@@ -85,7 +85,16 @@ impl Shell {
     pub(super) fn side_keys(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let me = cx.weak_entity();
         canvas(|_, _, _| {}, move |_, _, w, _| {
+            let up = me.clone();
+            w.on_mouse_event(move |e: &MouseUpEvent, phase, w, cx| {
+                if phase.bubble() && e.button == MouseButton::Left {
+                    up.update(cx, |t, cx| t.on_release(w, cx)).ok();
+                }
+            });
             w.on_mouse_event(move |e: &MouseDownEvent, phase, w, cx| {
+                if phase.capture() && e.button == MouseButton::Left {
+                    me.update(cx, |t, cx| t.on_press(w, cx)).ok();
+                }
                 if phase.capture() && e.button == MouseButton::Navigate(NavigationDirection::Back) {
                     cx.stop_propagation();
                     me.update(cx, |t, cx| t.side_back(w, cx)).ok();
@@ -97,6 +106,9 @@ impl Shell {
     }
     /// 先收起盖在上面的东西，再退回上一页
     pub fn side_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.menu.take().is_some() {
+            return cx.notify();
+        }
         match self.dialog {
             // 风险提示要明确选一个
             Some(Dialog::Risk) => return,

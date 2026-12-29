@@ -289,7 +289,7 @@ impl Shell {
             }
             acts = acts.child(tint(ic(("up", i), "top", format!("顶《{}》，已有 {} 次", p.title, p.ups), c(if p.upped { 0x8A4A12 } else { INK }))).children(count(p.ups, RIVER, drawer)).on_click(cx.listener(move |t, _, _, cx| if p2.upped { t.tell("已经顶过这首了", cx) } else { t.on_pick(Op::Up, &p2, cx) })));
             r = r.child(acts);
-            rows = rows.child(r);
+            rows = rows.child(self.with_pick_menu(r, p, cx));
         }
         if list.is_empty() {
             rows = rows.child(div().py(px(20.)).child(div().font_weight(FontWeight::BOLD).child("队列空了")).child(sub("推一首，别让房间安静下来")));
@@ -324,7 +324,8 @@ impl Shell {
         }
         for (i, p) in list.iter().enumerate() {
             let art = self.cov(&p.cover, &p.title, 44., 12., cx);
-            rows = rows.child(row(("pl", i)).child(art).child(pair(p.title.clone(), format!("{}，{}", p.artist, self.by(p)))).child(tint(ic(("lit", i), "lamp", format!("点亮 {} 次", p.lit), c(INK))).cursor_default().children(count(p.lit, RIVER, drawer))));
+            let r = row(("pl", i)).child(art).child(pair(p.title.clone(), format!("{}，{}", p.artist, self.by(p)))).child(tint(ic(("lit", i), "lamp", format!("点亮 {} 次", p.lit), c(INK))).cursor_default().children(count(p.lit, RIVER, drawer)));
+            rows = rows.child(self.with_pick_menu(r, p, cx));
         }
         div().flex_1().min_h_0().mx(px(-6.)).child(rows)
     }
@@ -635,7 +636,10 @@ impl Shell {
             .child(div().flex_1().min_w_0().text_size(px(16.)).child(Input::new(&self.kw).appearance(false).text_size(px(16.)).aria_label("搜索")))
             .when(full, |d| {
                 d.child(tint(ic("wipe", "x", "清空搜索词", c(INK))).on_click(cx.listener(|t, _, w, cx| {
-                    t.kw.update(cx, |s, cx| s.set_value("", w, cx));
+                    t.kw.update(cx, |s, cx| {
+                        s.set_value("", w, cx);
+                        s.focus(w, cx)
+                    });
                     t.search(String::new(), cx)
                 })))
             })
