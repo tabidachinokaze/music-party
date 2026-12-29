@@ -274,6 +274,41 @@ async fn write_star(b: &Api) {
     }
 }
 
+/// 会改动账号，要先经用户同意：建一个仅自己可见的歌单，改名、写简介、清空简介，最后删掉。
+/// 只动自己刚建的那个；哪步失败都不重试，但一定尝试删除
+async fn edit_list(b: &Api) {
+    let before = b.my_playlists().await;
+    if !say("现有歌单", &before, |l| format!("自己建的 {} 个", l.0.len())) { return }
+    let known: Vec<u64> = before.unwrap().0.iter().map(|c| c.id).collect();
+    nap(1500).await;
+    let made = b.create_list("临时测试", true, &known).await;
+    say("新建", &made, |c| format!("编号 {}", c.id));
+    let Ok(card) = made else { return };
+    if known.contains(&card.id) { return println!("停：拿到的是已有的歌单") }
+    nap(2000).await;
+    say("仅自己可见", &b.is_private(card.id).await, |p| p.to_string());
+    let about = "第一行，带“引号”和 \"双引号\"\n第二行";
+    let mut last = Ok(());
+    for step in ["改名", "写简介", "清空简介"] {
+        nap(2000).await;
+        last = match step {
+            "改名" => b.rename_list(card.id, "临时测试（改过名）").await,
+            "写简介" => b.describe_list(card.id, about).await,
+            _ => b.describe_list(card.id, "").await,
+        };
+        say(step, &last, |_| "已接受".into());
+        if last.is_err() { break }
+        nap(2000).await;
+        let r = b.open(music_party::core::model::Kind::List, card.id).await;
+        say("读回", &r, |l| format!("名字对 {}，简介 {} 字，和写的一样 {}", l.card.name == "临时测试（改过名）", l.about.chars().count(), l.about.trim() == if step == "写简介" { about } else { "" }));
+    }
+    if matches!(last, Err(Error::Risk(_) | Error::Login)) { println!("遇到风险提示或登录失效，只再试一次删除") }
+    nap(2000).await;
+    say("删除", &b.drop_list(card.id).await, |_| "已接受".into());
+    nap(2500).await;
+    say("删除后", &b.my_playlists().await, |l| format!("临时歌单还在 {}，原有的都在 {}，自己建的 {} 个", l.0.iter().any(|c| c.id == card.id), known.iter().all(|k| l.0.iter().any(|c| c.id == *k)), l.0.len()));
+}
+
 /// 会改动账号，所有人可见，要先经用户同意：发一条评论，给它点赞再取消，然后删掉。任何一步失败都不重试，发出去了就一定尝试删除
 async fn write_note(b: &Api) {
     const SONG: u64 = 442682;
@@ -739,7 +774,7 @@ fn main() {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
             return add_one(&Api::new(Some(b))).await;
         }
-        if has("cut") || has("make") || has("recent") || has("private") || has("notes") || has("floor") || has("note-write") || has("star-write") {
+        if has("cut") || has("make") || has("recent") || has("private") || has("notes") || has("floor") || has("edit-list") || has("note-write") || has("star-write") {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
             let b = Api::new(Some(b));
             if has("recent") {
@@ -748,6 +783,9 @@ fn main() {
             }
             if has("star-write") {
                 return write_star(&b).await;
+            }
+            if has("edit-list") {
+                return edit_list(&b).await;
             }
             if has("note-write") {
                 return write_note(&b).await;
