@@ -2117,6 +2117,17 @@
    "failedCode": 0
   }
  },
+ "/api/listen/together/multi/match": {
+  "code": 200,
+  "data": {
+   "success": true,
+   "startMatchTimeMills": 1700000000000,
+   "maxWaitTimeMills": 30000
+  }
+ },
+ "/api/listen/together/multi/match/cancel": {
+  "code": 200
+ },
  "/api/listen/together/multi/match/exit": {
   "data": {
    "success": true

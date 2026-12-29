@@ -8,11 +8,13 @@ use crate::core::{
     api::{self, Api, Error, Op, QrState, Res},
     audio::Audio,
     lyric::{self, Line},
+    matching::{Entry, Phase},
     model::*,
     room::{Invite, Pace, Peek, Pick, Room, Talk, Timeline, mentions},
 };
 use super::{
     browse::{Adding, Found, Seen},
+    entry::{MatchCancellations, Submission},
     extra::{Making, Tidy},
     handy::Menu,
     notes::Notes,
@@ -72,7 +74,9 @@ pub enum Side {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Dialog {
     Invite,
+    ScanInvite,
     Leave,
+    ChangeRoom,
     Risk,
     Add,
     NewList,
@@ -80,6 +84,13 @@ pub enum Dialog {
     Unlike,
     Unfollow,
     Unstar,
+}
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub enum Lobby {
+    #[default]
+    Create,
+    Invite,
+    Match,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Repeat {
@@ -228,14 +239,19 @@ pub struct Shell {
     /// 私信通知；在不在线决定定时查询的快慢
     pub(super) notice: Option<Task<()>>,
     pub(super) notice_on: bool,
+    news_at: Option<Instant>,
     /// 读过一次私信列表后，新增的未读才提醒
     chats_known: bool,
     /// 已看过的聊天时间，之后的 @ 才提醒
     talked: Option<u64>,
     /// 开房时允许陌生人匹配进来；每次开房后恢复为不允许
     pub open_room: bool,
-    /// 开房页正在看“进朋友的房间”
-    pub joining: bool,
+    pub lobby: Lobby,
+    pub entry: Entry,
+    pub(super) submission: Option<Submission>,
+    pub(super) cancellations: MatchCancellations,
+    pub entry_note: String,
+    pub matched_with: Option<Song>,
     pub link: Entity<InputState>,
     pub invite_in: Option<Result<(Invite, Peek), String>>,
     /// 看过有效邀请后，这段时间内查得勤一些
@@ -327,7 +343,7 @@ fn quiet() -> bool {
 }
 
 impl Shell {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>, cancellations: MatchCancellations) -> Self {
         let demo = cfg!(feature = "shot") && std::env::var_os("MP_DEMO").is_some();
         let accounts = if demo { vec![("a".into(), Account::new("1101".into(), "北岸".into(), Default::default())), ("b".into(), Account::new("1102".into(), "南桥".into(), Default::default()))] } else { account::list() };
         let want = std::env::var("MP_ACCOUNT").ok();
@@ -336,13 +352,20 @@ impl Shell {
         let input = |hint: &'static str, window: &mut Window, cx: &mut Context<Self>| cx.new(|cx| InputState::new(window, cx).placeholder(hint));
         let (kw, say, dm, pick) = (input("歌名、歌手，或一句歌词", window, cx), input("说点什么", window, cx), input("写点什么", window, cx), input("搜歌名或歌手", window, cx));
         let link = input("粘贴朋友发来的邀请链接", window, cx);
-        let seed_in = input("搜一首歌来开场", window, cx);
+        let seed_in = input("搜歌名或歌手", window, cx);
         let add_in = input("找歌单", window, cx);
         let name_in = input("给歌单起个名字", window, cx);
         let note_in = input("写评论，大家都能看到", window, cx);
         let vol = cx.new(|_| SliderState::new().min(0.).max(100.).step(1.).default_value(prefs.volume));
         let seek = cx.new(|_| SliderState::new().min(0.).max(1000.).step(1.).default_value(0.));
         let subs = vec![
+            // 直接退出应用时可能没有先触发关窗。
+            cx.on_app_quit(|t, _| {
+                if t.entry.busy() {
+                    t.abandon_entry();
+                }
+                async {}
+            }),
             cx.subscribe_in(&kw, window, |t, s, e: &InputEvent, _, cx| {
                 if let InputEvent::PressEnter { .. } = e {
                     let w = s.read(cx).value().to_string();
@@ -504,10 +527,16 @@ impl Shell {
             told_at: None,
             notice: None,
             notice_on: false,
+            news_at: None,
             chats_known: false,
             talked: None,
             open_room: false,
-            joining: false,
+            lobby: Lobby::Create,
+            entry: Entry::default(),
+            submission: None,
+            cancellations,
+            entry_note: String::new(),
+            matched_with: None,
             link,
             invite_in: None,
             join_until: Instant::now(),
@@ -582,6 +611,8 @@ impl Shell {
         if !demo && (!quiet() || std::env::var_os("MP_STATE").is_some()) {
             t.open_desk(window, cx)
         }
+        let me = cx.weak_entity();
+        window.on_window_should_close(cx, move |_, cx| me.update(cx, |t, cx| t.closing(cx)).unwrap_or(true));
         if !demo {
             std::thread::spawn(api::trim_cache);
         }
@@ -703,11 +734,15 @@ impl Shell {
                         }
                         "wiped" => t.wipe_queue(cx),
                         "pick" => t.sel = Some(t.daily.iter().take(2).map(|s| s.id).collect()),
-                        "empty" => t.drop_room(cx),
+                        "empty" => {
+                            #[cfg(feature = "shot")]
+                            t.api.clear_demo_room();
+                            t.drop_room(cx)
+                        }
                         "open" => t.open_room = true,
-                        "join" => t.joining = true,
+                        "join" => t.lobby = Lobby::Invite,
+                        "match" => t.lobby = Lobby::Match,
                         "badlink" => t.read_invite("https://example.com".into(), cx),
-                        "link" => t.invite_in = Some(Ok((Invite { room: "room_demo".into(), from: "1102".into() }, Peek { open: true, who: "南桥".into(), song: "桥边的灯".into() }))),
                         _ => {}
                     }
                 }
@@ -715,7 +750,14 @@ impl Shell {
                 cx.notify()
             })
             .ok();
-            window.update(cx, |_, w, cx| this.update(cx, |t, cx| t.recolor(w, cx)).ok()).ok();
+            window.update(cx, |_, w, cx| this.update(cx, |t, cx| {
+                if want.split_whitespace().any(|k| k == "link") {
+                    let url = Invite { room: "room_demo".into(), from: "1102".into() }.url();
+                    t.link.update(cx, |s, cx| s.set_value(url.clone(), w, cx));
+                    t.read_invite(url, cx)
+                }
+                t.recolor(w, cx)
+            }).ok()).ok();
         })
         .detach()
     }
@@ -877,28 +919,34 @@ impl Shell {
     }
 
     fn open_notice(&mut self, cx: &mut Context<Self>) {
-        (self.notice, self.notice_on) = (None, false);
+        (self.notice, self.notice_on, self.news_at) = (None, false, None);
         if self.api.offline {
+            self.notice_on = true;
             return;
         }
+        let uid = self.api.me;
         let mut feed = notice::feed(self.api.clone());
         self.notice = Some(cx.spawn(async move |this, cx| {
             while let Some(n) = feed.rx.recv().await {
-                let mut got = vec![n];
-                // 连着来的几条合并成一次查询
-                if matches!(got[0], Notice::News(_)) {
-                    cx.background_executor().timer(Duration::from_millis(500)).await;
-                    got.extend(std::iter::from_fn(|| feed.rx.try_recv().ok()));
-                }
                 let ok = this.update(cx, |t, cx| {
-                    for n in &got {
-                        match n {
-                            Notice::On => t.notice_on = true,
-                            Notice::Off(_) => t.notice_on = false,
-                            Notice::News(_) => {}
+                    if uid != t.api.me { return; }
+                    match n {
+                        Notice::On => {
+                            t.notice_on = true;
+                            t.load_chats(cx);
+                            cx.notify()
+                        }
+                        Notice::Off(_) => {
+                            t.notice_on = false;
+                            t.stop_match("通知连接已断开，匹配已停止", cx);
+                            cx.notify()
+                        }
+                        Notice::Match(event) => t.match_signal(event, cx),
+                        // 只合并私信刷新，不能让匹配结果跟着等。
+                        Notice::News(_) => {
+                            t.news_at.get_or_insert_with(|| Instant::now() + Duration::from_millis(500));
                         }
                     }
-                    if got.iter().any(|n| !matches!(n, Notice::Off(_))) { t.load_chats(cx) }
                 });
                 if ok.is_err() {
                     return;
@@ -994,12 +1042,11 @@ impl Shell {
             }
         })
         .detach();
-        let me = cx.weak_entity();
-        window.on_window_should_close(cx, move |_, cx| me.update(cx, |t, cx| t.closing(cx)).unwrap_or(true));
     }
     /// 返回是否真的关闭
     fn closing(&mut self, cx: &mut Context<Self>) -> bool {
         let stay = self.tray && self.desk.is_some();
+        if !stay { self.abandon_entry(); }
         if let (true, Some(d)) = (stay, &self.desk) {
             d.hide_main();
             if !self.prefs.told {
@@ -1032,6 +1079,7 @@ impl Shell {
                 _ => {}
             },
             Act::Quit => {
+                self.abandon_entry();
                 self.save(cx);
                 self.desk = None;
                 cx.quit()
@@ -1064,6 +1112,10 @@ impl Shell {
     }
 
     fn tick(&mut self, n: u32, window: &mut Window, cx: &mut Context<Self>) {
+        self.match_tick(cx);
+        if self.news_at.take_if(|t| Instant::now() >= *t).is_some() {
+            self.load_chats(cx)
+        }
         // 每次打开程序只问一次；有别的弹窗时等它关掉
         if !self.risk_asked && self.dialog.is_none() && api::take_risk() {
             self.risk_asked = true;
@@ -1110,7 +1162,7 @@ impl Shell {
             self.note_heard()
         }
         // 没有房间时低频查看：在官方客户端加入后自动接管
-        let often = if self.joining && Instant::now() < self.join_until { 20 } else { 60 };
+        let often = if self.lobby == Lobby::Invite && Instant::now() < self.join_until { 20 } else { 60 };
         if n % often == 0 && self.page == Page::Room && self.room.is_none() && self.acc.is_some() {
             self.find_room(cx)
         }
@@ -1401,9 +1453,12 @@ impl Shell {
     // —— 房间 ——
 
     pub fn find_room(&mut self, cx: &mut Context<Self>) {
+        if self.entry.busy() || self.busy.contains("create") || self.busy.contains("leave") { return; }
+        let (epoch, seq) = (self.epoch, self.entry.seq);
         let a = self.api.clone();
         let quietly = self.room_checked;
         self.run(cx, async move { a.room().await }, move |t, r, cx| {
+            if epoch != t.epoch || seq != t.entry.seq || t.entry.busy() || t.busy.contains("create") { return; }
             t.room_checked = true;
             match r {
                 Ok(Some(r)) if t.room.as_ref().map(|x| &x.id) != Some(&r.id) => t.enter(r, cx),
@@ -1415,8 +1470,24 @@ impl Shell {
         });
     }
 
+    /// 用户主动开房或加入成功，才从自己听切到现场。
+    pub(super) fn listen_in(&mut self, room: Room, cx: &mut Context<Self>) {
+        if self.mode == Mode::Solo {
+            self.resume_at = self.position();
+        }
+        self.seq += 1;
+        self.hush();
+        self.loading = false;
+        self.mode = Mode::Room;
+        self.playing = !quiet();
+        self.enter(room, cx)
+    }
     /// 接管房间。默认不出声，由用户点播放。
-    fn enter(&mut self, r: Room, cx: &mut Context<Self>) {
+    pub(super) fn enter(&mut self, r: Room, cx: &mut Context<Self>) {
+        self.entry.next(Phase::Idle);
+        self.matched_with = None;
+        self.entry_note.clear();
+        if self.dialog == Some(Dialog::ScanInvite) { self.dialog = None; }
         self.epoch += 1;
         self.talks.clear();
         self.lit.clear();
@@ -1547,8 +1618,10 @@ impl Shell {
         }
     }
 
-    fn drop_room(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn drop_room(&mut self, cx: &mut Context<Self>) {
         self.epoch += 1;
+        self.matched_with = None;
+        self.toast.take_if(|(s, _)| s == "已加入房间");
         (self.live, self.look) = (None, None);
         self.room = None;
         self.room_song = None;
@@ -1658,6 +1731,8 @@ impl Shell {
     }
 
     pub(super) fn read_invite(&mut self, words: String, cx: &mut Context<Self>) {
+        if self.entry.busy() { return; }
+        self.entry_note.clear();
         self.invite_in = None;
         cx.notify();
         if words.is_empty() {
@@ -1667,11 +1742,11 @@ impl Shell {
             Ok(i) => i,
             Err(e) => return self.invite_in = Some(Err(e.into())),
         };
-        let (a, link) = (self.api.clone(), self.link.clone());
+        let (a, link, seq) = (self.api.clone(), self.link.clone(), self.entry.seq);
         let ask = i.clone();
         self.run(cx, async move { a.peek(&ask).await }, move |t, r, cx| {
             // 期间改了内容就不再采用
-            if Invite::find(&link.read(cx).value()).as_ref() != Ok(&i) {
+            if t.entry.seq != seq || Invite::find(&link.read(cx).value()).as_ref() != Ok(&i) {
                 return;
             }
             t.invite_in = Some(match r {
@@ -1686,6 +1761,7 @@ impl Shell {
     }
 
     pub fn create_room(&mut self, cx: &mut Context<Self>) {
+        if self.entry.busy() || self.room.is_some() { return; }
         let Some(song) = self.opening() else { return self.tell("先选第一首歌", cx) };
         if !self.busy.insert("create".into()) {
             return;
@@ -1705,14 +1781,7 @@ impl Shell {
                     t.open_room = false;
                     t.seed = None;
                     // 已经在别的房间里时只是接上，不打断自己放的歌
-                    if !old {
-                        if t.mode == Mode::Solo {
-                            t.resume_at = t.position()
-                        }
-                        t.mode = Mode::Room;
-                        t.playing = !quiet()
-                    }
-                    t.enter(r, cx);
+                    if old { t.enter(r, cx) } else { t.listen_in(r, cx) }
                     t.tell(if old { "你已经在一间房里，已为你接上" } else { "房间开好了，邀请朋友来听吧" }, cx)
                 }
                 Err(e @ Error::Unknown(_)) => {
@@ -1726,6 +1795,7 @@ impl Shell {
     }
 
     pub fn leave_room(&mut self, cx: &mut Context<Self>) {
+        if self.entry.busy() { return; }
         let Some(id) = self.room.as_ref().map(|r| r.id.clone()) else { return };
         if !self.busy.insert("leave".into()) {
             return;
@@ -2051,6 +2121,9 @@ impl Shell {
     }
     /// 放下当前账号的一切：停声音、出房间、清掉显示的内容
     pub(super) fn clear_account(&mut self, cx: &mut Context<Self>) {
+        self.abandon_entry();
+        self.entry.cancelled();
+        (self.notice, self.notice_on, self.news_at) = (None, false, None);
         self.queue.clear();
         self.drop_room(cx);
         self.playing = false;
@@ -2059,7 +2132,8 @@ impl Shell {
         (self.queue, self.idx, self.mode, self.room_checked) = (vec![], 0, Mode::Room, false);
         (self.daily, self.recs, self.tops, self.own, self.saved, self.chats) = Default::default();
         (self.history, self.peer, self.list, self.seed) = Default::default();
-        (self.open_room, self.joining, self.invite_in) = Default::default();
+        (self.open_room, self.lobby, self.invite_in) = Default::default();
+        self.join_until = Instant::now();
         (self.seeds, self.seed_at, self.seed_busy, self.stickers) = Default::default();
         (self.chats_known, self.told_at) = (false, None);
         self.likes.clear();
@@ -2080,6 +2154,7 @@ impl Shell {
     }
 
     pub fn start_login(&mut self, cx: &mut Context<Self>) {
+        self.abandon_entry();
         self.login.seq += 1;
         let seq = self.login.seq;
         self.login.qr = None;

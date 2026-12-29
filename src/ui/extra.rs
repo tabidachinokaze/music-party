@@ -335,11 +335,18 @@ impl Shell {
     pub(super) fn invite_line(&self, key: usize, text: &str, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let url = Invite::find(text).ok()?.url();
         Some(txt(("dm-room", key), "看看这间房").h(px(30.)).on_click(cx.listener(move |t, _, w, cx| {
-            if t.room.is_some() {
+            if let Some(room) = &t.room {
+                if Invite::find(&url).is_ok_and(|i| i.room == room.id) {
+                    return t.see_room(cx);
+                }
                 return t.tell("你已经在一间房里了，先离开才能去别的房间", cx);
             }
+            if t.entry.busy() || t.busy.contains("create") {
+                t.go(Page::Room, cx);
+                return t.tell("请先完成当前的房间操作", cx);
+            }
             t.go(Page::Room, cx);
-            t.joining = true;
+            t.lobby = Lobby::Invite;
             t.link.update(cx, |s, cx| s.set_value(url.clone(), w, cx));
             t.read_invite(url.clone(), cx)
         })))
@@ -368,6 +375,7 @@ impl Shell {
         if !self.busy.insert("logout".into()) {
             return;
         }
+        self.abandon_entry();
         let (a, room) = (self.api.clone(), self.room.as_ref().map(|r| r.id.clone()));
         let ask = async move {
             if let Some(id) = room {

@@ -2,6 +2,7 @@
 //! checkToken：建房和房内操作实测不需要；加入房间需要，按需携带。
 use super::{
     account::Account,
+    matching::{Permit, Window as MatchWindow},
     memo::Heard,
     model::*,
     room::{self, Member, Pick, Room, Sticker, Talk, Timeline},
@@ -55,6 +56,7 @@ pub fn runtime() -> &'static tokio::runtime::Runtime {
 // —— 限速与风控暂停：全程序共用，重启后仍有效 ——
 
 const GAP: Duration = Duration::from_millis(350);
+pub(crate) const REQUEST_TIMEOUT_MS: u64 = 12_000;
 const PAUSE_SECS: u64 = 30 * 60;
 
 fn unix() -> u64 {
@@ -117,13 +119,14 @@ fn pause_all() -> Error {
 async fn turn() -> Res<()> {
     static NEXT: tokio::sync::Mutex<Option<Instant>> = tokio::sync::Mutex::const_new(None);
     let mut next = NEXT.lock().await;
+    if let Some(t) = *next {
+        tokio::time::sleep_until(t.into()).await;
+    }
+    // 等队列时，先发出的请求也可能刚好触发了暂停。
     let left = paused_until().load(Relaxed).saturating_sub(unix());
     if left > 0 {
         BLOCKED.store(true, Relaxed);
         return Err(Error::Risk(left.div_ceil(60)));
-    }
-    if let Some(t) = *next {
-        tokio::time::sleep_until(t.into()).await;
     }
     *next = Some(Instant::now() + GAP);
     Ok(())
@@ -146,6 +149,8 @@ pub struct Api {
     pub offline: bool,
     client: Arc<ApiClient>,
     pub me: u64,
+    #[cfg(any(test, feature = "shot"))]
+    demo_room: Arc<std::sync::Mutex<Value>>,
 }
 
 /// 取音源失败后能否再试旧接口
@@ -219,25 +224,79 @@ pub enum Op {
 impl Api {
     /// 不联网的演示账号
     pub fn demo() -> Self {
-        Self { offline: true, me: 1101, ..Self::new(None) }
+        Self {
+            offline: true,
+            me: 1101,
+            #[cfg(any(test, feature = "shot"))]
+            demo_room: Arc::new(std::sync::Mutex::new(demo(&format!("{MULTI}match/status/get"))["data"]["multiLtRoomSnapshot"].take())),
+            ..Self::new(None)
+        }
     }
     pub fn new(acc: Option<&Account>) -> Self {
         runtime();
-        Self { offline: false, client: Arc::new(ApiClient::new(acc.map(Account::cookie_header))), me: acc.map_or(0, Account::uid_num) }
+        Self {
+            offline: false,
+            client: Arc::new(ApiClient::new(acc.map(Account::cookie_header))),
+            me: acc.map_or(0, Account::uid_num),
+            #[cfg(any(test, feature = "shot"))]
+            demo_room: Default::default(),
+        }
+    }
+
+    /// 检查版与真实客户端都要先查房间。演示账号的加入、退出也要反映在下次查询中。
+    #[cfg(any(test, feature = "shot"))]
+    pub fn clear_demo_room(&self) {
+        *self.demo_room.lock().unwrap() = Value::Null;
+    }
+
+    fn offline_call(&self, uri: &str, _data: &Value) -> Value {
+        #[cfg(any(test, feature = "shot"))]
+        if let Some(path) = uri.strip_prefix(MULTI) {
+            let mut room = self.demo_room.lock().unwrap();
+            match path {
+                "match/status/get" => return json!({"code":200, "data": {
+                    "status": if room.is_null() { "IDLE" } else { "RECONNECT_SUCCESS" }, "multiLtRoomSnapshot": *room
+                }}),
+                "room/create" | "match/ack" => {
+                    let mut made = demo(&format!("{MULTI}room/create"));
+                    let snap = &mut made["data"]["multiLtRoomSnapshot"];
+                    if path == "match/ack" {
+                        snap["roomId"] = _data["roomId"].clone();
+                        snap["multiRoomInfoDTO"]["creatorId"] = json!(1102);
+                        snap["multiRoomInfoDTO"]["roomBizType"] = json!(if _data["inviterUid"] == "0" { 2 } else { 1 });
+                    } else {
+                        snap["multiRoomInfoDTO"]["roomBizType"] = _data["type"].clone();
+                    }
+                    *room = snap.clone();
+                    return made;
+                }
+                "match/exit" => *room = Value::Null,
+                _ => {}
+            }
+        }
+        demo(uri)
     }
 
     async fn call(&self, uri: &str, data: Value) -> Res<Value> {
         self.call_by(CryptoType::Eapi, uri, data).await
     }
     async fn call_by(&self, crypto: CryptoType, uri: &str, data: Value) -> Res<Value> {
+        self.request(crypto, uri, data, None).await
+    }
+    async fn request(&self, crypto: CryptoType, uri: &str, data: Value, permit: Option<Permit>) -> Res<Value> {
+        let dispatch = move || {
+            if permit.is_none_or(|p| p.send()) { Ok(()) } else { Err(Error::Denied("操作已取消".into())) }
+        };
         if self.offline {
-            return Self::judge(demo(uri));
+            dispatch()?;
+            return Self::judge(self.offline_call(uri, &data));
         }
-        let opt = RequestOption { crypto, timeout: Some(12_000), ..Default::default() };
+        let opt = RequestOption { crypto, timeout: Some(REQUEST_TIMEOUT_MS), ..Default::default() };
         let (client, uri) = (self.client.clone(), uri.to_owned());
         let r = runtime()
             .spawn(async move {
                 turn().await?;
+                dispatch()?;
                 Ok(client.request(&uri, data, opt).await)
             })
             .await
@@ -675,7 +734,90 @@ impl Api {
     // —— 多人一起听 ——
     pub async fn room(&self) -> Res<Option<Room>> {
         let v = self.call(&format!("{MULTI}match/status/get"), json!({})).await?;
-        Ok(Room::parse(&v["data"]["multiLtRoomSnapshot"], Instant::now()))
+        let d = &v["data"];
+        let snap = &d["multiLtRoomSnapshot"];
+        let room = Room::parse(snap, Instant::now());
+        if !d.is_object() || (room.is_none() && (!snap.is_null() || d["status"] == "RECONNECT_SUCCESS"))
+            || (room.is_some() && !d["status"].is_null() && d["status"] != "RECONNECT_SUCCESS")
+        {
+            return Err(Error::Unknown("无法确认当前房间".into()));
+        }
+        Ok(room)
+    }
+
+    /// 只在发起匹配或确认加入时向 SDK 请求本次校验。SDK 失败时也可能返回 code=200。
+    async fn checked_write(&self, path: &str, mut data: Value, permit: Permit) -> Res<Value> {
+        if self.me == 0 {
+            return Err(Error::Login);
+        }
+        if !self.offline {
+            let client = self.client.clone();
+            let pending = permit.clone();
+            let token = runtime().spawn(async move {
+                turn().await?;
+                if !pending.open() { return Err(Error::Denied("操作已取消".into())); }
+                let query = ncm_api_rs::Query::default();
+                let reply = tokio::time::timeout(Duration::from_secs(12), client.register_checktoken_v3(&query))
+                    .await.map_err(|_| Error::Denied("安全校验超时，尚未提交".into()))?
+                    .map_err(|_| Error::Denied("未能完成安全校验，尚未提交".into()))?;
+                Self::check_token(reply.body)
+            }).await.map_err(|_| Error::Denied("安全校验未完成".into()))??;
+            data["checkToken"] = Value::String(token);
+        }
+        self.request(CryptoType::Eapi, &format!("{MULTI}{path}"), data, Some(permit)).await
+    }
+    fn check_token(mut body: Value) -> Res<String> {
+        if body["code"] == 200 && body["registered"] == true &&
+            let Value::String(token) = body["token"].take() && !token.trim().is_empty()
+        {
+            return Ok(token);
+        }
+        Err(Error::Denied("网易云未完成安全校验，尚未提交".into()))
+    }
+    fn require_success(d: &Value, fallback: &str) -> Res<()> {
+        match d["success"].as_bool() {
+            Some(true) => Ok(()),
+            Some(false) => {
+                let msg = ["failedMessage", "failedMsg", "failedType", "message"].iter().map(|k| text(&d[*k])).find(|s| !s.is_empty());
+                Err(Error::Denied(msg.unwrap_or_else(|| fallback.into())))
+            }
+            None => Err(Error::Unknown("缺少操作回执".into())),
+        }
+    }
+    /// 好友邀请使用链接里的邀请人。匹配通知确认固定用 0。
+    pub async fn join_room(&self, id: &str, inviter: Option<&str>, permit: Permit) -> Res<Room> {
+        if !room::valid_room_id(id) || inviter.is_some_and(|s| s.is_empty() || !s.bytes().all(|c| c.is_ascii_digit()) || s.bytes().all(|c| c == b'0')) {
+            return Err(Error::Denied("房间或邀请人信息有误".into()));
+        }
+        let v = self.checked_write("match/ack", json!({"roomId":id, "inviterUid":inviter.unwrap_or("0"), "agree":true}), permit).await?;
+        Self::joined(&v["data"], id)
+    }
+    fn joined(d: &Value, id: &str) -> Res<Room> {
+        Self::require_success(d, "未能加入房间")?;
+        Room::parse(&d["multiLtRoomSnapshot"], Instant::now())
+            .filter(|r| r.id == id)
+            .ok_or(Error::Unknown("没有收到目标房间的快照".into()))
+    }
+    pub async fn start_match(&self, song: u64, permit: Permit) -> Res<MatchWindow> {
+        if song == 0 {
+            return Err(Error::Denied("先选一首歌".into()));
+        }
+        let v = self.checked_write("match", json!({"songId":song.to_string()}), permit.clone()).await?;
+        let d = &v["data"];
+        Self::require_success(d, "这次没能开始匹配")?;
+        let start = num(&d["startMatchTimeMills"]);
+        let wait = &d["maxWaitTimeMills"];
+        let sent = permit.sent().ok_or(Error::Unknown("缺少匹配提交时间".into()))?;
+        MatchWindow::new(sent, (start > 0).then_some(start), (!wait.is_null()).then(|| num(wait)))
+            .ok_or(Error::Unknown("匹配时长无效".into()))
+    }
+    pub async fn cancel_match(&self) -> Res<()> {
+        let v = self.call(&format!("{MULTI}match/cancel"), json!({})).await?;
+        let d = &v["data"];
+        if d == false || (!d["success"].is_null() && d["success"] != true) {
+            return Err(Error::Denied("网易云没有确认取消匹配".into()));
+        }
+        Ok(())
     }
     pub async fn create_room(&self, song: u64, private: bool) -> Res<Room> {
         let v = self.call(&format!("{MULTI}room/create"), json!({"type": if private { 1 } else { 2 }, "songId": song.to_string(), "groupIds": "[]", "inviteUids": "[]"})).await?;
@@ -695,8 +837,14 @@ impl Api {
         Ok(room::Peek { open: d["roomStatus"] == "AVAILABLE", who, song: text(&d["songData"]["name"]) })
     }
     pub async fn leave_room(&self, id: &str) -> Res<()> {
-        let v = self.call(&format!("{MULTI}match/exit"), json!({"roomId": id, "exitType": "NORMAL_END"})).await?;
-        if v["data"]["success"].as_bool() == Some(true) { Ok(()) } else { Err(Error::Denied("没能退出房间".into())) }
+        self.exit_room(id, "NORMAL_END", None).await
+    }
+    pub async fn change_room(&self, id: &str, permit: Permit) -> Res<()> {
+        self.exit_room(id, "CHANGE_ROOM", Some(permit)).await
+    }
+    async fn exit_room(&self, id: &str, how: &str, permit: Option<Permit>) -> Res<()> {
+        let v = self.request(CryptoType::Eapi, &format!("{MULTI}match/exit"), json!({"roomId": id, "exitType": how}), permit).await?;
+        Self::require_success(&v["data"], "没能退出房间")
     }
     /// 返回时间线与下次心跳间隔；None 表示房间已失效
     pub async fn heartbeat(&self, id: &str) -> Res<Option<(Option<Timeline>, Duration)>> {
@@ -712,7 +860,7 @@ impl Api {
         let get = |k: &str| v["data"][k].as_str().filter(|s| !s.is_empty()).map(String::from);
         get("accId").zip(get("token")).ok_or(Error::Unknown("没有取得聊天室凭据".into()))
     }
-    /// 私信通知的账号与凭据，只用于连接
+    /// 私信和匹配共用通知通道，凭据只用于连接
     pub(super) async fn notice_token(&self) -> Res<(String, String)> {
         let v = self.call("/api/middle/im/token/get", json!({"bizTag": "platform"})).await?;
         let get = |k: &str| v["data"][k].as_str().filter(|s| !s.is_empty()).map(String::from);
@@ -965,6 +1113,52 @@ impl Qr {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn join_requires_correct_snapshot_and_token() {
+        let examples: Value = serde_json::from_str(include_str!("../../docs/examples.json")).unwrap();
+        let d = &examples["requests"]["join"]["response"]["data"];
+        assert_eq!(Api::joined(d, "room_demo").unwrap().kind, 1);
+        let matched = &examples["requests"]["match-ack"]["response"]["data"];
+        assert!(Api::joined(matched, "room_demo").unwrap().can_rematch(false));
+        assert!(matches!(Api::joined(d, "elsewhere"), Err(Error::Unknown(_))));
+        assert!(matches!(Api::joined(&json!({"success":true}), "room_demo"), Err(Error::Unknown(_))));
+        assert!(matches!(Api::joined(&json!({}), "room_demo"), Err(Error::Unknown(_))));
+        assert!(matches!(Api::joined(&json!({"success":false}), "room_demo"), Err(Error::Denied(_))));
+        for body in [json!({"code":200}), json!({"code":200,"registered":false,"token":"invalid"}), json!({"code":200,"registered":true,"token":""})] {
+            assert!(Api::check_token(body).is_err());
+        }
+    }
+
+    #[test]
+    fn invite_match_cancel_and_change_offline() {
+        let a = Api::demo();
+        a.clear_demo_room();
+        runtime().block_on(async {
+            assert!(a.room().await.unwrap().is_none());
+            let r = a.join_room("room_1", Some("1102"), Permit::default()).await.unwrap();
+            assert!(r.private);
+            assert_eq!(a.room().await.unwrap().unwrap().id, "room_1");
+            a.leave_room(&r.id).await.unwrap();
+            let permit = Permit::default();
+            permit.revoke();
+            assert!(a.start_match(4101, permit).await.is_err());
+            assert!(a.start_match(0, Permit::default()).await.is_err());
+            let w = a.start_match(4101, Permit::default()).await.unwrap();
+            assert_eq!(w.deadline - w.sent, Duration::from_secs(30));
+            assert!(a.room().await.unwrap().is_none());
+            a.cancel_match().await.unwrap();
+            let once = Permit::default();
+            let other = a.join_room("room_2", None, once.clone()).await.unwrap();
+            assert_eq!(other.kind, 2);
+            assert!(other.can_rematch(true) && !other.can_rematch(false));
+            assert!(!r.can_rematch(true));
+            assert!(a.join_room("room_3", None, once).await.is_err());
+            assert_eq!(a.room().await.unwrap().unwrap().id, "room_2");
+            a.change_room(&other.id, Permit::default()).await.unwrap();
+            assert!(a.room().await.unwrap().is_none());
+        });
+    }
 
     /// 所有读取接口都能解析演示数据，且字段落到位
     #[test]

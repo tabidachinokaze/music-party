@@ -1,6 +1,8 @@
 mod browse;
 mod dock;
 mod ease;
+mod entry;
+pub use entry::MatchCancellations;
 mod extra;
 mod handy;
 mod notes;

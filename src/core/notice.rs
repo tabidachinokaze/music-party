@@ -1,4 +1,4 @@
-//! 私信实时通知：连网易云的通知服务，只收不发。通知只当作“该查一下私信了”的信号，内容以私信接口为准。
+//! 共用通知通道。私信按对端刷新历史，匹配结果交给正在等待的那一次请求。
 //! 凭据来自当前登录，只在内存里用。帧格式参照用户的 Electron 版。
 use std::{io::Read, time::Duration};
 
@@ -15,7 +15,9 @@ use tokio::{
 use super::{
     api::{Api, Error, runtime},
     live::{End, Feed},
-    model::num,
+    matching::{Outcome, Signal},
+    model::{num, text},
+    room::valid_room_id,
 };
 
 const HOST: &str = "link-music-main.netease.im:8080";
@@ -23,6 +25,7 @@ const HOST: &str = "link-music-main.netease.im:8080";
 const APP_KEY: &str = "688ebe2a6a7da3d1125936d9ee8b0966";
 const PUBLIC: &str = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCBxLuL8+xpQSddSnSvPkvNOHdcr5Euqw+kkOSzO/buDMheCfFILRC/v5+nv8BsL7/YZWVpDA8sIBTxfNRqSCu0uLjlbJqT/sMnPT1xxdQrkb1HSnuSyTbZbqaInQ13tBE2SfcAhsQZJJ1hKQSE2QyKOMxQPhP583qcsIhDbdExvwIDAQAB";
 const BIZ: &str = "music_communication_realtime_msg_notice";
+const MATCH: &str = "music_listenTogether_multi_match_song";
 const LIMIT: usize = 1 << 20;
 const WAIT: Duration = Duration::from_secs(12);
 const BEAT: Duration = Duration::from_secs(10);
@@ -35,6 +38,7 @@ pub enum Notice {
     Off(String),
     /// 与这个人的私信有变化
     News(u64),
+    Match(Signal),
 }
 
 pub fn feed(api: Api) -> Feed<Notice> {
@@ -140,8 +144,8 @@ async fn once(api: &Api, each: &mut impl FnMut(Notice) -> bool) -> Result<(), En
                 }
                 (2, 2) => return Err(End::Stop(format!("通知服务拒绝登录（{}）", p.status))),
                 (2, 5) => return Err(End::Stop("同一账号在别处接收通知".into())),
-                (7, 3) => match read_props(&p.body).and_then(|f| f.into_iter().find(|f| f.0 == 5)).and_then(|f| private(&f.1, api.me)) {
-                    Some(peer) => Notice::News(peer),
+                (7, 3) => match read_props(&p.body).and_then(|f| f.into_iter().find(|f| f.0 == 5)).and_then(|f| decode(&f.1, api.me)) {
+                    Some(event) => event,
                     None => continue,
                 },
                 _ => continue,
@@ -153,20 +157,51 @@ async fn once(api: &Api, each: &mut impl FnMut(Notice) -> bool) -> Result<(), En
     }
 }
 
-/// 只认私信通知，返回对方的 uid；别的业务和看不懂的一律忽略
-fn private(text: &[u8], me: u64) -> Option<u64> {
-    let parse = |v: &Value| v.as_str().and_then(|s| serde_json::from_str(s).ok()).unwrap_or_else(|| v.clone());
-    let v: Value = serde_json::from_slice(text).ok()?;
-    if !matches!(num(&v["msgType"]), 132 | 133) || v["bizType"] != BIZ {
+fn parse(v: &Value) -> Value {
+    v.as_str().and_then(|s| serde_json::from_str(s).ok()).unwrap_or_else(|| v.clone())
+}
+
+fn aimed_at(v: &Value, me: u64) -> bool {
+    let list = &v["targetUserList"];
+    list.is_null() || list == "" || parse(list).as_array().is_some_and(|l| l.is_empty() || l.iter().any(|u| num(u) == me))
+}
+
+fn decode(bytes: &[u8], me: u64) -> Option<Notice> {
+    let v: Value = serde_json::from_slice(bytes).ok()?;
+    if !matches!(num(&v["msgType"]), 132 | 133) || !aimed_at(&v, me) {
         return None;
     }
-    let packed = STANDARD.decode(parse(&v["serverExt"])["data"].as_str()?.split_whitespace().collect::<String>()).ok()?;
+    let ext = parse(&v["serverExt"]);
+    if v["bizType"] == MATCH {
+        let data = parse(&ext["data"]);
+        if !aimed_at(&ext, me) || !aimed_at(&data, me) {
+            return None;
+        }
+        let outcome = match ext["subType"].as_str()? {
+            "STRANGER_MULTI_MATCH_WAIT_ACK" => {
+                let id = text(&data["roomId"]);
+                valid_room_id(&id).then_some(Outcome::Ready(id))?
+            }
+            "STRANGER_MULTI_MATCH_FAILED" => Outcome::Failed(text(&data["failedType"])),
+            _ => return None,
+        };
+        let first = |keys: &[&Value]| keys.iter().map(|v| num(v)).find(|n| *n > 0);
+        return Some(Notice::Match(Signal {
+            outcome,
+            start_ms: first(&[&data["startMatchTimeMills"], &ext["startMatchTimeMills"], &v["startMatchTimeMills"]]),
+            sent_ms: first(&[&v["msgTime"], &v["sendTime"], &ext["sendTime"], &data["sendTime"]]),
+            received: std::time::Instant::now(),
+        }));
+    }
+    if v["bizType"] != BIZ {
+        return None;
+    }
+    let packed = STANDARD.decode(ext["data"].as_str()?.split_whitespace().collect::<String>()).ok()?;
     let mut raw = Vec::new();
     flate2::read::GzDecoder::new(&packed[..]).take(LIMIT as u64).read_to_end(&mut raw).ok()?;
     let d: Value = serde_json::from_slice(&raw).ok()?;
-    let aimed = parse(&d["targetUserList"]).as_array().is_none_or(|l| l.is_empty() || l.iter().any(|u| num(u) == me));
     let peer = num(&d["channelId"]);
-    (d["scene"] == 1 && aimed && peer != 0 && peer != me).then_some(peer)
+    (d["scene"] == 1 && aimed_at(&d, me) && peer != 0 && peer != me).then_some(Notice::News(peer))
 }
 
 // —— 帧格式 ——
@@ -350,17 +385,36 @@ mod tests {
     }
 
     #[test]
-    fn only_private_notices() {
+    fn private_notices() {
         let make = |biz: &str, inner: Value| {
             let mut z = flate2::write::GzEncoder::new(vec![], flate2::Compression::fast());
             z.write_all(inner.to_string().as_bytes()).unwrap();
             json!({"msgType": 133, "bizType": biz, "serverExt": json!({"data": STANDARD.encode(z.finish().unwrap())}).to_string()}).to_string().into_bytes()
         };
         let d = |to: &str| json!({"scene": 1, "channelId": "1102", "targetUserList": to});
-        assert_eq!(private(&make(BIZ, d("[\"1101\"]")), 1101), Some(1102));
-        assert_eq!(private(&make(BIZ, d("")), 1101), Some(1102));
-        assert_eq!(private(&make(BIZ, d("[\"9\"]")), 1101), None);
-        assert_eq!(private(&make("other", d("")), 1101), None);
-        assert_eq!(private(b"x", 1101), None);
+        assert_eq!(decode(&make(BIZ, d("[\"1101\"]")), 1101), Some(Notice::News(1102)));
+        assert_eq!(decode(&make(BIZ, d("")), 1101), Some(Notice::News(1102)));
+        assert_eq!(decode(&make(BIZ, d("[\"9\"]")), 1101), None);
+        assert_eq!(decode(&make("other", d("")), 1101), None);
+        assert_eq!(decode(b"x", 1101), None);
+    }
+
+    #[test]
+    fn match_notices() {
+        let examples: Value = serde_json::from_str(include_str!("../../docs/examples.json")).unwrap();
+        let mut ready = examples["events"]["match-ready"].clone();
+        let read = |v: &Value| decode(v.to_string().as_bytes(), 1101);
+        assert!(matches!(read(&ready), Some(Notice::Match(Signal { outcome: Outcome::Ready(id), .. })) if id == "room_demo"));
+        assert!(matches!(read(&examples["events"]["match-failed"]), Some(Notice::Match(Signal { outcome: Outcome::Failed(_), .. }))));
+        ready["msgType"] = json!(133);
+        ready["msgTime"] = json!(200);
+        ready["serverExt"]["data"] = json!(json!({"roomId":"x", "startMatchTimeMills":"100"}).to_string());
+        ready["serverExt"] = json!(ready["serverExt"].to_string());
+        assert!(matches!(read(&ready), Some(Notice::Match(Signal { start_ms: Some(100), sent_ms: Some(200), .. }))));
+        ready["targetUserList"] = json!([999]);
+        assert_eq!(read(&ready), None);
+        ready["targetUserList"] = json!([1101]);
+        ready["serverExt"] = json!({"subType":"STRANGER_MULTI_MATCH_WAIT_ACK","data":{"roomId":""}});
+        assert_eq!(read(&ready), None);
     }
 }

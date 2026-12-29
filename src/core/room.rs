@@ -161,6 +161,11 @@ impl Room {
             _ => "多人房间",
         }
     }
+
+    /// 实际匹配也可能把用户送进开放的好友房。手动建房或通过邀请进入的好友房不展示换房。
+    pub fn can_rematch(&self, matched_here: bool) -> bool {
+        self.kind == 3 || (self.kind == 2 && matched_here)
+    }
     pub fn invite_url(&self, me: u64) -> String {
         format!("https://st.music.163.com/listen-together/multishare/index.html?roomId={}&inviterUid={me}&isFLT=false", self.id)
     }
@@ -200,13 +205,20 @@ impl Invite {
             let mut all = query.split('&').filter_map(|p| p.split_once('=')).filter(|(n, _)| *n == k).map(|(_, v)| v);
             all.next().filter(|_| all.next().is_none())
         };
+        if query.split('&').any(|p| p.split_once('=').is_some_and(|(k, v)| k == "isFLT" && !v.eq_ignore_ascii_case("false"))) {
+            return Err("这是跟听邀请，请让朋友发多人房间的邀请");
+        }
         let (room, from) = get("roomId").zip(get("inviterUid")).ok_or("邀请链接不完整")?;
-        let good = !room.is_empty() && room.len() <= 128 && room.chars().all(|c| c.is_ascii_alphanumeric() || "_-".contains(c)) && !from.is_empty() && from.len() <= 24 && from.chars().all(|c| c.is_ascii_digit());
+        let good = valid_room_id(room) && from.len() <= 24 && from.chars().all(|c| c.is_ascii_digit()) && from.chars().any(|c| c != '0');
         if good { Ok(Self { room: room.into(), from: from.into() }) } else { Err("邀请链接不完整") }
     }
     pub fn url(&self) -> String {
         format!("https://st.music.163.com/listen-together/multishare/index.html?roomId={}&inviterUid={}&isFLT=false", self.room, self.from)
     }
+}
+
+pub(super) fn valid_room_id(room: &str) -> bool {
+    !room.is_empty() && room.len() <= 128 && room.chars().all(|c| c.is_ascii_alphanumeric() || "_-".contains(c))
 }
 
 /// 邀请对应的房间概况
@@ -450,6 +462,8 @@ mod tests {
         assert_eq!(Invite::find(&url.replace('&', "&amp;")).as_ref(), Ok(&want));
         assert!(Invite::find(&url.replace("st.music.163.com", "st.music.163.com.evil.cn")).is_err());
         assert!(Invite::find(&format!("{url}&roomId=other")).is_err());
+        assert!(Invite::find(&url.replace("isFLT=false", "isFLT=true")).is_err());
+        assert!(Invite::find(&url.replace("=77", "=0")).is_err());
         assert!(Invite::find("https://st.music.163.com/listen-together/share?x=1").unwrap_err().contains("双人"));
         assert!(Invite::find("你好").is_err());
     }

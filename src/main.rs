@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use gpui_kit::{prelude::*, *};
-use music_party::ui::shell::Shell;
+use music_party::ui::{MatchCancellations, shell::Shell};
 
 fn main() {
     // 已经开着（可能收在托盘里）就把它叫出来，不再开第二个
@@ -8,7 +8,9 @@ fn main() {
     if !test && music_party::core::desk::wake_running() {
         return;
     }
-    gpui_kit::application().run(|cx: &mut App| {
+    let cancellations = MatchCancellations::default();
+    let pending = cancellations.clone();
+    gpui_kit::application().run(move |cx: &mut App| {
         gpui_kit::init(cx);
         music_party::ui::look::paint_kit(false, cx);
         let bounds = Bounds::centered(None, size(px(1360.), px(860.)), cx);
@@ -20,7 +22,7 @@ fn main() {
                 ..Default::default()
             },
             cx,
-            |window, cx| cx.new(|cx| Shell::new(window, cx)),
+            move |window, cx| cx.new(|cx| Shell::new(window, cx, pending)),
         );
         cx.spawn(async move |cx| {
             if let Err(e) = opened.await {
@@ -37,4 +39,5 @@ fn main() {
         .detach();
         cx.activate(true);
     });
+    cancellations.finish(std::time::Duration::from_secs(3));
 }

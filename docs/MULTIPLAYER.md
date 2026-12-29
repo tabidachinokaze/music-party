@@ -51,7 +51,7 @@
 
 ### 提交匹配
 
-`POST /api/listen/together/multi/match` · 登录 · 请求核对
+`POST /api/listen/together/multi/match` · 登录 · 已实测提交并收到待确认通知
 
 | 项目 | 说明 |
 | --- | --- |
@@ -81,7 +81,7 @@
 
 ### 确认加入房间
 
-`POST /api/listen/together/multi/match/ack` · 登录 · 邀请加入有实测
+`POST /api/listen/together/multi/match/ack` · 登录 · 已实测邀请加入和匹配加入
 
 | 项目 | 说明 |
 | --- | --- |
@@ -91,6 +91,8 @@
 | 异常 | `success` 未明确为真或快照房间与目标不符时不能确认加入。 |
 | 关联 | [查询多人邀请](#preview) · [提交匹配](#match) · [查询当前房间或恢复关系](#room-status) · [同步房间播放进度](#heartbeat) |
 | 样例键 | `join`、`match-ack` |
+
+匹配结果可以是允许陌生人加入的公开好友房（`roomBizType=2`，已实测），也可以是匹配房（`roomBizType=3`）。客户端结合本次加入方式决定是否提供“换一间”，保留服务端返回的房间类型。
 
 <a id="room-status"></a>
 

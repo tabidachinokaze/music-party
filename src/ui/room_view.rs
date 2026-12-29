@@ -1,7 +1,8 @@
 //! 围坐：左边圆桌，中间只放歌词，右边互动。没有房间时显示开房页。
 use super::{ease::{LYRIC, Type}, look, shell::*, widgets::*};
 use super::widgets::px;
-use crate::core::{api::Op, model::clock, room::Pick};
+use crate::core::{api::Op, matching::Phase, model::clock, room::Pick};
+use std::time::Instant;
 use gpui_kit::component::input::Input;
 use gpui_kit::{prelude::*, *};
 
@@ -20,6 +21,7 @@ impl Shell {
         let owner = room.members.iter().find(|m| m.uid == room.owner).map(|m| m.name.clone()).filter(|n| !n.is_empty());
         let title = if room.owner == self.api.me { "我的房间".to_string() } else { owner.map_or("一起听房间".into(), |n| format!("{n}的房间")) };
         let kind = room.kind_name();
+        let change = room.can_rematch(self.matched_with.is_some());
         let tags = if room.tags.is_empty() || fit.phone() { String::new() } else { format!("，{}", room.tags.join("、")) };
         let head = div()
             .flex()
@@ -28,14 +30,22 @@ impl Shell {
             .gap(px(12.))
             .min_h(px(48.))
             .child(div().flex_1().min_w_0().child(h1(title)).child(sub(format!("{kind}，{} 人在线{tags}", room.online.max(1))).truncate()))
+            .when(change, |d| d.child(btn("change-room", "换一间", Tone::Soft)
+                .when(fit.phone(), |d| d.px(px(10.)))
+                .on_click(cx.listener(|t, _, _, cx| {
+                    if !t.entry.busy() && !t.busy.contains("leave") {
+                        t.dialog = Some(Dialog::ChangeRoom);
+                        cx.notify()
+                    }
+                }))))
             .child(btn("invite", if fit.phone() { "邀请" } else { "邀请好友" }, Tone::Plain).on_click(cx.listener(|t, _, _, cx| {
                 t.dialog = Some(Dialog::Invite);
                 cx.notify()
-            })))
+            })).when(fit.phone() && change, |d| d.px(px(10.))))
             .child(btn("leave", "离开", Tone::Soft).on_click(cx.listener(|t, _, _, cx| {
                 t.dialog = Some(Dialog::Leave);
                 cx.notify()
-            })));
+            })).when(fit.phone() && change, |d| d.px(px(10.))));
 
         let phone = fit.phone();
         // 窄屏放不下两行时，只留“接下来”，聊天在抽屉里
@@ -343,6 +353,9 @@ impl Shell {
     }
 
     fn lobby(&mut self, fit: Fit, cx: &mut Context<Self>) -> AnyElement {
+        let joining = self.lobby == Lobby::Invite;
+        let matching = self.lobby == Lobby::Match;
+        let busy = self.busy.contains("create") || self.entry.busy();
         // 没搜的时候，正在放的歌排第一
         let now = self.now().filter(|s| !s.dead && self.seeds.is_none()).cloned();
         let playing = now.as_ref().map_or(0, |s| s.id);
@@ -368,7 +381,7 @@ impl Shell {
                 div()
                     .id(("seed", i))
                     .role(Role::Button)
-                    .aria_label(format!("第一首放《{name}》"))
+                    .aria_label(if matching { format!("用《{name}》匹配") } else { format!("第一首放《{name}》") })
                     .w(px(w))
                     .flex_none()
                     .cursor_pointer()
@@ -376,26 +389,31 @@ impl Shell {
                     .child(div().mt(px(8.)).text_size(px(13.)).font_weight(FontWeight::MEDIUM).truncate().child(name))
                     .child(tiny(artist))
                     .on_click(cx.listener(move |t, _, _, cx| {
+                        if t.entry.busy() { return; }
                         t.seed = Some(s.clone());
+                        t.entry_note.clear();
                         cx.notify()
                     })),
             );
         }
-        let busy = self.busy.contains("create");
-        let joining = self.joining;
-        let mut bar = div().flex().gap(px(24.));
-        for (label, k) in [("开一间", false), ("进朋友的房间", true)] {
-            bar = bar.child(tab(label, label, joining == k, 15.).on_click(cx.listener(move |t, _, _, cx| {
-                t.joining = k;
-                cx.notify()
-            })));
+        let mut bar = div().flex().gap(px(if fit.phone() { 18. } else { 24. }));
+        for (label, k) in [("开一间", Lobby::Create), ("进朋友的房间", Lobby::Invite), ("匹配同好", Lobby::Match)] {
+            bar = bar.child(tab(label, label, self.lobby == k, 15.)
+                .when(busy && self.lobby != k, |d| d.opacity(0.45).cursor_default())
+                .when(!busy, |d| d.on_click(cx.listener(move |t, _, _, cx| {
+                    if t.entry.busy() || t.busy.contains("create") { return; }
+                    t.lobby = k;
+                    t.entry_note.clear();
+                    cx.notify()
+                }))));
         }
         let ready = match &self.invite_in {
             Some(Ok((i, _))) if joining => Some(i.url()),
             _ => None,
         };
         // 两栏内容一样高，切换时标题不会上下跳
-        let mut body = div().flex().flex_col().items_start().gap(px(20.)).min_h(px(w + 230.));
+        let mut body = div().flex().flex_col().items_start().gap(px(if fit.phone() { 12. } else { 20. }))
+            .when(!fit.phone(), |d| d.min_h(px(w + 230.)));
         if joining {
             let note = match &self.invite_in {
                 None => div().child(sub("粘贴后会先看看是谁的房间、在放什么，不会直接加入。")),
@@ -403,17 +421,34 @@ impl Shell {
                 Some(Ok((_, p))) => {
                     let who = if p.who.is_empty() { "朋友" } else { &p.who };
                     let song = if p.song.is_empty() { "房间还开着".to_string() } else { format!("正在放《{}》", p.song) };
+                    let label = match self.entry.phase {
+                        Phase::Checking => "正在查看房间…",
+                        Phase::Verifying => "正在核对结果…",
+                        Phase::Joining => "正在加入…",
+                        _ => "加入房间",
+                    };
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(16.))
-                        .child(div().child(h2(format!("{who}邀请你一起听"))).child(sub(song)))
-                        .when(fit.phone(), |d| d.child(qr(ready.as_deref().unwrap_or_default(), 200.)))
-                        .child(sub("用手机上的网易云音乐扫这个码，登录同一个账号后点加入，这里会自动接上。"))
-                        .child(sub("加入房间需要官方客户端的安全校验，这里不能代替。"))
+                        .items_start()
+                        .gap(px(14.))
+                        .child(div().w_full().child(h2(format!("{who}邀请你一起听"))).child(sub(song).truncate()))
+                        .child(div().flex().items_center().gap(px(18.))
+                            .child(btn("join-room", label, Tone::Primary)
+                                .when(busy, |d| d.opacity(0.55).cursor_default())
+                                .when(!busy, |d| d.on_click(cx.listener(|t, _, _, cx| t.join_invite(cx)))))
+                            .when(fit.phone() && !busy, |d| d.child(txt("scan-link", "手机扫码").on_click(cx.listener(|t, _, _, cx| {
+                                t.dialog = Some(Dialog::ScanInvite);
+                                cx.notify()
+                            })))))
+                        .when(!self.entry_note.is_empty(), |d| d.child(sub(self.entry_note.clone())))
+                        .when(!fit.phone(), |d| d.child(sub("也可以用手机网易云音乐扫码，同一账号加入后这里会自动接上。")))
                 }
             };
-            body = body.child(div().flex().w_full().max_w(px(560.)).child(field(&self.link.clone(), "邀请链接"))).child(note.max_w(px(560.)));
+            body = body.when(!busy, |d| d.child(div().flex().w_full().max_w(px(560.)).child(field(&self.link.clone(), "邀请链接"))))
+                .child(note.w_full().max_w(px(560.)));
+        } else if matching && busy {
+            body = body.child(self.match_progress(cx));
         } else {
             let open = self.open_room;
             let allow = div()
@@ -436,17 +471,31 @@ impl Shell {
                 .w_full()
                 .items_center()
                 .gap(px(16.))
-                .child(field(&self.seed_in.clone(), "搜第一首歌").max_w(px(420.)))
+                .child(field(&self.seed_in.clone(), if matching { "搜一首歌来匹配" } else { "搜第一首歌" }).max_w(px(420.)))
                 .when(total > 5, |d| {
                     d.child(txt("seed-next", "换一批").on_click(cx.listener(move |t, _, _, cx| {
                         t.seed_at = if t.seed_at + 5 < total { t.seed_at + 5 } else { 0 };
                         cx.notify()
                     })))
                 });
-            body = body
-                .child(find)
-                .child(picks)
-                .child(
+            body = body.child(find).child(picks);
+            if matching {
+                let remaining = self.entry.remaining(Instant::now());
+                let can_start = self.room_checked && self.notice_on && chosen.is_some() && remaining == 0;
+                let label = chosen.as_ref().map(|s| format!("用《{}》匹配", s.name)).unwrap_or_else(|| "请先选一首歌".into());
+                body = body.child(div().flex().w_full().items_center().gap(px(16.))
+                    .child(btn("start-match", "开始匹配", Tone::Primary)
+                        .when(!can_start, |d| d.opacity(0.5).cursor_default())
+                        .when(can_start, |d| d.on_click(cx.listener(|t, _, _, cx| t.match_song(cx)))))
+                    .child(div().flex_1().min_w_0().child(sub(label).truncate())))
+                    .child(sub(if remaining > 0 {
+                        format!("尚未确认上一轮已取消，{remaining} 秒后可以重新匹配。")
+                    } else if !self.notice_on {
+                        "尚未连上通知服务，连接后才能匹配。".into()
+                    } else { "等待时可以继续自己听，匹配成功后会自动加入房间。".into() }))
+                    .when(!self.entry_note.is_empty(), |d| d.child(sub(self.entry_note.clone())));
+            } else {
+                body = body.child(
                     div()
                         .flex()
                         .flex_wrap()
@@ -457,8 +506,9 @@ impl Shell {
                         .child(allow),
                 )
                 .child(sub(if open { "好友可以用邀请进来，喜欢同类歌的陌生人也可能被匹配进来。" } else { "只有拿到邀请的好友能进来。" }));
+            }
         }
-        let hint = if joining { "把朋友发来的多人一起听邀请贴在这里。" } else if playing > 0 { "就用正在放的歌开场，也可以换一首或搜一首。开好之前，你的歌会接着放。" } else { "先挑一首歌，它会是房间里的第一首。没有合适的就搜一首。" };
+        let hint = if joining { "把朋友发来的多人一起听邀请贴在这里。" } else if matching { "选一首喜欢的歌，和口味相近的人一起听。" } else if playing > 0 { "就用正在放的歌开场，也可以换一首或搜一首。开好之前，你的歌会接着放。" } else { "先挑一首歌，它会是房间里的第一首。没有合适的就搜一首。" };
         let col = div()
             .flex_1()
             .min_w_0()
@@ -468,12 +518,12 @@ impl Shell {
             .child(div().child(h1(if self.room_checked { "想和谁一起听？" } else { "正在看你在不在房间里" })).child(sub(hint)))
             .child(bar)
             .child(body)
-            .child(
-                div().flex().flex_wrap().items_center().gap_x(px(16.)).child(sub("在官方客户端里加入或匹配到的房间，会自动接上。")).child(txt("recheck", "现在接上").on_click(cx.listener(|t, _, _, cx| {
+            .when(!busy, |d| d.child(
+                div().flex().flex_wrap().items_center().gap_x(px(16.)).child(sub("已在其他设备加入房间？")).child(txt("recheck", "现在接上").on_click(cx.listener(|t, _, _, cx| {
                     t.find_room(cx);
                     t.tell("正在查看", cx)
                 }))),
-            );
+            ));
         let mut line = div().flex().items_center().gap(px(gap));
         if !fit.phone() {
             let s = chosen.unwrap_or_default();
@@ -482,7 +532,39 @@ impl Shell {
                 None => div().flex_none().rounded_full().shadow(shadow(18., 40., 0.22)).child(self.cov(&s.cover, &s.name, art_w, art_w / 2., cx)),
             });
         }
-        div().size_full().px(px(fit.pad)).pt(px(28.)).pb(px(if fit.phone() { 144. } else { 120. })).flex().flex_col().justify_center().child(line.child(col)).into_any_element()
+        let foot = if fit.phone() { 144. } else { 120. };
+        let content = div().min_h(px(fit.h - foot)).pt(px(if fit.phone() { 12. } else { 28. }))
+            .flex().flex_col().justify_center().child(line.flex_none().child(col));
+        div().id("lobby").size_full().overflow_y_scroll().px(px(fit.pad)).pb(px(foot)).child(content).into_any_element()
+    }
+
+    fn match_progress(&self, cx: &mut Context<Self>) -> Div {
+        let label = match self.entry.phase {
+            Phase::Checking => "正在查看房间状态…",
+            Phase::Submitting(_) => "正在提交匹配…",
+            Phase::Waiting(_) => "正在寻找同好…",
+            Phase::Joining => "匹配成功，正在加入…",
+            Phase::Stopping => "正在取消匹配…",
+            _ => "正在核对房间状态…",
+        };
+        let mut card = div().w_full().max_w(px(440.)).flex().flex_col().items_start().gap(px(16.)).pt(px(12.))
+            .child(h2(label));
+        if let Some(s) = &self.seed {
+            card = card.child(sub(format!("《{}》 · {}", s.name, s.artist)).w_full().truncate())
+        }
+        if let Phase::Waiting(w) = self.entry.phase {
+            let now = Instant::now();
+            let elapsed = now.saturating_duration_since(w.sent);
+            let left = w.deadline.saturating_duration_since(now).as_millis().div_ceil(1000);
+            let ratio = (elapsed.as_secs_f32() / (w.deadline - w.sent).as_secs_f32().max(0.001)).clamp(0., 1.);
+            card = card.child(div().w_full().rounded_full().h(px(5.)).bg(ca(RIVER, 0.15))
+                .child(div().w(relative(ratio)).h_full().rounded_full().bg(solid())))
+                .child(sub(format!("已等待 {} 秒，剩余 {left} 秒", elapsed.as_secs())));
+        }
+        if matches!(self.entry.phase, Phase::Checking | Phase::Submitting(_) | Phase::Waiting(_)) {
+            card = card.child(btn("cancel-match", "取消匹配", Tone::Soft).on_click(cx.listener(|t, _, _, cx| t.stop_match("已取消匹配", cx))));
+        }
+        card
     }
 
     /// 全屏歌词
@@ -525,6 +607,13 @@ impl Shell {
         let mut box_ = div().occlude().flex().flex_col().gap(px(14.)).bg(c(0xF7FBFC)).shadow(shadow(30., 80., 0.35));
         box_ = if fit.phone() { box_.w_full().px(px(18.)).py(px(22.)).rounded_t(px(32.)) } else { box_.w(px(440.)).p(px(26.)).rounded(px(32.)) };
         let box_ = match kind {
+            Dialog::ScanInvite => {
+                let url = self.invite_in.as_ref().and_then(|r| r.as_ref().ok()).map(|(i, _)| i.url()).unwrap_or_default();
+                box_.child(div().flex().items_center().child(title("手机扫码加入"))
+                    .child(tint(ic("scan-close", "x", "关闭", c(INK))).on_click(cx.listener(Self::close_dialog))))
+                    .child(div().flex().justify_center().child(qr(&url, 220.)))
+                    .child(sub("用手机网易云音乐扫码。同一账号加入房间后，这里会自动接上。"))
+            }
             Dialog::Invite => {
                 let mut list = div().id("friends").max_h(px(300.)).overflow_y_scroll().flex().flex_col().gap(px(10.));
                 let chats: Vec<_> = self.chats.iter().take(20).cloned().collect();
@@ -592,6 +681,17 @@ impl Shell {
             Dialog::Logout => {
                 let who = format!("退出“{}”？", self.my_name());
                 self.logout_body(box_, title(&who), cx)
+            }
+            Dialog::ChangeRoom => {
+                let busy = self.entry.busy();
+                let song = self.matched_with.as_ref().or(self.room_song.as_ref());
+                let name = song.map_or("当前歌曲".to_string(), |s| format!("《{}》", s.name));
+                box_.child(title("换一间房？"))
+                    .child(sub(format!("离开后用{name}重新匹配，成功后自动加入新房间。如果没匹配到，也不会回到当前房间。")))
+                    .child(div().flex().gap(px(12.))
+                        .child(btn("change-no", "留在这里", Tone::Soft).flex_1().when(!busy, |d| d.on_click(cx.listener(Self::close_dialog))))
+                        .child(btn("change-yes", if busy { "正在换房…" } else { "离开并匹配" }, Tone::Primary).flex_1()
+                            .when(!busy, |d| d.on_click(cx.listener(|t, _, _, cx| t.change_room(cx))))))
             }
             Dialog::Leave => {
                 let mine = self.room.as_ref().map_or(0, |r| r.upcoming().filter(|p| p.by_uid == self.api.me).count());

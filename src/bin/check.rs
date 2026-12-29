@@ -2,6 +2,9 @@
 use music_party::core::{account, api::*, audio::Audio, live::{Live, feed, watch}, notice, room::{Invite, Pace, Timeline}};
 use std::time::{Duration, Instant};
 
+#[path = "check/entry.rs"]
+mod entry;
+
 fn say<T>(name: &str, r: &Res<T>, f: impl Fn(&T) -> String) -> bool {
     match r {
         Ok(v) => println!("PASS {name} {}", f(v)),
@@ -659,6 +662,15 @@ fn main() {
         let accounts = account::list();
         println!("账号 {} 个", accounts.len());
         let has = |w: &str| std::env::args().any(|a| a == w);
+        if has("join-pair") || has("match-once") {
+            let find = |k: &str| accounts.iter().find(|a| a.0 == k).map(|(_, a)| Api::new(Some(a)));
+            let Some(b) = find("b") else { return println!("没有 b 号") };
+            if has("join-pair") {
+                let Some(a) = find("a") else { return println!("没有 a 号") };
+                return entry::pair(&a, &b).await;
+            }
+            return entry::once(&b).await;
+        }
         if has("open") || has("close") {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
             return hold(&Api::new(Some(b)), has("open")).await;
