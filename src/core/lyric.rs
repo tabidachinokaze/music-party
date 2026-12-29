@@ -1,9 +1,47 @@
-//! 歌词：优先逐字歌词的行时间，缺失时用普通 LRC；译文按最近时间对应。
+//! 歌词：有逐字歌词就用它，没有时用普通 LRC；译文按最近时间对应。
+use std::ops::Range;
+
+/// 一个字或一个词：在这句里的位置（字节），以及唱的起止时间
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Word {
+    pub part: Range<usize>,
+    pub at: u64,
+    pub end: u64,
+}
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Line {
     pub at: u64,
     pub text: String,
     pub tr: String,
+    /// 逐字时间；普通歌词没有
+    pub words: Vec<Word>,
+}
+impl Line {
+    /// 唱到哪里：前面已唱完的字节数，和正在唱的那个字及其进度（0–1）
+    pub fn sung(&self, ms: u64) -> (usize, Option<(Range<usize>, f32)>) {
+        let Some(i) = self.words.partition_point(|w| w.at <= ms).checked_sub(1) else { return (0, None) };
+        let w = &self.words[i];
+        if ms >= w.end {
+            return (w.part.end, None);
+        }
+        // 一个词里再按字母分，英文长词才不会一下子整个变色
+        let text = &self.text[w.part.clone()];
+        let n = text.chars().count().max(1) as f32;
+        let done = (ms - w.at) as f32 / (w.end - w.at) as f32 * n;
+        let mut at = w.part.start;
+        for (k, ch) in text.chars().enumerate() {
+            let next = at + ch.len_utf8();
+            if done < (k + 1) as f32 {
+                return (at, Some((at..next, done - k as f32)));
+            }
+            at = next
+        }
+        (w.part.end, None)
+    }
+    /// 这句还有字没唱完，画面需要跟着动
+    pub fn moving(&self, ms: u64) -> bool {
+        self.words.last().is_some_and(|w| ms < w.end)
+    }
 }
 
 fn stamp(s: &str) -> Option<u64> {
@@ -26,20 +64,79 @@ pub fn parse_lrc(src: &str) -> Vec<Line> {
         }
         let text = rest.trim();
         if !text.is_empty() && !text.starts_with('{') {
-            out.extend(at.into_iter().map(|at| Line { at, text: text.into(), tr: String::new() }));
+            out.extend(at.into_iter().map(|at| Line { at, text: text.into(), ..Default::default() }));
         }
     }
     out.sort_by_key(|l| l.at);
     out
 }
 
-pub fn merge(lrc: &str, tr: &str) -> Vec<Line> {
-    let mut lines = parse_lrc(lrc);
+/// `16210,3460` 或 `16210,670,0`
+fn span(s: &str) -> Option<(u64, u64)> {
+    let mut n = s.split(',').map(|x| x.trim().parse::<u64>());
+    let (at, long) = (n.next()?.ok()?, n.next()?.ok()?);
+    n.all(|x| x.is_ok()).then_some((at, long))
+}
+/// 逐字歌词的一句：`[16210,3460](16210,670,0)字(16880,410,0)字`。歌词本身可能带括号，只认时间标记
+fn parse_words(raw: &str) -> Option<Line> {
+    let (head, mut rest) = raw.trim().strip_prefix('[')?.split_once(']')?;
+    let (at, _) = span(head)?;
+    let mut line = Line { at, ..Default::default() };
+    let tag = |s: &str| s.strip_prefix('(').and_then(|r| r.split_once(')')).and_then(|(t, tail)| (t.split(',').count() == 3).then(|| span(t))?.map(|t| (t, tail.len())));
+    while let Some(((at, long), left)) = tag(rest) {
+        rest = &rest[rest.len() - left..];
+        let end = rest.char_indices().find(|(i, ch)| *ch == '(' && tag(&rest[*i..]).is_some()).map_or(rest.len(), |x| x.0);
+        let from = line.text.len();
+        line.text.push_str(&rest[..end]);
+        line.words.push(Word { part: from..line.text.len(), at, end: at + long });
+        rest = &rest[end..]
+    }
+    // 去掉首尾空白，位置跟着移
+    let (lead, len) = (line.text.len() - line.text.trim_start().len(), line.text.trim().len());
+    line.text = line.text.trim().to_string();
+    for w in &mut line.words {
+        w.part = w.part.start.saturating_sub(lead).min(len)..w.part.end.saturating_sub(lead).min(len)
+    }
+    line.words.retain(|w| !w.part.is_empty());
+    (!line.words.is_empty()).then_some(line)
+}
+/// 逐字歌词。开头的作词、作曲是单独的 JSON 行，照样留下
+pub fn parse_yrc(src: &str) -> Vec<Line> {
+    let mut out: Vec<_> = src
+        .lines()
+        .filter_map(|raw| {
+            if !raw.trim_start().starts_with('{') {
+                return parse_words(raw);
+            }
+            let v: serde_json::Value = serde_json::from_str(raw.trim()).ok()?;
+            let text: String = v["c"].as_array()?.iter().filter_map(|c| c["tx"].as_str()).collect();
+            (!text.trim().is_empty()).then(|| Line { at: v["t"].as_u64().unwrap_or(0), text: text.trim().into(), ..Default::default() })
+        })
+        .collect();
+    out.sort_by_key(|l| l.at);
+    // 一句都没有逐字时间，不如用普通歌词
+    if out.iter().any(|l| !l.words.is_empty()) { out } else { vec![] }
+}
+
+fn translate(lines: &mut [Line], tr: &str) {
     for t in parse_lrc(tr) {
         if let Some(l) = lines.iter_mut().min_by_key(|l| l.at.abs_diff(t.at)).filter(|l| l.at.abs_diff(t.at) < 400) {
             l.tr = t.text;
         }
     }
+}
+pub fn merge(lrc: &str, tr: &str) -> Vec<Line> {
+    let mut lines = parse_lrc(lrc);
+    translate(&mut lines, tr);
+    lines
+}
+/// `ytr` 是按逐字歌词的时间给的译文，没有时用普通译文
+pub fn merge_words(yrc: &str, ytr: &str, lrc: &str, tr: &str) -> Vec<Line> {
+    let mut lines = parse_yrc(yrc);
+    if lines.is_empty() {
+        return merge(lrc, tr);
+    }
+    translate(&mut lines, if parse_lrc(ytr).is_empty() { tr } else { ytr });
     lines
 }
 
@@ -57,5 +154,31 @@ mod tests {
         assert_eq!(l.iter().map(|l| (l.at, l.text.as_str(), l.tr.as_str())).collect::<Vec<_>>(), [(1500, "甲", "A"), (3250, "乙", "B"), (9000, "乙", "")]);
         assert_eq!((current(&l, 0), current(&l, 1500), current(&l, 99999)), (None, Some(0), Some(2)));
         assert_eq!(current(&[], 5), None);
+    }
+
+    const YRC: &str = "{\"t\":0,\"c\":[{\"tx\":\"作词: \"},{\"tx\":\"某人\"}]}\n[1000,2000](1000,500,0)河(1500,500,0)岸 (2500,500,0)(夜)\n[4000,1000](4000,1000,0)light \n坏行\n[5000,x](1,2,3)坏";
+
+    #[test]
+    fn words_keep_their_place() {
+        let l = merge_words(YRC, "", "[00:01]普通", "[00:01.2]bank");
+        assert_eq!(l.iter().map(|l| (l.at, l.text.as_str(), l.words.len())).collect::<Vec<_>>(), [(0, "作词: 某人", 0), (1000, "河岸 (夜)", 3), (4000, "light", 1)]);
+        assert_eq!(l[1].tr, "bank");
+        let parts: Vec<_> = l[1].words.iter().map(|w| &l[1].text[w.part.clone()]).collect();
+        assert_eq!(parts, ["河", "岸 ", "(夜)"]);
+        // 只有制作信息时退回普通歌词；译文优先用配套的
+        assert_eq!(merge_words("{\"t\":0,\"c\":[{\"tx\":\"x\"}]}", "", "[00:01]普通", "")[0].text, "普通");
+        assert_eq!(merge_words(YRC, "[00:01.0]A", "", "[00:01.0]B")[1].tr, "A");
+    }
+
+    #[test]
+    fn sung_moves_through_a_line() {
+        let l = merge_words(YRC, "", "", "");
+        assert_eq!(l[1].sung(900), (0, None));
+        assert_eq!(l[1].sung(1250), (0, Some((0..3, 0.5))));
+        assert_eq!(l[1].sung(2200), (7, None)); // 两个字之间停住
+        assert_eq!(l[1].sung(9000), (l[1].text.len(), None));
+        // 长词按字母走
+        assert_eq!(l[2].sung(4500), (2, Some((2..3, 0.5))));
+        assert!(l[2].moving(4500) && !l[2].moving(5000) && !l[0].moving(0));
     }
 }

@@ -40,6 +40,8 @@ impl Default for Prefs {
 pub struct Kept {
     pub songs: Vec<Song>,
     pub idx: usize,
+    /// 这份队列是私人漫游
+    pub drift: bool,
 }
 
 /// MP_STATE 供自检使用，避免改动用户平时的状态
@@ -72,8 +74,8 @@ pub fn queue(uid: u64) -> Kept {
     k.idx = k.idx.min(k.songs.len().saturating_sub(1));
     k
 }
-pub fn save_queue(uid: u64, songs: &[Song], idx: usize) {
-    let _ = write(&format!("queue-{uid}.json"), &Kept { songs: songs.to_vec(), idx });
+pub fn save_queue(uid: u64, songs: &[Song], idx: usize, drift: bool) {
+    let _ = write(&format!("queue-{uid}.json"), &Kept { songs: songs.to_vec(), idx, drift });
 }
 
 /// 听过的一首歌和时间（毫秒）
@@ -127,7 +129,7 @@ mod tests {
         let p: Prefs = serde_json::from_str(r#"{"volume": 30, "unknown": 1}"#).unwrap();
         assert_eq!((p.volume, p.tray, p.level.as_str()), (30., true, "exhigh"));
         let song = Song { id: 7, name: "歌".into(), ms: 9, ..Default::default() };
-        let k = Kept { songs: vec![song], idx: 0 };
+        let k = Kept { songs: vec![song], idx: 0, drift: true };
         assert_eq!(serde_json::from_slice::<Kept>(&serde_json::to_vec(&k).unwrap()).unwrap(), k);
     }
 }

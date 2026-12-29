@@ -77,7 +77,9 @@ fn run(rx: Receiver<Cmd>, s: Arc<Shared>, silent: bool) {
     let mut player: Option<Player> = None;
     let mut vol = 0.7f32;
     loop {
-        match rx.recv_timeout(Duration::from_millis(100)) {
+        // 放着歌时进度记得细一些，逐字歌词才走得匀
+        let every = if player.as_ref().is_some_and(|p| !p.is_paused()) { 20 } else { 100 };
+        match rx.recv_timeout(Duration::from_millis(every)) {
             Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {}
             Ok(Cmd::Load(file, at, playing)) => {

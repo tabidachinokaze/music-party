@@ -177,6 +177,9 @@ pub struct Shell {
     pub lit: HashSet<u64>,
     /// “接下来”显示几首
     pub aside_n: usize,
+    pub(super) drift: super::drift::Drift,
+    /// 最近一次画歌词的时刻；看不见歌词时不必跟着逐字刷新
+    pub(super) words_at: std::cell::Cell<Option<Instant>>,
     pub vol_open: bool,
     /// 展开了专辑或歌单的简介
     pub about_open: bool,
@@ -301,7 +304,7 @@ pub struct Shell {
     pub level: &'static str,
     /// 当前歌已交给播放线程；没有时从 resume_at 开始放
     pub(super) ready: bool,
-    resume_at: u64,
+    pub(super) resume_at: u64,
     /// 关窗后留在托盘继续放
     pub tray: bool,
     desk: Option<Desk>,
@@ -479,6 +482,8 @@ impl Shell {
             flip_seq: 0,
             lit: HashSet::new(),
             aside_n: 60,
+            drift: Default::default(),
+            words_at: Default::default(),
             vol_open: false,
             about_open: false,
             seen: vec![],
@@ -663,6 +668,7 @@ impl Shell {
                             t.play_list(t.daily.clone(), 2, cx);
                             t.go(Page::Player, cx)
                         }
+                        "drift" => t.start_drift(cx),
                         "lyrics" => t.go(Page::Lyrics, cx),
                         "messages" => t.go(Page::Messages, cx),
                         "thread" => {
@@ -974,7 +980,7 @@ impl Shell {
 
     // —— 记住状态、托盘与媒体键 ——
 
-    fn hush(&mut self) {
+    pub(super) fn hush(&mut self) {
         self.ready = false;
         self.audio.stop()
     }
@@ -986,6 +992,7 @@ impl Shell {
         let k = memo::queue(self.api.me);
         if !k.songs.is_empty() {
             (self.queue, self.idx, self.mode, self.resume_at) = (k.songs, k.idx, Mode::Solo, 0);
+            self.drift.reset(k.drift);
             self.sync_song(cx)
         }
         // 旧版本存下的队列没有分开的歌手，补一次
@@ -1003,7 +1010,7 @@ impl Shell {
     fn queue_mark(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::hash::DefaultHasher::new();
-        (self.api.me, self.idx).hash(&mut h);
+        (self.api.me, self.idx, self.drift.on).hash(&mut h);
         self.queue.iter().for_each(|s| s.id.hash(&mut h));
         h.finish()
     }
@@ -1025,7 +1032,7 @@ impl Shell {
         let mark = self.queue_mark();
         if self.acc.is_some() && mark != self.kept {
             self.kept = mark;
-            memo::save_queue(self.api.me, &self.queue, self.idx)
+            memo::save_queue(self.api.me, &self.queue, self.idx, self.drift.on)
         }
     }
 
@@ -1098,6 +1105,16 @@ impl Shell {
     }
 
     fn ticker(&self, window: &mut Window, cx: &mut Context<Self>) {
+        // 逐字歌词要走得匀，只在有字正在唱时才刷新得勤
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(33)).await;
+                if this.update(cx, |t, cx| if t.singing() { cx.notify() }).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
         cx.spawn_in(window, async move |this, cx| {
             let mut n = 0u32;
             loop {
@@ -1141,7 +1158,7 @@ impl Shell {
         if ended != self.ended {
             self.ended = ended;
             if self.mode == Mode::Solo {
-                if self.repeat == Repeat::One && self.ups == 0 { self.play_at(self.idx, cx) } else { self.step(1, cx) }
+                if self.repeat == Repeat::One && self.ups == 0 && !self.drift.on { self.play_at(self.idx, cx) } else { self.step(1, cx) }
             }
         }
         if self.audio.failed() && self.playing {
@@ -1159,6 +1176,7 @@ impl Shell {
         if n % 4 == 0 {
             self.preload(cx);
             self.follow_on(cx);
+            self.more_drift(cx);
             self.note_heard()
         }
         // 没有房间时低频查看：在官方客户端加入后自动接管
@@ -1193,7 +1211,19 @@ impl Shell {
         }
     }
     pub fn line(&self) -> Option<usize> {
-        lyric::current(&self.lines, self.position() + 150)
+        lyric::current(&self.lines, self.heard_at() + 150)
+    }
+    /// 耳朵听到哪里。在房间里，自己的声音和房间的进度允许差一点，歌词跟着声音走
+    pub(super) fn heard_at(&self) -> u64 {
+        let at = self.position();
+        let mine = self.audio.position();
+        if self.mode == Mode::Room && self.ready && self.playing && mine.abs_diff(at) <= 1500 { mine } else { at }
+    }
+    /// 眼前这句有逐字时间并且还没唱完
+    fn singing(&self) -> bool {
+        self.words_at.get().is_some_and(|t| t.elapsed() < Duration::from_millis(600))
+            && (self.playing || self.mode == Mode::Room)
+            && self.line().is_some_and(|i| self.lines[i].moving(self.heard_at()))
     }
 
     /// 换歌后调用：取歌词；需要出声时取音源
@@ -1256,6 +1286,7 @@ impl Shell {
         let n = self.queue.len();
         match self.repeat {
             _ if n == 0 => None,
+            _ if self.drift.on => (self.idx + 1 < n).then_some(self.idx + 1),
             _ if self.ups > 0 && self.idx + 1 < n => Some(self.idx + 1),
             Repeat::Shuffle if n > 1 => Some((self.idx + 1 + self.dice as usize % (n - 1)) % n),
             _ => Some((self.idx + 1) % n),
@@ -1283,7 +1314,7 @@ impl Shell {
         }
         let next = if in_room {
             self.room.as_ref().and_then(|r| r.upcoming().next()).map(|p| p.song_id)
-        } else if self.repeat == Repeat::One && self.ups == 0 {
+        } else if self.repeat == Repeat::One && self.ups == 0 && !self.drift.on {
             None
         } else {
             self.next_idx().and_then(|i| self.queue.get(i)).map(|s| s.id)
@@ -1331,6 +1362,7 @@ impl Shell {
     }
     /// `rest` 为同一个歌单里还没取到的歌，放起来后在后台补上
     pub fn want_all(&mut self, songs: Vec<Song>, at: usize, rest: Vec<u64>, cx: &mut Context<Self>) {
+        self.drift.ask = false;
         let tail = self.tail_of(songs.first().map(|s| s.id), songs.len());
         if self.room.is_some() && self.mode == Mode::Room {
             self.ask_tail = tail;
@@ -1346,6 +1378,7 @@ impl Shell {
         (self.wiped, self.ups, self.aside_n) = (None, 0, 60);
         self.follow.clear();
         self.tail = None;
+        self.drift.reset(false);
         self.queue = songs.into_iter().filter(|s| !s.dead).collect();
         let Some(i) = self.queue.iter().position(|s| Some(s.id) == want).or((!self.queue.is_empty()).then_some(0)) else {
             return self.tell("这些歌暂时没有音源", cx);
@@ -1374,6 +1407,9 @@ impl Shell {
     pub fn step(&mut self, by: isize, cx: &mut Context<Self>) {
         if by < 0 {
             self.ups = 0
+        }
+        if self.drifting() {
+            return self.drift_step(by, cx);
         }
         let Some(next) = self.next_idx() else { return };
         let i = if by > 0 || self.repeat == Repeat::Shuffle { next } else { (self.idx + self.queue.len() - 1) % self.queue.len() };
@@ -1815,6 +1851,7 @@ impl Shell {
                         t.ups = 0;
                         t.follow.clear();
                         t.tail = None;
+                        t.drift.reset(false);
                         // 离开途中可能刚好换了歌，以正在放的为准
                         t.idx = if t.queue.get(at).is_some_and(|s| s.id == cur.id) { at } else { t.queue.iter().rposition(|s| s.id == cur.id).unwrap_or_else(|| { t.queue.insert(at, cur); at }) };
                         t.mode = Mode::Solo;
@@ -2145,6 +2182,7 @@ impl Shell {
         self.seen.clear();
         (self.albums, self.adding, self.dialog, self.stars, self.unstar) = Default::default();
         (self.tidy, self.anchor, self.wiped, self.heard) = Default::default();
+        self.drift.reset(false);
         (self.ups, self.menu) = (0, None);
         (self.follow, self.unlike, self.notes, self.extra_for) = Default::default();
         (self.note_of, self.notes_kept) = Default::default();

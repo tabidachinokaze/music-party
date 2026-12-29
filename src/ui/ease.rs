@@ -1,7 +1,7 @@
 //! 让版面跟着窗口走的几样东西：歌词按高度排、窄屏翻面、滚到底自己取、滚轮调音量、任意一首歌的评论。
 use super::widgets::px;
-use super::{notes::Notes, shell::*, widgets::*};
-use crate::core::model::Song;
+use super::{look, notes::Notes, shell::*, widgets::*};
+use crate::core::{lyric::Line, model::Song};
 use gpui_kit::{prelude::*, *};
 use std::{
     ops::Range,
@@ -52,6 +52,15 @@ fn span(tall: &[f32], gap: f32, room: f32, at: usize, follow: bool) -> Range<usi
     from..to
 }
 
+/// 当前句：唱过的字亮，没唱到的字淡，正在唱的那个慢慢变亮。字的大小位置都不动。
+/// 淡色由外层给，而且不能半透明：叠色时透明度取的是底下那层
+fn sung(l: &Line, ms: u64, ink: Hsla) -> StyledText {
+    let (done, part) = l.sung(ms);
+    let paint = |color: Hsla| HighlightStyle { color: Some(color), ..Default::default() };
+    let past = (done > 0).then(|| (0..done, paint(ink)));
+    StyledText::new(l.text.clone()).with_highlights(past.into_iter().chain(part.map(|(r, k)| (r, paint(ink.opacity(k))))))
+}
+
 /// 列表末尾现在的样子
 #[derive(Clone, Copy, PartialEq)]
 pub enum End {
@@ -72,11 +81,14 @@ impl Shell {
     /// 歌词窗口：高度里放得下几句就放几句。滚轮翻看；自己听时双击一句就从那里放
     pub(super) fn words(&self, w: f32, h: f32, t: Type, cx: &mut Context<Self>) -> Div {
         let (ink, soft) = if t.night { (c(0xFFE6BF), wt(0.76)) } else { (c(INK), c(SUB)) };
+        // 还没唱到的字
+        let dim = raw(if t.night { 0x7F9AA6 } else if look::dark() { 0x66818D } else { 0x8AA2AD });
         let out = div().flex().flex_col().w_full().h(px(h)).overflow_hidden().gap(px(t.gap)).when(t.center, |d| d.items_center().justify_center().text_center());
         if self.lines.is_empty() {
             return out.child(div().text_size(px(t.small + 3.)).text_color(soft).font_weight(FontWeight::MEDIUM).child(if self.now().is_some() { "还没有取到歌词" } else { "" }));
         }
-        let (cur, solo) = (self.line(), self.mode == Mode::Solo);
+        self.words_at.set(Some(Instant::now()));
+        let (cur, solo, now) = (self.line(), self.mode == Mode::Solo, self.heard_at());
         let high: Vec<_> = self
             .lines
             .iter()
@@ -107,8 +119,8 @@ impl Shell {
                     .text_size(px(if on { t.big } else { t.small }))
                     .line_height(relative(LEAD))
                     .font_weight(if on { FontWeight::BOLD } else { FontWeight::NORMAL })
-                    .text_color(if on { ink } else { soft })
-                    .child(l.text.clone())
+                    .text_color(if on && !l.words.is_empty() { dim } else if on { ink } else { soft })
+                    .child(if on && !l.words.is_empty() { sung(l, now, ink).into_any_element() } else { l.text.clone().into_any_element() })
                     .when(self.translate && !l.tr.is_empty(), |d| d.child(div().text_size(px(t.tr)).font_weight(FontWeight::NORMAL).text_color(soft).child(l.tr.clone()))),
             );
         }

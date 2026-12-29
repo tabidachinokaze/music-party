@@ -1,5 +1,6 @@
 mod browse;
 mod dock;
+mod drift;
 mod ease;
 mod entry;
 pub use entry::MatchCancellations;

@@ -690,6 +690,29 @@ fn main() {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
             return singer(&Api::new(Some(b))).await;
         }
+        if has("roam") {
+            // 只读：漫游取三次看有没有重复，再看这些歌的逐字歌词；不显示歌词内容
+            let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
+            let b = Api::new(Some(b));
+            let (ids, mut all) = (std::cell::RefCell::new(std::collections::HashSet::new()), vec![]);
+            for _ in 0..3 {
+                let r = b.roam().await;
+                if !say("漫游", &r, |l| format!("{} 首，没重复的 {}，有封面 {}，有时长 {}，可放 {}", l.len(), l.iter().filter(|s| ids.borrow_mut().insert(s.id)).count(), l.iter().filter(|s| !s.cover.is_empty()).count(), l.iter().filter(|s| s.ms > 0).count(), l.iter().filter(|s| !s.dead).count())) {
+                    return;
+                }
+                all.extend(r.unwrap_or_default());
+                nap(700).await
+            }
+            for id in all.iter().map(|s| s.id).take(6).chain([442682]) {
+                say("歌词", &b.lyric(id).await, |l| {
+                    let w: Vec<_> = l.iter().filter(|l| !l.words.is_empty()).collect();
+                    let odd = w.iter().filter(|l| l.words.windows(2).any(|p| p[0].at > p[1].at) || l.words[0].at.abs_diff(l.at) > 50).count();
+                    format!("{} 句，逐字 {}，译文 {}，时间不顺的 {odd}", l.len(), w.len(), l.iter().filter(|l| !l.tr.is_empty()).count())
+                });
+                nap(500).await
+            }
+            return;
+        }
         if has("shelves") {
             let find = |k: &str| accounts.iter().find(|a| a.0 == k).map(|(_, a)| Api::new(Some(a)));
             let (Some(a), Some(b)) = (find("a"), find("b")) else { return println!("需要两个账号") };

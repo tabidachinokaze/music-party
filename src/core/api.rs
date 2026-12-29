@@ -626,7 +626,17 @@ impl Api {
     pub async fn like(&self, id: u64, on: bool) -> Res<()> {
         self.call("/api/radio/like", json!({"trackId": id, "like": on, "alg": "itembased", "time": "3"})).await.map(drop)
     }
+    /// 先取带逐字时间的新接口，不成再用旧接口
     pub async fn lyric(&self, id: u64) -> Res<Vec<super::lyric::Line>> {
+        let ask = json!({"id": id, "cp": false, "tv": 0, "lv": 0, "rv": 0, "kv": 0, "yv": 0, "ytv": 0, "yrv": 0});
+        match self.call("/api/song/lyric/v1", ask).await {
+            Ok(v) => {
+                let t = |k: &str| text(&v[k]["lyric"]);
+                return Ok(super::lyric::merge_words(&t("yrc"), &t("ytlrc"), &t("lrc"), &t("tlyric")));
+            }
+            Err(e) if !falls_back(&e) => return Err(e),
+            Err(_) => {}
+        }
         let v = self.call("/api/song/lyric", json!({"id": id, "lv": -1, "tv": -1, "rv": -1, "kv": -1})).await?;
         Ok(super::lyric::merge(&text(&v["lrc"]["lyric"]), &text(&v["tlyric"]["lyric"])))
     }
@@ -689,6 +699,27 @@ impl Api {
     pub async fn similar(&self, id: u64) -> Res<Vec<Song>> {
         let v = self.call("/api/v1/discovery/simiSong", json!({"songid": id, "limit": 20, "offset": 0})).await?;
         Ok(Song::many(&v["songs"], &Value::Null))
+    }
+
+    // —— 私人漫游 ——
+
+    /// 按口味推荐的几首，每次不同
+    pub async fn roam(&self) -> Res<Vec<Song>> {
+        let v = self.call_by(CryptoType::Weapi, "/api/v1/radio/get", json!({})).await?;
+        #[cfg_attr(not(any(test, feature = "shot")), allow(unused_mut))]
+        let mut songs = Song::many(&v["data"], &Value::Null);
+        // 演示数据只有一份，换个编号当作新的歌
+        #[cfg(any(test, feature = "shot"))]
+        if self.offline {
+            static N: AtomicU64 = AtomicU64::new(0);
+            let n = N.fetch_add(1, Relaxed) * 100;
+            songs.iter_mut().for_each(|s| s.id += n)
+        }
+        Ok(songs)
+    }
+    /// 告诉网易云不喜欢这首，以后少推荐。`at` 为听到第几秒
+    pub async fn roam_dislike(&self, id: u64, at: u64) -> Res<()> {
+        self.call_by(CryptoType::Weapi, "/api/radio/trash/add", json!({"songId": id, "alg": "RT", "time": at})).await.map(drop)
     }
 
     // —— 私信 ——
