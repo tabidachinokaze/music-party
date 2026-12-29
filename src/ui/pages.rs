@@ -1,5 +1,6 @@
 //! 其余页面与总渲染。
-use super::{browse::TABS, room_view::bubble, shell::*, widgets::*};
+use super::{browse::TABS, look, room_view::bubble, shell::*, widgets::*};
+use super::widgets::px;
 use crate::core::model::{Kind, Song, clock};
 use gpui_kit::component::slider::Slider;
 use gpui_kit::{prelude::*, *};
@@ -12,8 +13,10 @@ const LEAF: [u32; 3] = [0xB5D3BF, 0xE3EBD9, 0xA9CDC4];
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.rescale(window);
         let fit = Fit::new(window);
-        let dark = self.page == Page::Lyrics;
+        let deep = self.page == Page::Lyrics;
+        let night = look::dark();
         let tints = match self.page {
             Page::Room | Page::Search | Page::Messages => BLUE,
             Page::Player | Page::Library => SAND,
@@ -32,22 +35,26 @@ impl Render for Shell {
             Page::Settings => self.settings(fit, cx),
             Page::Login => self.login_page(fit, cx),
         };
+        let base = if deep { raw(0x123243) } else { c(PAPER) };
         let mut root = div()
             .relative()
             .size_full()
             .overflow_hidden()
-            .bg(c(if dark { 0x123243 } else { PAPER }))
-            .text_color(if dark { wt(1.) } else { c(INK) })
+            .bg(base)
+            .text_color(if deep { wt(1.) } else { c(INK) })
             .font_family("Microsoft YaHei UI")
             .text_size(px(14.))
             .line_height(relative(1.5));
-        root = root.child(if dark { self.paper(0x123243, [0x235468, 0x173D50, 0x7A6450]) } else { self.paper(PAPER, tints) });
+        root = match self.wall_layer(base).filter(|_| self.page != Page::Login) {
+            Some(w) => root.child(w),
+            None => root.child(if deep { self.paper(0x123243, [0x235468, 0x173D50, 0x7A6450]) } else { self.paper(if night { NIGHT } else { PAPER }, tints) }),
+        };
         root = root.child(div().absolute().inset_0().child(page));
         if self.page != Page::Login {
             root = root.child(match (&self.ask, self.sel.is_some() && self.page == Page::List) {
                 (Some((songs, at)), _) => self.ask_bar(songs.get(*at).map_or(String::new(), |s| s.name.clone()), fit, cx),
                 (None, true) => self.push_bar(fit, cx),
-                _ => self.dock(fit, dark, cx),
+                _ => self.dock(fit, deep || night, cx),
             });
         }
         if self.drawer && fit.two() {
@@ -118,7 +125,7 @@ impl Shell {
                 }
             }));
         let label = if dead { Some("暂无音源") } else if s.trial { Some("仅试听") } else { None };
-        let mut out = row((key, i * 8 + 1)).when(on, |d| d.bg(wt(0.4))).when(dead, |d| d.opacity(0.55)).child(play).child(
+        let mut out = row((key, i * 8 + 1)).when(on, |d| d.bg(sf(0.4))).when(dead, |d| d.opacity(0.55)).child(play).child(
             div()
                 .flex_1()
                 .min_w_0()
@@ -397,7 +404,9 @@ impl Shell {
             return body("player", fit, 16.).child(h1("自己听")).child(sub("还没有在放的歌，去发现页挑一首吧。")).into_any_element();
         };
         let w = if fit.phone() { (fit.w * 0.76).min(fit.h * 0.33) } else if fit.two() { (fit.inner - 36.) / 2. } else if fit.full() { 400. } else if fit.w >= 1080. { 330. } else { 300. };
-        let w = w.min(fit.h * if fit.two() { 0.42 } else { 0.48 });
+        // 矮窗口或放大后，封面让出标题、按钮和悬浮坞的高度
+        let room = fit.h - if fit.phone() { 500. } else if fit.two() { 440. } else { 390. };
+        let w = w.min(fit.h * if fit.two() { 0.42 } else { 0.48 }).min(room.max(120.));
         let (side, gap) = if fit.full() { (320., 52.) } else if fit.w >= 1080. { (290., 36.) } else { (270., 28.) };
         let (cur, total) = self.time_left();
         let (id, artist, album, liked, queued) = (s.id, s.artist_id, s.album_id, self.likes.contains(&s.id), self.in_queue(s.id));
@@ -410,11 +419,12 @@ impl Shell {
         let (push, one) = (s.clone(), s.clone());
         let left = div()
             .flex_none()
-            .when_else(fit.phone(), |d| d.w_full(), |d| d.w(px(w)))
+            // 封面收得很小时，这一栏仍留够歌名的宽度
+            .when_else(fit.phone(), |d| d.w_full(), |d| d.w(px(w.max(280.))))
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child(div().when(fit.phone(), |d| d.mx_auto()).child(div().rounded(px(36.)).shadow(shadow(26., 60., 0.26)).child(art)))
+            .child(div().w(px(w)).when(fit.phone(), |d| d.mx_auto()).child(div().rounded(px(36.)).shadow(shadow(26., 60., 0.26)).child(art)))
             .child(
                 div()
                     .flex()
@@ -463,7 +473,7 @@ impl Shell {
         if !fit.phone() {
             page = page.child(top().child(div().child(h1("自己听")).child(sub(format!("列表里有 {} 首", self.queue.len())))));
         }
-        page = page.child(div().flex_1()).child(tri).child(div().flex_1());
+        page = page.child(div().flex_1().when(!fit.phone(), |d| d.min_h(px(18.)))).child(tri).child(div().flex_1());
         if fit.two() {
             let mut q = div().flex().flex_none().justify_between();
             for (k, label) in [(Side::Next, "接下来"), (Side::Comments, "评论"), (Side::Similar, "相似")] {
@@ -527,7 +537,7 @@ impl Shell {
             for (i, m) in self.chats.clone().into_iter().enumerate() {
                 let on = self.peer.as_ref().is_some_and(|p| p.uid == m.uid);
                 let face = self.face(&m.avatar, &m.who, 40., cx);
-                let mut r = row(("chat", i)).min_h(px(60.)).px(px(10.)).mx(px(-10.)).rounded(px(18.)).cursor_pointer().when(on, |d| d.bg(wt(0.6))).child(face).child(pair(m.who.clone(), m.last.clone()));
+                let mut r = row(("chat", i)).min_h(px(60.)).px(px(10.)).mx(px(-10.)).rounded(px(18.)).cursor_pointer().when(on, |d| d.bg(sf(0.6))).child(face).child(pair(m.who.clone(), m.last.clone()));
                 if m.unread > 0 && !on {
                     r = r.child(div().flex_none().min_w(px(20.)).px(px(6.)).rounded_full().bg(c(LAMP)).text_color(c(LAMP_INK)).text_size(px(12.)).line_height(px(18.)).text_center().child(m.unread.to_string()));
                 }
@@ -557,7 +567,7 @@ impl Shell {
             }
             out = out.child(
                 div().flex_1().min_w_0().h_full().flex().flex_col().gap(px(10.)).child(head).child(list).children(faces).child(
-                    div().flex().flex_none().items_center().gap(px(8.)).child(self.smile(cx).size(px(46.))).child(field(&self.dm.clone(), "私信内容")).child(ic("dm-send", "push", "发送", wt(1.)).size(px(46.)).bg(c(RIVER)).hover(|s| s.bg(c(LINK))).on_click(cx.listener(|t, _, w, cx| t.send_dm(w, cx)))),
+                    div().flex().flex_none().items_center().gap(px(8.)).child(self.smile(cx).size(px(46.))).child(field(&self.dm.clone(), "私信内容")).child(ic("dm-send", "push", "发送", wt(1.)).size(px(46.)).bg(solid()).hover(|s| s.bg(solid_over())).on_click(cx.listener(|t, _, w, cx| t.send_dm(w, cx)))),
                 ),
             );
         } else if !phone {
@@ -626,9 +636,10 @@ impl Shell {
                     cx.notify()
                 })),
         );
+        let look = self.look_settings(cx);
         body("settings", fit, 20.)
             .child(top().child(h1("设置")))
-            .child(div().flex().flex_none().flex_wrap().gap_x(px(72.)).gap_y(px(28.)).child(acc).child(play))
+            .child(div().flex().flex_none().flex_wrap().gap_x(px(72.)).gap_y(px(28.)).child(acc).child(play).child(look))
             .child(div().flex_none().child(hd("说明")).child(sub("这是第三方播放器，和网易云音乐官方无关。登录信息只保存在这台电脑上。网易云提示网络有风险时，程序会先问你是否继续，每次打开只问一次；不继续就暂停所有请求 30 分钟。").max_w(px(720.))).when(self.risk_never, |d| {
                 d.child(div().mt(px(8.)).child(sub("你选过不再提示，现在遇到风险会直接继续。"))).child(div().flex().child(txt("risk-back", "恢复风险提示").on_click(cx.listener(|t, _, _, cx| t.restore_risk(cx)))))
             }))

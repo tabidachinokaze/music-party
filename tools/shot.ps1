@@ -1,7 +1,7 @@
 ﻿# 界面核对：用演示数据（不联网、不出声）运行程序，按命令文件操作并截图
 # 用法：tools/shot.ps1 <命令文件> <宽x高>
 param([string]$Cmds, [string]$Size = "1360x860")
-$env:MP_DEMO = "1"; $env:MP_SILENT = "1"
+$env:MP_DEMO = "1"; $env:MP_WALL = "$(Split-Path $PSScriptRoot)\probe-out\wall-test.jpg"; $env:MP_SILENT = "1"
 $env:GPUI_KIT_DRIVER = "stdin"; $env:GPUI_KIT_DRIVER_SIZE = $Size
 $root = Split-Path $PSScriptRoot
 # 命令文件首行可写 `#页名 状态…`，传给程序的 MP_PAGE

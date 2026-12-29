@@ -1,5 +1,6 @@
 //! 找歌：打开歌单、歌手、专辑并逐级返回，搜索翻页，加到歌单，翻看歌词。
 use super::{shell::*, widgets::*};
+use super::widgets::px;
 use crate::core::{
     api::PER_PAGE,
     model::{Card, Hit, Kind, Playlist, Song},
@@ -280,7 +281,7 @@ impl Shell {
     pub(super) fn roll(n: usize, cx: &mut Context<Self>) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static {
         cx.listener(move |t: &mut Self, e: &ScrollEvent, _, cx| {
             let end = t.lines.len().saturating_sub(n) as f32;
-            let by = f32::from(e.delta.pixel_delta(px(20.)).y) / 40.;
+            let by = f32::from(e.delta.pixel_delta(gpui_kit::px(20.)).y) / 40.;
             let at = t.peek.map_or(t.first_line(n) as f32, |p| p.0);
             t.peek = (end > 0.).then(|| ((at - by).clamp(0., end), Instant::now()));
             cx.notify()

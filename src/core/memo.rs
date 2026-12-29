@@ -18,13 +18,20 @@ pub struct Prefs {
     pub told: bool,
     /// 有新私信或被 @ 时提醒
     pub notify: bool,
+    /// 0 浅色，1 深色，2 跟随系统
+    pub theme: u8,
+    /// 界面缩放，百分比
+    pub zoom: u32,
+    /// 背景图的模糊与淡化程度，各三档
+    pub blur: u8,
+    pub veil: u8,
     pub recent: Vec<String>,
     /// 上次使用的账号
     pub uid: String,
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, tray: true, told: false, notify: true, recent: vec![], uid: String::new() }
+        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, tray: true, told: false, notify: true, theme: 0, zoom: 100, blur: 1, veil: 1, recent: vec![], uid: String::new() }
     }
 }
 
@@ -36,7 +43,7 @@ pub struct Kept {
 }
 
 /// MP_STATE 供自检使用，避免改动用户平时的状态
-fn dir() -> PathBuf {
+pub(super) fn dir() -> PathBuf {
     std::env::var_os("MP_STATE").map(PathBuf::from).unwrap_or_else(data_dir)
 }
 /// 没有或损坏时用默认值
@@ -53,6 +60,8 @@ fn write<T: Serialize>(name: &str, v: &T) -> std::io::Result<()> {
 pub fn prefs() -> Prefs {
     let mut p: Prefs = read("prefs.json");
     p.volume = p.volume.clamp(0., 100.);
+    p.zoom = p.zoom.clamp(80, 150);
+    (p.theme, p.blur, p.veil) = (p.theme.min(2), p.blur.min(2), p.veil.min(2));
     p
 }
 pub fn save_prefs(p: &Prefs) {

@@ -1,5 +1,5 @@
 //! 颜色、尺寸与通用小组件。
-use super::{icons, shell::Shell};
+use super::{icons, look::{dark, zoom}, shell::Shell};
 use crate::core::model::{Card, Kind};
 use gpui_kit::component::{
     input::{Input, InputState},
@@ -16,15 +16,57 @@ pub const LAMP_INK: u32 = 0x3A220E;
 pub const SUB: u32 = 0x354B55;
 pub const LOVE: u32 = 0xA5452E;
 pub const PAPER: u32 = 0xDCE8EC;
+/// 深色主题的底色
+pub const NIGHT: u32 = 0x12252F;
 
-pub fn c(hex: u32) -> Hsla {
+/// 尺寸：按缩放倍数放大。遮住界面库的同名函数，各文件要显式引入
+pub fn px(v: f32) -> Pixels {
+    gpui_kit::px(v * zoom())
+}
+
+/// 不随主题变的颜色
+pub fn raw(hex: u32) -> Hsla {
     rgb(hex).into()
+}
+/// 随主题变的颜色：这里列出的是文字、图标、线条和浮面，深色时换成对应的浅字或深面
+pub fn c(hex: u32) -> Hsla {
+    raw(if !dark() {
+        hex
+    } else {
+        match hex {
+            INK => 0xE6F0F4,
+            SUB => 0xAFC2CB,
+            RIVER => 0x8CC6DC,
+            LINK => 0x9DD2E6,
+            LOVE => 0xF2917A,
+            0x8A4A12 => LAMP,
+            PAPER => NIGHT,
+            // 头像外圈、面板、弹窗、提示
+            0xFFFFFF => 0x46626F,
+            0xE6EFF2 => 0x1C3642,
+            0xF1F7F9 => 0x1A3441,
+            0xF7FBFC => 0x1E3B49,
+            0x12303F => 0x34596B,
+            h => h,
+        }
+    })
+}
+/// 实心按钮的底色，上面放白字
+pub fn solid() -> Hsla {
+    raw(if dark() { 0x2A7796 } else { RIVER })
+}
+pub fn solid_over() -> Hsla {
+    raw(if dark() { 0x3488A9 } else { LINK })
+}
+/// 半透明浮面：输入框、气泡、悬停底色。深色时白得少一些
+pub fn sf(a: f32) -> Hsla {
+    wt(if dark() { a * 0.16 } else { a })
 }
 pub fn ca(hex: u32, a: f32) -> Hsla {
     c(hex).opacity(a)
 }
 pub fn wt(a: f32) -> Hsla {
-    ca(0xFFFFFF, a)
+    raw(0xFFFFFF).opacity(a)
 }
 
 /// 当前窗口的版面：左右两条边线和三个断点
@@ -38,7 +80,7 @@ pub struct Fit {
 impl Fit {
     pub fn new(w: &Window) -> Self {
         let s = w.viewport_size();
-        let (w, h) = (f32::from(s.width), f32::from(s.height));
+        let (w, h) = (f32::from(s.width) / zoom(), f32::from(s.height) / zoom());
         let g = if w < 640. { 18. } else if w < 960. { 32. } else { 48. };
         let pad = ((w - 1320.) / 2.).max(g);
         Self { w, h, pad, inner: w - pad * 2. }
@@ -60,7 +102,7 @@ impl Fit {
 }
 
 pub fn shadow(y: f32, blur: f32, a: f32) -> Vec<BoxShadow> {
-    vec![BoxShadow { color: ca(0x17394B, a), offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(0.), inset: false }]
+    vec![BoxShadow { color: if dark() { raw(0).opacity((a * 1.4).min(0.6)) } else { raw(0x17394B).opacity(a) }, offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(0.), inset: false }]
 }
 
 /// 图标；名字以 `*` 结尾表示填充
@@ -109,7 +151,7 @@ pub fn count(n: u64, color: u32, phone: bool) -> Option<Div> {
         if phone {
             b.right(px(35.)).top(px(11.)).text_color(c(SUB))
         } else {
-            b.top(px(-6.)).left(px(22.)).min_w(px(17.)).px(px(4.)).rounded(px(9.)).bg(c(color)).text_color(wt(1.)).font_weight(FontWeight::BOLD).text_center().opacity(0.).group_hover("row", |s| s.opacity(1.))
+            b.top(px(-6.)).left(px(22.)).min_w(px(17.)).px(px(4.)).rounded(px(9.)).bg(raw(color)).text_color(wt(1.)).font_weight(FontWeight::BOLD).text_center().opacity(0.).group_hover("row", |s| s.opacity(1.))
         }
     })
 }
@@ -129,8 +171,8 @@ pub enum Tone {
 pub fn btn(id: impl Into<ElementId>, label: impl Into<SharedString>, tone: Tone) -> Stateful<Div> {
     let label = label.into();
     let (bg, over, fg, bold) = match tone {
-        Tone::Plain => (wt(0.75), wt(1.), c(INK), false),
-        Tone::Primary => (c(RIVER), c(LINK), wt(1.), true),
+        Tone::Plain => (sf(0.75), sf(1.), c(INK), false),
+        Tone::Primary => (solid(), solid_over(), wt(1.), true),
         Tone::Lamp => (c(LAMP), c(0xF4B880), c(LAMP_INK), true),
         Tone::Soft => (ca(RIVER, 0.12), ca(RIVER, 0.2), c(INK), false),
         Tone::Night => (wt(0.16), wt(0.26), wt(1.), false),
@@ -157,7 +199,7 @@ pub fn btn(id: impl Into<ElementId>, label: impl Into<SharedString>, tone: Tone)
 }
 /// 勾选框
 pub fn check(on: bool) -> Div {
-    div().size(px(22.)).flex_none().rounded(px(7.)).flex().items_center().justify_center().when_else(on, |d| d.bg(c(RIVER)).child(icon("ok", 16., wt(1.))), |d| d.border_2().border_color(ca(RIVER, 0.5)).bg(wt(0.6)))
+    div().size(px(22.)).flex_none().rounded(px(7.)).flex().items_center().justify_center().when_else(on, |d| d.bg(solid()).child(icon("ok", 16., wt(1.))), |d| d.border_2().border_color(ca(RIVER, 0.5)).bg(sf(0.6)))
 }
 pub fn txt(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     let label = label.into();
@@ -194,7 +236,7 @@ pub fn tiny(s: impl Into<SharedString>) -> Div {
     div().text_size(px(12.)).text_color(c(SUB)).truncate().child(s.into())
 }
 pub fn tag(s: impl Into<SharedString>) -> Div {
-    div().flex_none().text_size(px(12.)).line_height(px(18.)).px(px(8.)).rounded_full().bg(wt(0.75)).child(s.into())
+    div().flex_none().text_size(px(12.)).line_height(px(18.)).px(px(8.)).rounded_full().bg(sf(0.75)).child(s.into())
 }
 /// 标题一行，说明一行
 pub fn pair(title: impl Into<SharedString>, note: impl Into<SharedString>) -> Div {
@@ -202,7 +244,7 @@ pub fn pair(title: impl Into<SharedString>, note: impl Into<SharedString>) -> Di
 }
 /// 行：内容落在边线上，悬停底色向外扩 6px
 pub fn row(id: impl Into<ElementId>) -> Stateful<Div> {
-    div().id(id).group("row").flex().flex_none().items_center().gap(px(12.)).min_h(px(52.)).py(px(4.)).px(px(6.)).mx(px(-6.)).rounded(px(14.)).hover(|s| s.bg(wt(0.4)))
+    div().id(id).group("row").flex().flex_none().items_center().gap(px(12.)).min_h(px(52.)).py(px(4.)).px(px(6.)).mx(px(-6.)).rounded(px(14.)).hover(|s| s.bg(sf(0.4)))
 }
 /// 白底二维码；内容为空时只留白底
 pub fn qr(text: &str, side: f32) -> Div {
@@ -212,14 +254,14 @@ pub fn qr(text: &str, side: f32) -> Div {
             let s = b.size.width / n as f32;
             for (i, _) in cells.iter().enumerate().filter(|(_, k)| **k == qrcode::Color::Dark) {
                 let at = point(b.origin.x + s * (i % n) as f32, b.origin.y + s * (i / n) as f32);
-                w.paint_quad(fill(Bounds::new(at, size(s + px(0.3), s + px(0.3))), c(0x10252E)));
+                w.paint_quad(fill(Bounds::new(at, size(s + px(0.3), s + px(0.3))), raw(0x10252E)));
             }
         })
         .size_full()
     }))
 }
 pub fn field(state: &Entity<InputState>, label: &'static str) -> Div {
-    div().flex().flex_1().min_w_0().items_center().h(px(46.)).px(px(8.)).rounded_full().bg(wt(0.75)).child(Input::new(state).appearance(false).aria_label(label))
+    div().flex().flex_1().min_w_0().items_center().h(px(46.)).px(px(8.)).rounded_full().bg(sf(0.75)).child(Input::new(state).appearance(false).aria_label(label))
 }
 
 fn hash(s: &str) -> u32 {
@@ -236,7 +278,7 @@ impl Shell {
             Some(path) => img(path).size(px(size)).flex_none().rounded(px(radius)).object_fit(ObjectFit::Cover).into_any_element(),
             None => {
                 let (a, b) = TINTS[hash(seed) as usize % TINTS.len()];
-                div().size(px(size)).flex_none().rounded(px(radius)).bg(linear_gradient(155., linear_color_stop(c(a), 0.), linear_color_stop(c(b), 1.))).into_any_element()
+                div().size(px(size)).flex_none().rounded(px(radius)).bg(linear_gradient(155., linear_color_stop(raw(a), 0.), linear_color_stop(raw(b), 1.))).into_any_element()
             }
         }
     }
@@ -251,7 +293,7 @@ impl Shell {
                 .items_center()
                 .justify_center()
                 .rounded_full()
-                .bg(c(DYE[hash(name) as usize % DYE.len()]))
+                .bg(raw(DYE[hash(name) as usize % DYE.len()]))
                 .text_color(wt(1.))
                 .text_size(px((size * 0.36).max(12.)))
                 .font_weight(FontWeight::BOLD)
@@ -285,7 +327,11 @@ impl Shell {
         out
     }
     /// 三团柔和的光斑；GPUI 没有大范围模糊，这里直接算成小图再放大
-    pub fn paper(&mut self, base: u32, tints: [u32; 3]) -> Img {
+    pub fn paper(&mut self, base: u32, mut tints: [u32; 3]) -> Img {
+        // 深色时光斑只留一点颜色
+        if base == NIGHT {
+            tints = tints.map(|t| [0, 8, 16].iter().fold(0, |n, s| n | ((((base >> s & 255) * 3 + (t >> s & 255)) / 4) << s)));
+        }
         let pic = self.paper.entry(tints).or_insert_with(|| {
             const W: u32 = 272;
             const H: u32 = 172;
@@ -313,6 +359,7 @@ impl Shell {
 
 /// 圆环进度，填满所在容器
 pub fn ring(ratio: f32, width: f32, track: Hsla, color: Hsla) -> impl IntoElement {
+    let width = width * zoom();
     canvas(
         |_, _, _| {},
         move |b, _, window, _| {
@@ -323,10 +370,10 @@ pub fn ring(ratio: f32, width: f32, track: Hsla, color: Hsla) -> impl IntoElemen
                 if n == 0 {
                     return;
                 }
-                let mut p = PathBuilder::stroke(px(width));
+                let mut p = PathBuilder::stroke(gpui_kit::px(width));
                 for i in 0..=n {
                     let a = TAU * part * i as f32 / n as f32 - TAU / 4.;
-                    let at = point(mid.x + px(r * a.cos()), mid.y + px(r * a.sin()));
+                    let at = point(mid.x + gpui_kit::px(r * a.cos()), mid.y + gpui_kit::px(r * a.sin()));
                     if i == 0 { p.move_to(at) } else { p.line_to(at) }
                 }
                 if let Ok(p) = p.build() {

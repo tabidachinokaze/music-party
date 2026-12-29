@@ -1,5 +1,6 @@
 //! 围坐：左边圆桌，中间只放歌词，右边互动。没有房间时显示开房页。
-use super::{shell::*, widgets::*};
+use super::{look, shell::*, widgets::*};
+use super::widgets::px;
 use crate::core::{api::Op, model::{Kind, clock}, room::Pick};
 use gpui_kit::component::input::Input;
 use gpui_kit::{prelude::*, *};
@@ -89,7 +90,7 @@ impl Shell {
         let mut st = div().relative().size(px(w)).flex_none().when(fit.phone(), |d| d.mx_auto());
         st = st.child(div().absolute().left(px(w * 0.18)).top(px(w * 0.18)).rounded_full().shadow(shadow(18., 44., 0.22)).child(art));
         let ring_w = w * 0.7 + 6.;
-        st = st.child(div().absolute().left(px((w - ring_w) / 2.)).top(px((w - ring_w) / 2.)).size(px(ring_w)).child(ring(ratio, 6., wt(0.6), c(if self.playing && self.mode == Mode::Room { LAMP } else { 0x6F8791 }))));
+        st = st.child(div().absolute().left(px((w - ring_w) / 2.)).top(px((w - ring_w) / 2.)).size(px(ring_w)).child(ring(ratio, 6., sf(0.6), c(if self.playing && self.mode == Mode::Room { LAMP } else { 0x6F8791 }))));
         let r = w / 2. - av;
         let at = |deg: f32| (w / 2. + r * deg.to_radians().cos(), w / 2. + r * deg.to_radians().sin());
         let by = room.now.as_ref().map_or(0, |n| n.by_uid);
@@ -116,7 +117,7 @@ impl Shell {
                         t.drawer = true
                     }))
                     .child(div().size(px(seat)).p(px(3.)).rounded_full().bg(c(if m.uid == by { LAMP } else { 0xFFFFFF })).shadow(shadow(6., 18., 0.22)).child(face))
-                    .child(div().max_w_full().text_size(px(12.)).line_height(px(16.)).px(px(7.)).rounded_full().bg(wt(0.86)).font_weight(FontWeight::MEDIUM).truncate().child(m.name.clone())),
+                    .child(div().max_w_full().text_size(px(12.)).line_height(px(16.)).px(px(7.)).rounded_full().bg(if look::dark() { ca(0xF7FBFC, 0.94) } else { wt(0.86) }).font_weight(FontWeight::MEDIUM).truncate().child(m.name.clone())),
             );
         }
         let (x, y) = at(240.);
@@ -133,8 +134,8 @@ impl Shell {
                 .border_2()
                 .border_dashed()
                 .border_color(c(RIVER))
-                .bg(wt(0.55))
-                .hover(|s| s.bg(wt(0.9)))
+                .bg(sf(0.55))
+                .hover(|s| s.bg(sf(0.9)))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -241,7 +242,7 @@ impl Shell {
         let mut head = div().flex().flex_none().items_center().gap(px(8.)).h(px(44.)).child(bar);
         if self.tab == Tab::Queue {
             let on = self.picking;
-            head = head.child(ic("pick", if on { "x" } else { "plus" }, if on { "收起" } else { "推一首歌" }, wt(1.)).bg(c(RIVER)).hover(|s| s.bg(c(LINK))).on_click(cx.listener(|t, _, _, cx| {
+            head = head.child(ic("pick", if on { "x" } else { "plus" }, if on { "收起" } else { "推一首歌" }, wt(1.)).bg(solid()).hover(|s| s.bg(solid_over())).on_click(cx.listener(|t, _, _, cx| {
                 t.picking = !t.picking;
                 cx.notify()
             })));
@@ -623,8 +624,8 @@ impl Shell {
             .pl(px(16.))
             .pr(px(2.))
             .rounded(px(22.))
-            .bg(wt(0.5))
-            .hover(|s| s.bg(wt(0.76)))
+            .bg(sf(0.5))
+            .hover(|s| s.bg(sf(0.76)))
             .child(icon("search", 20., c(SUB)))
             .child(div().flex_1().min_w_0().text_size(px(16.)).child(Input::new(&self.kw).appearance(false).text_size(px(16.)).aria_label("搜索")))
             .when(full, |d| {
@@ -640,5 +641,5 @@ impl Shell {
 }
 
 pub fn bubble(text: impl Into<SharedString>, mine: bool) -> Div {
-    div().max_w(relative(0.84)).min_w_0().px(px(14.)).py(px(8.)).rounded(px(18.)).bg(if mine { c(RIVER) } else { wt(0.84) }).text_color(if mine { wt(1.) } else { c(INK) }).child(text.into())
+    div().max_w(relative(0.84)).min_w_0().px(px(14.)).py(px(8.)).rounded(px(18.)).bg(if mine { solid() } else { sf(0.84) }).text_color(if mine { wt(1.) } else { c(INK) }).child(text.into())
 }

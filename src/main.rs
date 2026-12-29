@@ -10,16 +10,7 @@ fn main() {
     }
     gpui_kit::application().run(|cx: &mut App| {
         gpui_kit::init(cx);
-        let river: Hsla = rgb(0x1B5E78).into();
-        let theme = gpui_kit::component::Theme::global_mut(cx);
-        theme.primary = river;
-        theme.ring = river;
-        theme.slider_bar = river;
-        theme.tokens.slider_bar = river.into();
-        theme.caret = river;
-        theme.muted_foreground = rgb(0x4A6672).into();
-        theme.foreground = rgb(0x17303B).into();
-        theme.font_family = "Microsoft YaHei UI".into();
+        music_party::ui::look::paint_kit(false, cx);
         let bounds = Bounds::centered(None, size(px(1360.), px(860.)), cx);
         let opened = gpui_kit::open_window(
             WindowOptions {

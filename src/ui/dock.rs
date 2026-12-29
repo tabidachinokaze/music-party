@@ -1,5 +1,6 @@
 //! 悬浮坞：全程序唯一的“玻璃”。左边导航，右边正在播放。
 use super::{shell::*, widgets::*};
+use super::widgets::px;
 use crate::core::{api::Op, model::clock};
 use gpui_kit::component::slider::Slider;
 use gpui_kit::{prelude::*, *};
@@ -51,7 +52,7 @@ impl Shell {
             (false, true) => "只暂停我的声音",
             (false, false) => "听房间的声音",
         };
-        let mut main = ic("play", if self.playing { "pause" } else { "play" }, say, if dark { c(INK) } else { wt(1.) }).size(px(46.)).bg(if dark { wt(1.) } else { c(RIVER) }).hover(move |s| s.bg(if dark { wt(0.9) } else { c(LINK) }));
+        let mut main = ic("play", if self.playing { "pause" } else { "play" }, say, if dark { raw(INK) } else { wt(1.) }).size(px(46.)).bg(if dark { wt(1.) } else { solid() }).hover(move |s| s.bg(if dark { wt(0.9) } else { solid_over() }));
         if dark && total > 0 {
             main = main.child(div().absolute().inset(px(-4.)).child(ring(pos as f32 / total as f32, 3., wt(0.3), c(LAMP))));
         }
@@ -87,7 +88,7 @@ impl Shell {
                     .size(px(46.))
                     .bg(c(LAMP))
                     .hover(|s| s.bg(c(0xF4B880)))
-                    .when(lit > 0, |d| d.child(div().absolute().right(px(-1.)).top(px(-6.)).min_w(px(17.)).px(px(4.)).rounded(px(9.)).bg(if dark { wt(1.) } else { c(INK) }).text_color(if dark { c(INK) } else { wt(1.) }).text_size(px(12.)).line_height(px(17.)).font_weight(FontWeight::BOLD).text_center().child(short(lit))))
+                    .when(lit > 0, |d| d.child(div().absolute().right(px(-1.)).top(px(-6.)).min_w(px(17.)).px(px(4.)).rounded(px(9.)).bg(if dark { wt(1.) } else { c(INK) }).text_color(if dark { raw(INK) } else { wt(1.) }).text_size(px(12.)).line_height(px(17.)).font_weight(FontWeight::BOLD).text_center().child(short(lit))))
                     .on_click(cx.listener(|t, _, _, cx| t.on_current(Op::Light, cx))),
             );
             if fit.w >= 740. {

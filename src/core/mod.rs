@@ -8,3 +8,4 @@ pub mod memo;
 pub mod model;
 pub mod notice;
 pub mod room;
+pub mod wall;

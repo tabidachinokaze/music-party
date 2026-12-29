@@ -1,5 +1,6 @@
 //! 聊天输入：表情面板、@ 候选，房间聊天与私信共用；以及某个人推过的歌。
 use super::{room_view::bubble, shell::*, widgets::*};
+use super::widgets::px;
 use crate::core::{
     api::Op,
     room::{Member, Pick, Sticker, Talk, asking, mentions},
@@ -129,7 +130,7 @@ impl Shell {
             }
             body = body.child(g);
         }
-        let mut out = div().flex().flex_none().flex_col().w_full().h(px(200.)).px(px(12.)).pb(px(8.)).rounded(px(18.)).bg(wt(0.6)).when(!room, |d| d.pt(px(8.)));
+        let mut out = div().flex().flex_none().flex_col().w_full().h(px(200.)).px(px(12.)).pb(px(8.)).rounded(px(18.)).bg(sf(0.6)).when(!room, |d| d.pt(px(8.)));
         if room {
             let mut bar = div().flex().flex_none().gap(px(24.)).px(px(6.));
             for (label, k) in [("表情", false), ("图片表情", true)] {
@@ -204,7 +205,7 @@ impl Shell {
     }
     fn at_list(&mut self, cx: &mut Context<Self>) -> Option<Div> {
         let (_, who) = self.asked(cx)?;
-        let mut out = div().flex().flex_none().flex_col().p(px(6.)).rounded(px(18.)).bg(wt(0.6));
+        let mut out = div().flex().flex_none().flex_col().p(px(6.)).rounded(px(18.)).bg(sf(0.6));
         let on = self.at_pick.min(who.len() - 1);
         for (i, m) in who.into_iter().enumerate() {
             let face = self.face(&m.avatar, &m.name, 28., cx);
@@ -269,7 +270,7 @@ impl Shell {
             .children(at)
             .children(faces)
             .child(
-                div().flex().flex_none().items_center().gap(px(8.)).child(self.smile(cx)).child(field(&self.say.clone(), "聊天内容")).child(ic("send", "push", "发送", wt(1.)).bg(c(RIVER)).hover(|s| s.bg(c(LINK))).on_click(cx.listener(|t, _, w, cx| t.send_room(w, cx)))),
+                div().flex().flex_none().items_center().gap(px(8.)).child(self.smile(cx)).child(field(&self.say.clone(), "聊天内容")).child(ic("send", "push", "发送", wt(1.)).bg(solid()).hover(|s| s.bg(solid_over())).on_click(cx.listener(|t, _, w, cx| t.send_room(w, cx)))),
             )
     }
     fn at_move(&mut self, by: isize, cx: &mut Context<Self>) {

@@ -13,6 +13,7 @@ use crate::core::{
 };
 use super::{
     browse::{Adding, Found, Seen},
+    look::Wall,
     talk::{Person, Stickers},
 };
 use gpui_kit::component::{
@@ -142,6 +143,11 @@ pub struct Shell {
     pub at_off: bool,
     pub person: Option<Person>,
     pub notify: bool,
+    pub theme: u8,
+    pub zoom: u32,
+    pub wall: Wall,
+    pub wall_blur: u8,
+    pub wall_veil: u8,
     /// 窗口在前台
     active: bool,
     told_at: Option<Go>,
@@ -317,6 +323,8 @@ impl Shell {
                     }
                 }
             }),
+            cx.observe_window_appearance(window, |t, w, cx| if t.theme == 2 { t.recolor(w, cx) }),
+            cx.observe_keystrokes(|t, e, _, cx| t.zoom_key(&e.keystroke, cx)),
         ];
         let mut t = Self {
             api: if demo { Api::demo() } else { Api::new(acc.as_ref()) },
@@ -368,6 +376,11 @@ impl Shell {
             at_off: false,
             person: None,
             notify: prefs.notify,
+            theme: prefs.theme,
+            zoom: prefs.zoom,
+            wall: Wall::default(),
+            wall_blur: prefs.blur,
+            wall_veil: prefs.veil,
             active: true,
             told_at: None,
             notice: None,
@@ -445,6 +458,10 @@ impl Shell {
         };
         t.audio.volume(t.prefs.volume / 100.);
         t.restore_queue(cx);
+        t.recolor(window, cx);
+        if !demo {
+            t.load_wall(cx)
+        }
         // 自检时静音，但仍要能检查托盘
         if !demo && (!quiet() || std::env::var_os("MP_STATE").is_some()) {
             t.open_desk(window, cx)
@@ -455,14 +472,15 @@ impl Shell {
         if t.acc.is_some() { t.boot(cx) } else { t.start_login(cx) }
         t.ticker(window, cx);
         if demo {
-            t.preview(cx)
+            t.preview(window, cx)
         }
         t
     }
 
     /// 界面核对：按 MP_PAGE 直接打开某页（页名，可加 drawer、ask、invite、leave、pick、empty）
-    fn preview(&mut self, cx: &mut Context<Self>) {
+    fn preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let want = std::env::var("MP_PAGE").unwrap_or_default();
+        let window = window.window_handle();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(900)).await;
             this.update(cx, |t, cx| {
@@ -511,6 +529,13 @@ impl Shell {
                         "people" => t.tab = Tab::People,
                         "person" => t.open_person(1102, cx),
                         "smile" => t.smiling = true,
+                        "dark" => t.theme = 1,
+                        "z80" => t.zoom = 80,
+                        "z125" => t.zoom = 125,
+                        "z150" => t.zoom = 150,
+                        "wall" => t.use_wall(std::env::var_os("MP_WALL").unwrap_or_default().into(), false, cx),
+                        "blur0" => t.wall_blur = 0,
+                        "veil0" => t.wall_veil = 0,
                         "sticky" => t.sticky = true,
                         "seeds" => {
                             t.seeds = Some(t.daily.iter().rev().cloned().collect());
@@ -530,6 +555,7 @@ impl Shell {
                 cx.notify()
             })
             .ok();
+            window.update(cx, |_, w, cx| this.update(cx, |t, cx| t.recolor(w, cx)).ok()).ok();
         })
         .detach()
     }
@@ -766,7 +792,7 @@ impl Shell {
             Some(a) if std::env::var_os("MP_ACCOUNT").is_none() => a.uid.clone(),
             _ => self.prefs.uid.clone(),
         };
-        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, tray: self.tray, told: self.prefs.told, notify: self.notify, recent: self.recent.iter().take(20).cloned().collect(), uid };
+        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, tray: self.tray, told: self.prefs.told, notify: self.notify, theme: self.theme, zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
         if p != self.prefs {
             memo::save_prefs(&p);
             self.prefs = p
