@@ -269,7 +269,7 @@ impl Shell {
         }
         let body = match self.tab {
             Tab::Queue => self.queue_tab(drawer, cx),
-            Tab::Played => self.played_tab(drawer, cx),
+            Tab::Played => self.played_tab(cx),
             Tab::Chat => self.chat_tab(cx),
             Tab::People => self.people_tab(drawer, cx),
         };
@@ -302,7 +302,8 @@ impl Shell {
                 let b = hidden(ic(("undo", i), "x", format!("撤回《{}》", p.title), c(INK)), drawer);
                 acts = acts.child(b.on_click(cx.listener(move |t, _, _, cx| t.on_pick(Op::Remove, &p1, cx))));
             }
-            acts = acts.child(tint(ic(("up", i), "top", format!("顶《{}》，已有 {} 次", p.title, p.ups), c(if p.upped { 0x8A4A12 } else { INK }))).children(count(p.ups, RIVER, drawer)).on_click(cx.listener(move |t, _, _, cx| if p2.upped { t.tell("已经顶过这首了", cx) } else { t.on_pick(Op::Up, &p2, cx) })));
+            let b = hint(tint(num(("up", i), "top", p.ups, 40., format!("顶《{}》，已有 {} 次", p.title, p.ups), c(if p.upped { 0x8A4A12 } else { INK }))), format!("顶《{}》，已有 {} 次", p.title, p.ups)).on_click(cx.listener(move |t, _, _, cx| if p2.upped { t.tell("已经顶过这首了", cx) } else { t.on_pick(Op::Up, &p2, cx) }));
+            acts = acts.child(b);
             r = r.child(acts);
             rows = rows.child(self.with_pick_menu(r, p, cx));
         }
@@ -325,7 +326,7 @@ impl Shell {
         out
     }
 
-    fn played_tab(&mut self, drawer: bool, cx: &mut Context<Self>) -> Div {
+    fn played_tab(&mut self, cx: &mut Context<Self>) -> Div {
         let list = self.room.as_ref().map(|r| r.played.clone()).unwrap_or_default();
         let mut rows = div().id("played").size_full().overflow_y_scroll().px(px(6.)).pt(px(8.));
         if list.is_empty() {
@@ -333,7 +334,10 @@ impl Shell {
         }
         for (i, p) in list.iter().enumerate() {
             let art = self.cov(&p.cover, &p.title, 44., 12., cx);
-            let r = row(("pl", i)).child(art).child(pair(p.title.clone(), format!("{}，{}", p.artist, self.by(p)))).child(tint(ic(("lit", i), "lamp", format!("点亮 {} 次{}", p.lit, if p.liked { "，你也点亮过" } else { "" }), c(if p.liked { 0x8A4A12 } else { INK }))).cursor_default().children(count(p.lit, RIVER, drawer)));
+            let say = format!("点亮 {} 次{}", p.lit, if p.liked { "，你也点亮过" } else { "" });
+            // 放过的不能再点亮，只看，所以悬停也没有底色
+            let lit = hint(num(("lit", i), "lamp", p.lit, 40., say.clone(), c(if p.liked { 0x8A4A12 } else { INK })).cursor_default(), say);
+            let r = row(("pl", i)).child(art).child(pair(p.title.clone(), format!("{}，{}", p.artist, self.by(p)))).child(lit);
             rows = rows.child(self.with_pick_menu(r, p, cx));
         }
         div().flex_1().min_h_0().mx(px(-6.)).child(rows)

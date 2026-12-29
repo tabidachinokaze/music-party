@@ -367,7 +367,7 @@ impl Shell {
                 let (key, title, whole) = (p.biz_id, p.title.clone(), p.clone());
                 let act = if wait && playing != key {
                     let q = p.clone();
-                    tint(ic(("who-up", key), "top", format!("顶《{}》，已有 {} 次", p.title, p.ups), c(if p.upped { 0x8A4A12 } else { INK }))).children(count(p.ups, RIVER, drawer)).on_click(cx.listener(move |t, _, _, cx| if q.upped { t.tell("已经顶过这首了", cx) } else { t.on_pick(Op::Up, &q, cx) }))
+                    hint(tint(num(("who-up", key), "top", p.ups, 40., format!("顶《{}》，已有 {} 次", p.title, p.ups), c(if p.upped { 0x8A4A12 } else { INK }))), format!("顶《{}》，已有 {} 次", p.title, p.ups)).on_click(cx.listener(move |t, _, _, cx| if q.upped { t.tell("已经顶过这首了", cx) } else { t.on_pick(Op::Up, &q, cx) }))
                 } else {
                     hidden(ic(("who-push", key), "plus", format!("推《{}》", p.title), c(INK)), drawer).on_click(cx.listener(move |t, _, _, cx| t.operate(Op::Push, p.song_id, 0, cx)))
                 };

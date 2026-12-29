@@ -222,7 +222,7 @@ impl Shell {
         settle(at, self.zoom, open.then_some(self.mini.up), window, cx);
         cx.notify()
     }
-    /// 自己听是整个队列，点一下就放那首；一起听是接下来要放的，只看
+    /// 自己听是整个队列，点一下就放那首；一起听是接下来要放的，可以顶
     fn mini_rows(&self, cx: &mut Context<Self>) -> Div {
         let solo = self.mode == Mode::Solo;
         let n = if solo { self.queue.len() } else { self.room.as_ref().map_or(0, |r| r.upcoming().count()) };
@@ -234,6 +234,7 @@ impl Shell {
             uniform_list("mini-rows", n, cx.processor(move |t: &mut Self, see: std::ops::Range<usize>, _, cx| {
                 see.filter_map(|i| {
                     let (name, by) = if solo { t.queue.get(i).map(|s| (s.name.clone(), s.artist.clone())) } else { t.room.as_ref().and_then(|r| r.upcoming().nth(i)).map(|p| (p.title.clone(), p.artist.clone())) }?;
+                    let pick = (!solo).then(|| t.room.as_ref().and_then(|r| r.upcoming().nth(i)).cloned()).flatten();
                     let on = solo && i == t.idx;
                     let r = div()
                         .id(("mini-row", i))
@@ -242,12 +243,20 @@ impl Shell {
                         .flex()
                         .items_center()
                         .gap(px(12.))
-                        .px(px(12.))
+                        .pl(px(12.))
+                        // 顶歌按钮的圆和小卡上的列表按钮对齐
+                        .pr(px(if solo { 12. } else { 9. }))
                         .rounded(px(12.))
                         .text_size(px(13.))
                         .when(on, |d| d.bg(ca(RIVER, 0.14)).font_weight(FontWeight::BOLD))
                         .child(div().flex_1().min_w_0().truncate().child(name.clone()))
-                        .child(div().flex_none().max_w(px(120.)).truncate().text_size(px(12.)).font_weight(FontWeight::NORMAL).text_color(c(SUB)).child(by));
+                        .child(div().flex_none().max_w(px(if solo { 120. } else { 96. })).truncate().text_size(px(12.)).font_weight(FontWeight::NORMAL).text_color(c(SUB)).child(by))
+                        .children(pick.map(|p| {
+                            let b = num(("mini-up", i), "top", p.ups, 36., format!("顶《{}》，已有 {} 次", p.title, p.ups), c(if p.upped { 0x8A4A12 } else { INK }));
+                            let b = tint(b).on_click(cx.listener(move |t, _, _, cx| if p.upped { t.tell("已经顶过这首了", cx) } else { t.on_pick(Op::Up, &p, cx) }));
+                            // 有没有数字都占一样宽，歌手那一列才对得齐
+                            div().flex().flex_none().justify_end().min_w(px(52.)).child(b)
+                        }));
                     Some(if solo { r.role(Role::Button).aria_label(name).cursor_pointer().hover(|s| s.bg(ca(RIVER, 0.2))).on_click(cx.listener(move |t, _, _, cx| t.play_at(i, cx))) } else { r })
                 })
                 .collect()

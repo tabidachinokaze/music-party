@@ -154,16 +154,26 @@ pub fn tint(b: Stateful<Div>) -> Stateful<Div> {
 pub fn hidden(b: Stateful<Div>, always: bool) -> Stateful<Div> {
     if always { tint(b) } else { b.opacity(0.).group_hover("row", |s| s.opacity(1.).bg(ca(RIVER, 0.11))).hover(|s| s.bg(ca(RIVER, 0.2))) }
 }
-/// 数字角标：悬停才显示；窄屏没有悬停，数字常显在图标左侧
-pub fn count(n: u64, color: u32, phone: bool) -> Option<Div> {
-    (n > 0).then(|| {
-        let b = div().absolute().text_size(px(12.)).line_height(px(17.)).child(short(n));
-        if phone {
-            b.right(px(35.)).top(px(11.)).text_color(c(SUB))
-        } else {
-            b.top(px(-6.)).left(px(22.)).min_w(px(17.)).px(px(4.)).rounded(px(9.)).bg(raw(color)).text_color(wt(1.)).font_weight(FontWeight::BOLD).text_center().opacity(0.).group_hover("row", |s| s.opacity(1.))
-        }
-    })
+/// 列表里的“数字＋图标”按钮：图标固定在右端那个圆里，各行对得齐，数字往左长；0 不写
+pub fn num(id: impl Into<ElementId>, name: &str, n: u64, h: f32, label: impl Into<SharedString>, color: Hsla) -> Stateful<Div> {
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(h))
+        .min_w(px(h))
+        .rounded_full()
+        .cursor_pointer()
+        .when(n > 0, |d| d.child(div().pl(px(12.)).mr(px(-4.)).text_size(px(13.)).text_color(color).child(short(n))))
+        .child(div().flex().flex_none().items_center().justify_center().size(px(h)).child(icon(name, h / 2., color)))
+}
+/// 鼠标停一会儿出现的说明
+pub fn hint(b: Stateful<Div>, tip: impl Into<SharedString>) -> Stateful<Div> {
+    let tip = tip.into();
+    b.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
 }
 pub fn short(n: u64) -> String {
     if n >= 10_000 { format!("{:.1}万", n as f64 / 10_000.) } else { n.to_string() }
