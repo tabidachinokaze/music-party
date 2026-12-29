@@ -125,7 +125,7 @@
 
 ### 上报听歌
 
-`POST https://clientlog.music.163.com/eapi/feedback/weblog` · 需登录 · 请求核对，未在真实账号上试过
+`POST https://clientlog.music.163.com/eapi/feedback/weblog` · 需登录 · 登录实测一次（2026-12-30），未见计入
 
 | 项目 | 说明 |
 | --- | --- |

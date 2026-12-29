@@ -727,6 +727,11 @@ impl Api {
 
     // —— 上报听歌 ——
 
+    /// 听歌足迹的累计，原样返回，用来核对上报
+    pub async fn listened(&self) -> Res<Value> {
+        Ok(self.call("/api/content/activity/listen/data/total", json!({})).await?["data"].clone())
+    }
+
     async fn log(&self, one: Value) -> Res<()> {
         let logs = json!({"logs": json!([one]).to_string()});
         self.request_at(Some("https://clientlog.music.163.com"), CryptoType::Eapi, "/api/feedback/weblog", logs, None).await.map(drop)

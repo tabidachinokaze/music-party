@@ -690,6 +690,23 @@ fn main() {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
             return singer(&Api::new(Some(b))).await;
         }
+        if has("listened") {
+            // 只读：上报前后各跑一次，对比有没有计入
+            let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
+            let b = Api::new(Some(b));
+            let me = b.me;
+            let line = |s: &music_party::core::model::Song| format!("{} {}", s.id, s.name);
+            say("最近播放", &b.recent().await, |l| format!("{} 首；{}", l.len(), l.iter().take(4).map(|h| format!("{} @{}", line(&h.song), h.at / 1000)).collect::<Vec<_>>().join(" | ")));
+            nap(600).await;
+            for week in [true, false] {
+                say(if week { "本周排行" } else { "全部排行" }, &b.rank(me, week).await, |l| format!("{} 首，共 {} 次；{}", l.len(), l.iter().map(|x| x.1).sum::<u64>(), l.iter().take(12).map(|(s, n)| format!("{} ×{n}", line(s))).collect::<Vec<_>>().join(" | ")));
+                nap(600).await
+            }
+            say("累计首数", &b.profile(me).await, |p| p.heard.to_string());
+            nap(600).await;
+            say("足迹累计", &b.listened().await, |v| v.to_string().chars().take(500).collect());
+            return;
+        }
         if has("roam") {
             // 只读：漫游取三次看有没有重复，再看这些歌的逐字歌词；不显示歌词内容
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
