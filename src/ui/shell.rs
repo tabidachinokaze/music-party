@@ -436,7 +436,8 @@ impl Shell {
             }),
             cx.subscribe(&vol, |t, _, e: &SliderEvent, _| {
                 if let SliderEvent::Change(v) = e {
-                    t.audio.volume(v.start() / 100.)
+                    t.audio.volume(v.start() / 100.);
+                    t.mini.keep()
                 }
             }),
             cx.subscribe(&seek, |t, _, e: &SliderEvent, cx| match e {

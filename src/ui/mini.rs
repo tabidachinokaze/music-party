@@ -2,7 +2,9 @@
 use super::widgets::px;
 use super::{ease::sung, look, shell::*, widgets::*};
 use crate::core::{api::Op, desk, lyric::Line};
+use gpui_kit::component::slider::Slider;
 use gpui_kit::{prelude::*, *};
+use std::time::{Duration, Instant};
 
 /// 小窗的大小，随界面缩放
 const W: f32 = 372.;
@@ -11,6 +13,9 @@ const H: f32 = 108.;
 const ART: f32 = 84.;
 /// 右边一栏的宽
 const TEXT: f32 = W - 12. - ART - 14. - 14.;
+/// 展开的列表：每行多高，一共多高
+const ROW: f32 = 36.;
+const LIST: f32 = ROW * 8. + 14.;
 
 pub struct Mini {
     shell: Entity<Shell>,
@@ -21,10 +26,17 @@ pub struct Mini {
 pub struct Held {
     /// 正在用小窗；窗口可能还在建
     pub on: bool,
-    /// 左上角在桌面上的位置
+    /// 小卡左上角在桌面上的位置，展开列表也只算小卡
     pub at: Option<[i32; 2]>,
     /// 演示截图时当作鼠标停在上面
     pub over: bool,
+    /// 音量滑块放出来了；鼠标离开一会儿才收，拖出去一点不会断
+    vol: bool,
+    pub hold: Option<Instant>,
+    /// 列表展开着；下面放不下就往上展开
+    list: bool,
+    up: bool,
+    rows: UniformListScrollHandle,
     busy: bool,
     win: Option<(AnyWindowHandle, Entity<Mini>)>,
 }
@@ -33,10 +45,22 @@ impl Held {
     pub fn new(at: Option<[i32; 2]>) -> Self {
         Self { at, ..Default::default() }
     }
+    /// 拖着音量滑块时别收
+    pub fn keep(&mut self) {
+        if self.vol { self.hold = Some(Instant::now()) }
+    }
+    fn held(&self) -> bool {
+        self.vol && self.hold.is_some_and(|t| t.elapsed() < Duration::from_millis(1500))
+    }
 }
 
 fn full(zoom: u32) -> (f32, f32) {
     (W * zoom as f32 / 100., H * zoom as f32 / 100.)
+}
+
+/// 小卡在 `y`、屏幕底边在 `bottom` 时，列表是不是该往上展开
+fn upward(y: f32, h: f32, list: f32, top: f32, bottom: f32) -> bool {
+    y + h + list > bottom && y - list >= top
 }
 
 /// 摆在哪里：记住的位置还在某块屏幕上就用它，露出去的部分拉回来；否则放主屏右下角。
@@ -62,14 +86,15 @@ fn sized(text: &str) -> (f32, bool) {
 
 /// 小窗里的图标按钮：不带提示气泡，会盖住歌词
 fn quiet(id: &'static str, name: &str, label: &'static str, color: Hsla) -> Stateful<Div> {
-    div().id(id).occlude().role(Role::Button).aria_label(label).relative().flex().flex_none().items_center().justify_center().size(px(40.)).rounded_full().cursor_pointer().child(icon(name, 20., color))
+    div().id(id).occlude().role(Role::Button).aria_label(label).relative().flex().flex_none().items_center().justify_center().size(px(40.)).rounded_full().cursor_pointer().when(!name.is_empty(), |d| d.child(icon(name, 20., color)))
 }
 
-/// 定下窗口的样式、位置和大小。会触发窗口消息，等手头的事做完再改
-fn settle(at: Point<Pixels>, zoom: u32, window: &Window, cx: &mut App) {
+/// 定下窗口的样式、位置和大小。`at` 是小卡的位置，`list` 是展开的列表和是否朝上。会触发窗口消息，等手头的事做完再改
+fn settle(at: [f32; 2], zoom: u32, list: Option<bool>, window: &Window, cx: &mut App) {
     let Some(win) = hwnd(window) else { return };
     let (k, (w, tall)) = (window.scale_factor(), full(zoom));
-    let whole = [f32::from(at.x), f32::from(at.y), w, tall].map(|v| (v * k).round() as i32);
+    let more = if list.is_some() { LIST * zoom as f32 / 100. } else { 0. };
+    let whole = [at[0], at[1] - if list == Some(true) { more } else { 0. }, w, tall + more].map(|v| (v * k).round() as i32);
     cx.spawn(async move |_| desk::bare(win, whole.into())).detach()
 }
 
@@ -78,8 +103,10 @@ impl Mini {
         cx.observe(&shell, |_, _, cx| cx.notify()).detach();
         cx.observe_window_bounds(window, |t, w, cx| {
             let p = w.bounds().origin;
-            let at = Some([f32::from(p.x).round() as i32, f32::from(p.y).round() as i32]);
-            t.shell.update(cx, |s, _| s.mini.at = at)
+            t.shell.update(cx, |s, _| {
+                let more = if s.mini.list && s.mini.up { LIST * s.zoom as f32 / 100. } else { 0. };
+                s.mini.at = Some([f32::from(p.x).round() as i32, (f32::from(p.y) + more).round() as i32])
+            })
         })
         .detach();
         let s = shell.downgrade();
@@ -94,7 +121,8 @@ impl Render for Mini {
         look::zoom_to(zoom as f32 / 100., window);
         if self.zoom != zoom {
             self.zoom = zoom;
-            settle(window.bounds().origin, zoom, window, cx)
+            let m = &self.shell.read(cx).mini;
+            if let Some(at) = m.at { settle(at.map(|v| v as f32), zoom, m.list.then_some(m.up), window, cx) }
         }
         let over = window.is_window_hovered();
         self.shell.update(cx, |t, cx| t.mini_card(over, cx))
@@ -110,6 +138,7 @@ impl Shell {
             return;
         }
         self.mini.busy = true;
+        (self.mini.list, self.mini.vol) = (false, false);
         let mut shown = cx.displays();
         if let Some(main) = cx.primary_display() {
             shown.sort_by_key(|d| d.id() != main.id())
@@ -132,7 +161,7 @@ impl Shell {
         };
         let opened = gpui_kit::open_window(options, cx, move |w, cx| {
             w.set_window_title("一起听");
-            settle(at, zoom, w, cx);
+            settle([x, y], zoom, None, w, cx);
             cx.new(|cx| Mini::new(me, zoom, w, cx))
         });
         cx.spawn(async move |this, cx| {
@@ -176,14 +205,65 @@ impl Shell {
     /// 有字正在唱时只重画小窗，主界面不用跟着动
     pub(super) fn stir_mini(&self, cx: &mut Context<Self>) {
         if let Some((_, m)) = &self.mini.win {
-            if self.moving() { m.update(cx, |_, cx| cx.notify()) }
+            // 音量滑块到时候该收了，也要重画
+            if self.moving() || self.mini.vol && !self.mini.held() { m.update(cx, |_, cx| cx.notify()) }
         }
+    }
+
+    fn mini_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let p = window.bounds().origin;
+        let (k, open) = (self.zoom as f32 / 100., !self.mini.list);
+        let at = self.mini.at.map_or([f32::from(p.x), f32::from(p.y)], |a| a.map(|v| v as f32));
+        if open {
+            self.mini.up = window.display(cx).map(|d| d.visible_bounds()).is_some_and(|b| upward(at[1], H * k, LIST * k, f32::from(b.top()), f32::from(b.bottom())));
+            if self.mode == Mode::Solo { self.mini.rows.scroll_to_item(self.idx, ScrollStrategy::Center) }
+        }
+        self.mini.list = open;
+        settle(at, self.zoom, open.then_some(self.mini.up), window, cx);
+        cx.notify()
+    }
+    /// 自己听是整个队列，点一下就放那首；一起听是接下来要放的，只看
+    fn mini_rows(&self, cx: &mut Context<Self>) -> Div {
+        let solo = self.mode == Mode::Solo;
+        let n = if solo { self.queue.len() } else { self.room.as_ref().map_or(0, |r| r.upcoming().count()) };
+        let out = div().flex_none().occlude().h(px(LIST)).w_full().px(px(6.)).py(px(7.));
+        if n == 0 {
+            return out.child(div().h_full().flex().items_center().justify_center().text_size(px(12.)).text_color(c(SUB)).child(if solo { "队列里还没有歌" } else { "后面还没有歌" }));
+        }
+        out.child(
+            uniform_list("mini-rows", n, cx.processor(move |t: &mut Self, see: std::ops::Range<usize>, _, cx| {
+                see.filter_map(|i| {
+                    let (name, by) = if solo { t.queue.get(i).map(|s| (s.name.clone(), s.artist.clone())) } else { t.room.as_ref().and_then(|r| r.upcoming().nth(i)).map(|p| (p.title.clone(), p.artist.clone())) }?;
+                    let on = solo && i == t.idx;
+                    let r = div()
+                        .id(("mini-row", i))
+                        .h(px(ROW))
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.))
+                        .px(px(12.))
+                        .rounded(px(12.))
+                        .text_size(px(13.))
+                        .when(on, |d| d.bg(ca(RIVER, 0.14)).font_weight(FontWeight::BOLD))
+                        .child(div().flex_1().min_w_0().truncate().child(name.clone()))
+                        .child(div().flex_none().max_w(px(120.)).truncate().text_size(px(12.)).font_weight(FontWeight::NORMAL).text_color(c(SUB)).child(by));
+                    Some(if solo { r.role(Role::Button).aria_label(name).cursor_pointer().hover(|s| s.bg(ca(RIVER, 0.2))).on_click(cx.listener(move |t, _, _, cx| t.play_at(i, cx))) } else { r })
+                })
+                .collect()
+            }))
+            .size_full()
+            .track_scroll(&self.mini.rows),
+        )
     }
 
     /// 封面在左；右边从上到下是歌名、这一句、译文或下一句、进度。
     /// 鼠标移上来时，下面两样换成按钮，歌名和这一句的位置不动
     fn mini_card(&mut self, over: bool, cx: &mut Context<Self>) -> AnyElement {
-        let over = over || self.mini.over;
+        let near = over || self.mini.over;
+        if near { self.mini.keep() }
+        let over = near || self.mini.held();
+        self.mini.vol &= over;
         let song = self.now().cloned();
         let (solo, night) = (self.mode == Mode::Solo, look::dark());
         let art = match &song {
@@ -214,33 +294,49 @@ impl Shell {
         let small = |s: String| div().flex_none().w_full().h(px(18.)).text_size(px(12.)).line_height(px(18.)).text_color(c(SUB)).truncate().child(s);
         // 提示平时在主窗口里，这里借歌名那一行显示
         let note = self.toast.as_ref().map(|t| t.0.clone());
-        let mut side = div().flex_none().w(px(TEXT)).h(px(ART)).flex().flex_col().child(note.map_or_else(|| small(head), |m| small(m).text_color(ink).font_weight(FontWeight::BOLD))).child(text);
+        let mut side = div().flex_none().w(px(TEXT)).h(px(ART)).flex().flex_col().child(note.map_or_else(|| small(head).when(over, |d| d.pr(px(24.))), |m| small(m).text_color(ink).font_weight(FontWeight::BOLD))).child(text);
         if over {
             let key = |id: &'static str, name: &str, label: &'static str| tint(quiet(id, name, label, ink));
-            let mut keys = div().flex().items_center().w_full().h(px(40.));
-            if solo && song.is_some() { keys = keys.child(key("mini-prev", "prev", "上一首").on_click(cx.listener(|t, _, _, cx| t.step(-1, cx)))) }
-            if song.is_some() {
+            // 左边一组占的宽度固定，换成音量滑块时右边几个不动
+            let mut keys = div().flex().flex_none().items_center().w(px(120.)).h(px(40.));
+            if self.mini.vol {
+                keys = keys.occlude().on_scroll(Self::vol_wheel(false, cx)).pl(px(4.)).pr(px(12.)).child(div().flex_1().child(Slider::new(&self.vol).accessibility_label("我的音量")))
+            } else if song.is_some() {
+                if solo { keys = keys.child(key("mini-prev", "prev", "上一首").on_click(cx.listener(|t, _, _, cx| t.step(-1, cx)))) }
                 let say = match (solo, self.playing) {
                     (true, true) => "暂停",
                     (true, false) => "播放",
                     (false, true) => "只暂停我的声音",
                     (false, false) => "听房间的声音",
                 };
-                keys = keys.child(key("mini-play", if self.playing { "pause" } else { "play" }, say).on_click(cx.listener(|t, _, _, cx| t.toggle(cx))))
+                keys = keys.child(key("mini-play", if self.playing { "pause" } else { "play" }, say).on_click(cx.listener(|t, _, _, cx| t.toggle(cx))));
+                if solo { keys = keys.child(key("mini-next", "next", "下一首").on_click(cx.listener(|t, _, _, cx| t.step(1, cx)))) }
+                // 房间里才有的点亮。和坞里那盏是同一个：点亮过是实心暖色，角标是一共几次
+                if let Some(n) = self.room.as_ref().and_then(|r| r.now.as_ref()).filter(|_| !solo) {
+                    let (lit, mine) = (n.lit, self.lit.contains(&n.biz_id));
+                    let (mark, say) = if mine { (c(LAMP_INK), "你点亮过这首歌") } else { (if night { c(LAMP) } else { raw(0x8A4A12) }, "点亮这首歌") };
+                    let lamp = quiet("mini-lamp", "lamp", say, mark);
+                    let lamp = if mine { lamp.bg(c(LAMP)).hover(|s| s.bg(c(0xF4B880))) } else { tint(lamp) };
+                    keys = keys.gap(px(4.)).child(
+                        lamp.when(lit > 0, |d| d.child(div().absolute().right(px(-4.)).top(px(0.)).min_w(px(16.)).px(px(4.)).rounded(px(8.)).bg(ink).text_color(c(PAPER)).text_size(px(11.)).line_height(px(16.)).font_weight(FontWeight::BOLD).text_center().child(short(lit))))
+                            .on_click(cx.listener(|t, _, _, cx| t.on_current(Op::Light, cx))),
+                    )
+                }
             }
-            if solo && song.is_some() { keys = keys.child(key("mini-next", "next", "下一首").on_click(cx.listener(|t, _, _, cx| t.step(1, cx)))) }
-            // 房间里才有的点亮。和坞里那盏是同一个：点亮过是实心暖色，角标是一共几次
-            if let Some(n) = self.room.as_ref().and_then(|r| r.now.as_ref()).filter(|_| !solo) {
-                let (lit, mine) = (n.lit, self.lit.contains(&n.biz_id));
-                let (mark, say) = if mine { (c(LAMP_INK), "你点亮过这首歌") } else { (if night { c(LAMP) } else { raw(0x8A4A12) }, "点亮这首歌") };
-                let lamp = quiet("mini-lamp", "lamp", say, mark);
-                let lamp = if mine { lamp.bg(c(LAMP)).hover(|s| s.bg(c(0xF4B880))) } else { tint(lamp) };
-                keys = keys.gap(px(4.)).child(
-                    lamp.when(lit > 0, |d| d.child(div().absolute().right(px(-4.)).top(px(0.)).min_w(px(16.)).px(px(4.)).rounded(px(8.)).bg(ink).text_color(c(PAPER)).text_size(px(11.)).line_height(px(16.)).font_weight(FontWeight::BOLD).text_center().child(short(lit))))
-                        .on_click(cx.listener(|t, _, _, cx| t.on_current(Op::Light, cx))),
-                )
+            // 打开着的用暖色标出来，和播放页的译文按钮一样
+            let mark = |on: bool| c(if on { 0x8A4A12 } else { INK });
+            let mut more = div().flex().flex_none();
+            if let Some(s) = song.clone() {
+                let on = self.likes.contains(&s.id);
+                more = more.child(tint(quiet("mini-like", if on { "heart*" } else { "heart" }, if on { "取消喜欢" } else { "喜欢" }, c(if on { LOVE } else { INK }))).on_click(cx.listener(move |t, _, _, cx| t.like(&s, cx))))
             }
-            side = side.child(keys.child(div().flex_1()).child(key("mini-shut", "x", "关闭").on_click(cx.listener(|t, _, _, cx| t.close_mini(cx)))))
+            more = more
+                .child(tint(quiet("mini-vol", "vol", if self.mini.vol { "收起音量" } else { "音量" }, mark(self.mini.vol))).on_click(cx.listener(|t, _, _, cx| {
+                    t.mini.vol = !t.mini.vol;
+                    cx.notify()
+                })))
+                .child(tint(quiet("mini-list", "list", if self.mini.list { "收起列表" } else { "展开列表" }, mark(self.mini.list))).on_click(cx.listener(|t, _, w, cx| t.mini_list(w, cx))));
+            side = side.child(div().flex().w_full().justify_between().child(keys).child(more))
         } else {
             let total = song.as_ref().map_or(0, |s| s.ms);
             let part = if total > 0 { (self.position() as f32 / total as f32).clamp(0., 1.) } else { 0. };
@@ -249,20 +345,21 @@ impl Shell {
                 .child(div().flex_1())
                 .when(total > 0, |d| d.child(div().flex_none().w_full().h(px(3.)).rounded_full().bg(ca(INK, 0.12)).child(div().h_full().w(relative(part)).rounded_full().bg(c(RIVER)))))
         }
-        div()
+        let shut = over.then(|| {
+            let b = quiet("mini-shut", "", "关闭", ink).absolute().top(px(8.)).right(px(8.)).size(px(24.)).child(icon("x", 14., ink));
+            tint(b).on_click(cx.listener(|t, _, _, cx| t.close_mini(cx)))
+        });
+        let card = div()
             .id("mini")
-            .size_full()
+            .relative()
+            .flex_none()
+            .w_full()
+            // 去掉上下各一像素的边
+            .h(px(H - 2.))
             .flex()
             .items_center()
             .gap(px(14.))
             .pl(px(12.))
-            .rounded(px(26.))
-            .overflow_hidden()
-            .bg(c(PAPER))
-            .border_1()
-            .border_color(ca(INK, 0.12))
-            .font_family("Microsoft YaHei UI")
-            .text_color(ink)
             // 空白处和文字都能拖着走
             .window_control_area(WindowControlArea::Drag)
             .on_mouse_down(MouseButton::Left, cx.listener(|t, e: &MouseDownEvent, _, cx| {
@@ -273,13 +370,30 @@ impl Shell {
             }))
             .child(art)
             .child(side)
+            .children(shut);
+        let rows = self.mini.list.then(|| self.mini_rows(cx));
+        let up = self.mini.up;
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            // 往上展开时小卡贴着底边，窗口变大变小的那一下它不跳
+            .when(up, |d| d.justify_end())
+            .rounded(px(26.))
+            .overflow_hidden()
+            .bg(c(PAPER))
+            .border_1()
+            .border_color(ca(INK, 0.12))
+            .font_family("Microsoft YaHei UI")
+            .text_color(ink)
+            .map(|d| if up { d.children(rows).child(card) } else { d.child(card).children(rows) })
             .into_any_element()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{TEXT, place, sized};
+    use super::{TEXT, place, sized, upward};
     const TWO: [(f32, f32, f32, f32); 2] = [(0., 0., 1920., 1040.), (-1280., 0., 1280., 1024.)];
     #[test]
     fn stays_where_it_was_or_comes_back() {
@@ -291,6 +405,13 @@ mod tests {
         assert_eq!(place(Some([1700, 980]), s, &TWO), ((1548., 932.), 0));
         // 那块屏幕拔掉了
         assert_eq!(place(Some([-900, 50]), s, &TWO[..1]), ((1524., 908.), 0));
+    }
+    #[test]
+    fn list_opens_where_there_is_room() {
+        assert!(!upward(100., 108., 300., 0., 1040.));
+        assert!(upward(900., 108., 300., 0., 1040.));
+        // 上下都放不下，还是往下
+        assert!(!upward(200., 108., 300., 0., 500.));
     }
     #[test]
     fn long_lines_take_two_rows() {
