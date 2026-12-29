@@ -11,7 +11,10 @@ use crate::core::{
     model::*,
     room::{Invite, Pace, Peek, Pick, Room, Talk, Timeline, mentions},
 };
-use super::talk::{Person, Stickers};
+use super::{
+    browse::{Adding, Found, Seen},
+    talk::{Person, Stickers},
+};
 use gpui_kit::component::{
     input::{InputEvent, InputState},
     slider::{SliderEvent, SliderState},
@@ -60,21 +63,13 @@ pub enum Dialog {
     Invite,
     Leave,
     Risk,
+    Add,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Repeat {
     All,
     One,
     Shuffle,
-}
-#[derive(Default)]
-pub struct Found {
-    pub word: String,
-    pub busy: bool,
-    pub songs: Vec<Song>,
-    pub artists: Vec<Card>,
-    pub lists: Vec<Card>,
-    pub tab: usize,
 }
 #[derive(Default)]
 pub struct Login {
@@ -102,14 +97,26 @@ pub struct Shell {
     pub tops: Vec<Card>,
     pub own: Vec<Card>,
     pub saved: Vec<Card>,
-    pub lib_saved: bool,
+    /// 我的音乐正在看：我建的、收藏的歌单、收藏的专辑
+    pub lib_tab: usize,
+    pub albums: Option<Vec<Card>>,
     pub likes: HashSet<u64>,
     pub hot: Vec<String>,
     pub recent: Vec<String>,
     pub found: Found,
     pub list: Option<Playlist>,
     pub list_busy: bool,
-    pub list_artist: bool,
+    /// 列表页打开的是什么
+    pub open: (Kind, u64),
+    pub list_scroll: ScrollHandle,
+    pub search_scroll: ScrollHandle,
+    /// 返回时要接上的列表，与 trail 里的列表页一一对应
+    pub seen: Vec<Seen>,
+    pub adding: Option<Adding>,
+    pub add_at: u64,
+    pub add_in: Entity<InputState>,
+    /// 正在翻看歌词：首句位置和最后一次滚动的时刻
+    pub peek: Option<(f32, Instant)>,
     pub chats: Vec<Chat>,
     pub peer: Option<Chat>,
     pub history: Vec<Message>,
@@ -253,6 +260,7 @@ impl Shell {
         let (kw, say, dm, pick) = (input("歌名、歌手，或一句歌词", window, cx), input("说点什么", window, cx), input("写点什么", window, cx), input("搜歌名或歌手", window, cx));
         let link = input("粘贴朋友发来的邀请链接", window, cx);
         let seed_in = input("搜一首歌来开场", window, cx);
+        let add_in = input("找歌单", window, cx);
         let vol = cx.new(|_| SliderState::new().min(0.).max(100.).step(1.).default_value(prefs.volume));
         let seek = cx.new(|_| SliderState::new().min(0.).max(1000.).step(1.).default_value(0.));
         let subs = vec![
@@ -268,6 +276,7 @@ impl Shell {
                     t.find_picks(w, cx)
                 }
             }),
+            cx.subscribe(&add_in, |_, _, e: &InputEvent, cx| if let InputEvent::Change = e { cx.notify() }),
             cx.subscribe(&link, |t, s, e: &InputEvent, cx| {
                 if let InputEvent::Change = e {
                     let w = s.read(cx).value().trim().to_string();
@@ -303,10 +312,8 @@ impl Shell {
                 SliderEvent::Change(_) => t.seeking = true,
                 SliderEvent::Release(v) => {
                     t.seeking = false;
-                    if let (Mode::Solo, Some(s)) = (t.mode, t.now()) {
-                        let at = (s.ms as f32 * v.start() / 1000.) as u64;
-                        if t.ready { t.audio.seek(at) } else { t.resume_at = at }
-                        cx.notify()
+                    if let Some(s) = t.now() {
+                        t.jump((s.ms as f32 * v.start() / 1000.) as u64, cx)
                     }
                 }
             }),
@@ -323,14 +330,22 @@ impl Shell {
             tops: vec![],
             own: vec![],
             saved: vec![],
-            lib_saved: false,
+            lib_tab: 0,
+            albums: None,
             likes: HashSet::new(),
             hot: vec![],
             recent: prefs.recent.clone(),
             found: Found::default(),
             list: None,
             list_busy: false,
-            list_artist: false,
+            open: Default::default(),
+            list_scroll: ScrollHandle::new(),
+            search_scroll: ScrollHandle::new(),
+            seen: vec![],
+            adding: None,
+            add_at: 0,
+            add_in,
+            peek: None,
             chats: vec![],
             peer: None,
             history: vec![],
@@ -460,7 +475,17 @@ impl Shell {
                             t.search("纸飞机".into(), cx)
                         }
                         "library" => t.go(Page::Library, cx),
-                        "list" => t.open_list(9001, false, cx),
+                        "list" => t.open_list(9001, Kind::List, cx),
+                        "album" => t.open_list(1, Kind::Album, cx),
+                        "albums" => {
+                            t.lib_tab = 2;
+                            t.load_albums(cx)
+                        }
+                        "hit-album" => {
+                            t.found.tab = 2;
+                            t.more_hits(cx)
+                        }
+                        "add" => t.ask_add(t.daily[1].clone(), cx),
                         "player" => {
                             t.play_list(t.daily.clone(), 2, cx);
                             t.go(Page::Player, cx)
@@ -596,10 +621,7 @@ impl Shell {
 
     pub fn go(&mut self, p: Page, cx: &mut Context<Self>) {
         if p != self.page {
-            self.trail.push(self.page);
-            if self.trail.len() > 30 {
-                self.trail.remove(0);
-            }
+            self.leave_page();
             self.page = p;
         }
         self.drawer = false;
@@ -614,11 +636,6 @@ impl Shell {
         }
         cx.notify()
     }
-    pub fn back(&mut self, cx: &mut Context<Self>) {
-        self.page = self.trail.pop().unwrap_or(Page::Home);
-        cx.notify()
-    }
-
     /// 封面：已下载则返回本地路径，否则开始下载
     pub fn cover(&mut self, url: &str, px: u32, cx: &mut Context<Self>) -> Option<PathBuf> {
         if url.is_empty() {
@@ -864,6 +881,7 @@ impl Shell {
         if n % 20 == 0 {
             self.save(cx)
         }
+        self.settle(cx);
         let ended = self.audio.ended();
         if ended != self.ended {
             self.ended = ended;
@@ -933,6 +951,7 @@ impl Shell {
         if self.lines_for != song.id {
             self.lines_for = song.id;
             self.lines.clear();
+            self.peek = None;
             let (a, id) = (self.api.clone(), song.id);
             self.run(cx, async move { a.lyric(id).await }, move |t, r, _| {
                 if t.lines_for == id {
@@ -1073,6 +1092,14 @@ impl Shell {
         self.playing = true;
         self.sync_song(cx);
         cx.notify()
+    }
+    /// 自己听时跳到某处；房间的进度大家共用，不能跳
+    pub fn jump(&mut self, at: u64, cx: &mut Context<Self>) {
+        if self.mode == Mode::Solo {
+            if self.ready { self.audio.seek(at) } else { self.resume_at = at }
+            self.peek = None;
+            cx.notify()
+        }
     }
     pub fn step(&mut self, by: isize, cx: &mut Context<Self>) {
         let Some(next) = self.next_idx() else { return };
@@ -1736,49 +1763,6 @@ impl Shell {
         })
     }
 
-    pub fn search(&mut self, word: String, cx: &mut Context<Self>) {
-        let word = word.trim().to_string();
-        let tab = self.found.tab;
-        self.found = Found { word: word.clone(), busy: !word.is_empty(), tab, ..Default::default() };
-        cx.notify();
-        if word.is_empty() {
-            return;
-        }
-        self.recent.retain(|w| *w != word);
-        self.recent.insert(0, word.clone());
-        self.recent.truncate(8);
-        let (a, w) = (self.api.clone(), word.clone());
-        self.run(cx, async move { (a.search_songs(&w).await, a.search_cards(&w, true).await, a.search_cards(&w, false).await) }, move |t, (s, ar, pl), cx| {
-            if t.found.word != word {
-                return;
-            }
-            t.found.busy = false;
-            t.found.artists = ar.unwrap_or_default();
-            t.found.lists = pl.unwrap_or_default();
-            match s {
-                Ok(s) => t.found.songs = s,
-                Err(e) => t.fail(e, cx),
-            }
-        });
-    }
-    pub fn open_list(&mut self, id: u64, artist: bool, cx: &mut Context<Self>) {
-        if id == 0 {
-            return;
-        }
-        self.list = None;
-        self.list_busy = true;
-        self.list_artist = artist;
-        self.go(Page::List, cx);
-        let a = self.api.clone();
-        self.run(cx, async move { if artist { a.artist(id).await } else { a.playlist(id).await } }, |t, r, cx| {
-            t.list_busy = false;
-            match r {
-                Ok(p) => t.list = Some(p),
-                Err(e) => t.fail(e, cx),
-            }
-        })
-    }
-
     // —— 账号 ——
 
     /// 内容真的显示出来后才清未读
@@ -1819,6 +1803,8 @@ impl Shell {
         self.busy.clear();
         self.avatar.clear();
         self.trail.clear();
+        self.seen.clear();
+        (self.albums, self.adding, self.dialog) = Default::default();
         self.page = Page::Room;
         self.restore_queue(cx);
         self.boot(cx);

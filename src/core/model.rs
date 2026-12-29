@@ -23,6 +23,7 @@ pub struct Song {
     pub artist: String,
     pub artist_id: u64,
     pub album: String,
+    pub album_id: u64,
     pub cover: String,
     pub ms: u64,
     /// 无音源（下架或地区限制）
@@ -44,6 +45,7 @@ impl Song {
             artist: list(ar).iter().map(|a| text(&a["name"])).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" / "),
             artist_id: list(ar).first().map_or(0, |a| num(&a["id"])),
             album: text(&al["name"]),
+            album_id: num(&al["id"]),
             cover: text(&al["picUrl"]),
             ms: num(if v["dt"].is_null() { &v["duration"] } else { &v["dt"] }),
             dead: st < 0,
@@ -82,10 +84,29 @@ impl Card {
     }
 }
 
+/// 列表页能打开的三种东西
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    #[default]
+    List,
+    Artist,
+    Album,
+}
+
+/// 搜索结果的一页
+#[derive(Clone, Debug, Default)]
+pub struct Hit {
+    pub songs: Vec<Song>,
+    pub cards: Vec<Card>,
+    pub total: usize,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Playlist {
     pub card: Card,
     pub owner: String,
+    /// 专辑的歌手，可以点开
+    pub by: u64,
     pub about: String,
     /// 尚未取详情的歌曲
     pub rest: Vec<u64>,

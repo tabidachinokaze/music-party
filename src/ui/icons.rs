@@ -10,6 +10,7 @@ pub fn path(name: &str) -> Option<&'static str> {
         "x" => "M6 6l12 12M18 6L6 18",
         "up" => "M6 14l6-6 6 6",
         "plus" => "M12 5v14M5 12h14",
+        "add" => "M3.5 5.500h13M3.5 10.500h8M3.5 15.500h6M16.500 10.500v8M12.500 14.500h8",
         "back" => "M15 5l-7 7 7 7",
         "next" => "M6 6l8 6-8 6zM17 6v12",
         "prev" => "M18 6l-8 6 8 6zM7 6v12",

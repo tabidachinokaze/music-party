@@ -1,4 +1,4 @@
-//! 接口自检。`hello` 让 a 给 b 发一句，`unread` 看 b 的未读，配合界面测提醒；`dm` 让 b 接收私信通知、a 发一句，量多久收到，再清未读；`talk` 用 b 号私密房测表情、@ 和成员推歌记录，测完退房；`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
+//! 接口自检。`find` 只读检查搜索翻页、专辑和加歌单前的核对；`hello` 让 a 给 b 发一句，`unread` 看 b 的未读，配合界面测提醒；`dm` 让 b 接收私信通知、a 发一句，量多久收到，再清未读；`talk` 用 b 号私密房测表情、@ 和成员推歌记录，测完退房；`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
 use music_party::core::{account, api::*, audio::Audio, live::{Live, feed, watch}, notice, room::{Invite, Pace, Timeline}};
 use std::time::{Duration, Instant};
 
@@ -75,6 +75,31 @@ async fn kept(a: &Api, b: &Api) {
     say("离开并转队列", &b.leave_with_songs(&r.id, now).await, |s| s.as_ref().map_or("没有列表".into(), |(s, i)| format!("第 {} 首正在放，共 {}：{}", i + 1, s.len(), s.iter().map(|s| s.id.to_string()).collect::<Vec<_>>().join(" "))));
     nap(800).await;
     say("已离开", &b.room().await, |r| r.is_none().to_string());
+}
+
+/// 只读：搜索两页、专辑、收藏的专辑；加歌单只试“原来就有”，不会改动歌单
+async fn find_all(b: &Api) {
+    let mut album = 0;
+    for (tab, name) in ["单曲", "歌手", "专辑", "歌单"].into_iter().enumerate() {
+        let (one, two) = (b.search("久石譲", tab, 0).await, b.search("久石譲", tab, PER_PAGE[tab]).await);
+        let ids = |h: &music_party::core::model::Hit| h.songs.iter().map(|s| s.id).chain(h.cards.iter().map(|c| c.id)).collect::<Vec<_>>();
+        say(&format!("搜{name}第一页"), &one, |h| format!("{} 个，共 {}", ids(h).len(), h.total));
+        say(&format!("搜{name}第二页"), &two, |h| format!("{} 个，与第一页重复 {}", ids(h).len(), one.as_ref().map_or(0, |o| ids(o).iter().filter(|i| ids(h).contains(i)).count())));
+        if let (0, Ok(h)) = (tab, &one) {
+            album = h.songs.first().map_or(0, |s| s.album_id)
+        }
+    }
+    say("专辑", &b.album(album).await, |p| format!("《{}》{}，{}，取到 {} 首", p.card.name, p.owner, p.card.note, p.songs.len()));
+    say("收藏的专辑", &b.my_albums().await, |l| l.len().to_string());
+    let own = b.my_playlists().await;
+    say("自己建的歌单", &own, |l| l.0.len().saturating_sub(1).to_string());
+    for c in own.map(|l| l.0).unwrap_or_default().iter().skip(1).take(5) {
+        if let Some(s) = b.playlist(c.id).await.ok().and_then(|p| p.songs.first().map(|s| s.id)) {
+            say("加已有的歌", &b.add_to_list(c.id, s).await, |new| if *new { "竟然写入了".into() } else { "认出已在里面，没有写入".into() });
+            return;
+        }
+    }
+    println!("SKIP 加已有的歌：没有非空的自建歌单");
 }
 
 async fn unread(a: &Api, b: &Api) {
@@ -392,6 +417,10 @@ fn main() {
             say("a 发给 b", &a.send_private(b.me, "测试一下提醒").await, |_| "成功".into());
             return unread(&a, &b).await;
         }
+        if has("find") {
+            let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
+            return find_all(&Api::new(Some(b))).await;
+        }
         if has("unread") {
             let find = |k: &str| accounts.iter().find(|a| a.0 == k).map(|(_, a)| Api::new(Some(a)));
             let (Some(a), Some(b)) = (find("a"), find("b")) else { return println!("需要两个账号") };
@@ -446,7 +475,7 @@ fn main() {
         }
         gap().await;
         say("搜歌", &a.search_songs("久石譲").await, |s| s.len().to_string());
-        say("搜歌手", &a.search_cards("久石譲", true).await, |s| s.len().to_string());
+        say("搜歌手", &a.search("久石譲", 1, 0).await, |h| h.cards.len().to_string());
         say("热搜", &a.hot_words().await, |s| s.len().to_string());
         gap().await;
         say("喜欢", &a.likes().await, |s| s.len().to_string());

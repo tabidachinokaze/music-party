@@ -1,3 +1,4 @@
+mod browse;
 mod dock;
 mod icons;
 mod pages;

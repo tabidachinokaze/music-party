@@ -1,6 +1,6 @@
 //! 围坐：左边圆桌，中间只放歌词，右边互动。没有房间时显示开房页。
 use super::{shell::*, widgets::*};
-use crate::core::{api::Op, model::clock, room::Pick};
+use crate::core::{api::Op, model::{Kind, clock}, room::Pick};
 use gpui_kit::component::input::Input;
 use gpui_kit::{prelude::*, *};
 
@@ -48,7 +48,7 @@ impl Shell {
             (400., 320., 52.)
         };
         let stage = self.stage(stage_w.min(fit.h * 0.56), fit, cx);
-        let words = self.words(if fit.phone() { 3 } else { 5 }, fit.phone());
+        let words = self.words(if fit.phone() { 3 } else { 5 }, fit.phone(), cx);
         let song = self.room_song.clone();
         let by = room.now.as_ref().map(|n| {
             let who = room.members.iter().find(|m| m.uid == n.by_uid).map(|m| m.name.clone()).unwrap_or_default();
@@ -60,12 +60,12 @@ impl Shell {
             mid = mid.child(
                 div()
                     .child(div().text_size(px(22.)).line_height(relative(1.35)).font_weight(FontWeight::BOLD).truncate().child(song.as_ref().map_or("正在等第一首歌".into(), |s| s.name.clone())))
-                    .child(div().id("artist").cursor_pointer().hover(|s| s.underline()).on_click(cx.listener(move |t, _, _, cx| t.open_list(artist_id, true, cx))).child(sub(song.as_ref().map_or(String::new(), |s| format!("{}，{}", s.artist, by.unwrap_or_default()))).truncate())),
+                    .child(div().id("artist").cursor_pointer().hover(|s| s.underline()).on_click(cx.listener(move |t, _, _, cx| t.open_list(artist_id, Kind::Artist, cx))).child(sub(song.as_ref().map_or(String::new(), |s| format!("{}，{}", s.artist, by.unwrap_or_default()))).truncate())),
             );
         }
         mid = mid.child(words);
         if !fit.phone() {
-            mid = mid.child(div().flex().child(txt("full", "全屏看歌词").on_click(cx.listener(|t, _, _, cx| t.go(Page::Lyrics, cx)))));
+            mid = mid.child(div().flex().gap(px(24.)).child(txt("full", "全屏看歌词").on_click(cx.listener(|t, _, _, cx| t.go(Page::Lyrics, cx)))).children(song.map(|s| txt("room-add", "加到歌单").on_click(cx.listener(move |t, _, w, cx| t.start_add(s.clone(), w, cx))))));
         }
         let mut tri = div().flex().flex_none().items_center().gap(px(gap)).when(fit.phone(), |d| d.flex_col());
         tri = tri.child(stage).child(if fit.phone() { mid.flex_none().w_full() } else { mid });
@@ -147,18 +147,20 @@ impl Shell {
         )
     }
 
-    /// 歌词窗口：当前句的前一句到后三句
-    pub fn words(&self, n: usize, center: bool) -> Div {
+    /// 歌词窗口：当前句的前一句到后三句。滚轮翻看；自己听时点一句就从那里放
+    pub fn words(&self, n: usize, center: bool, cx: &mut Context<Self>) -> Div {
         let mut out = div().flex().flex_col().gap(px(if center { 6. } else { 14. })).when(center, |d| d.items_center().text_center());
         if self.lines.is_empty() {
             return out.child(div().text_size(px(20.)).text_color(c(SUB)).font_weight(FontWeight::MEDIUM).child(if self.now().is_some() { "还没有取到歌词" } else { "" }));
         }
-        let cur = self.line();
-        let from = cur.unwrap_or(0).saturating_sub(1).min(self.lines.len().saturating_sub(n));
-        for (i, l) in self.lines.iter().enumerate().skip(from).take(n) {
-            let on = Some(i) == cur;
+        let (cur, solo) = (self.line(), self.mode == Mode::Solo);
+        out = out.on_scroll(Self::roll(n, cx));
+        for (i, l) in self.lines.iter().enumerate().skip(self.first_line(n)).take(n) {
+            let (on, at) = (Some(i) == cur, l.at);
             out = out.child(
                 div()
+                    .id(("line", i))
+                    .when(solo, |d| d.role(Role::Button).aria_label(format!("从“{}”开始", l.text)).cursor_pointer().hover(|s| s.text_color(c(LINK))).on_click(cx.listener(move |t, _, _, cx| t.jump(at, cx))))
                     .text_size(px(if on { 23. } else { 17. }))
                     .line_height(relative(1.4))
                     .font_weight(if on { FontWeight::BOLD } else { FontWeight::NORMAL })
@@ -482,18 +484,19 @@ impl Shell {
 
     /// 全屏歌词
     pub fn lyrics_page(&mut self, fit: Fit, cx: &mut Context<Self>) -> AnyElement {
-        let cur = self.line();
+        let (cur, solo) = (self.line(), self.mode == Mode::Solo);
         let n = 5;
-        let from = cur.unwrap_or(0).saturating_sub(1).min(self.lines.len().saturating_sub(n));
         let big = (fit.w * 0.034).clamp(30., 46.);
-        let mut words = div().flex().flex_col().gap(px(22.)).max_w(px(720.));
+        let mut words = div().flex().flex_col().gap(px(22.)).max_w(px(720.)).on_scroll(Self::roll(n, cx));
         if self.lines.is_empty() {
             words = words.child(div().text_size(px(26.)).text_color(wt(0.8)).child("还没有取到歌词"));
         }
-        for (i, l) in self.lines.iter().enumerate().skip(from).take(n) {
-            let on = Some(i) == cur;
+        for (i, l) in self.lines.iter().enumerate().skip(self.first_line(n)).take(n) {
+            let (on, at) = (Some(i) == cur, l.at);
             words = words.child(
                 div()
+                    .id(("line", i))
+                    .when(solo, |d| d.role(Role::Button).aria_label(format!("从“{}”开始", l.text)).cursor_pointer().hover(|s| s.text_color(wt(1.))).on_click(cx.listener(move |t, _, _, cx| t.jump(at, cx))))
                     .text_size(px(if on { big } else { 24. }))
                     .line_height(relative(1.35))
                     .font_weight(if on { FontWeight::BOLD } else { FontWeight::NORMAL })
@@ -584,6 +587,7 @@ impl Shell {
                         .child(btn("risk-no", "先暂停", Tone::Soft).flex_1().on_click(cx.listener(Self::close_dialog)))
                         .child(btn("risk-yes", "同意并继续", Tone::Primary).flex_1().on_click(cx.listener(|t, _, _, cx| t.agree_risk(cx)))),
                 ),
+            Dialog::Add => self.add_body(box_, title("加到歌单"), cx),
             Dialog::Leave => {
                 let mine = self.room.as_ref().map_or(0, |r| r.upcoming().filter(|p| p.by_uid == self.api.me).count());
                 let note = if mine > 0 { format!("也可以先收起来，边逛边听。你推的 {mine} 首歌还在排队。离开后，房间里的歌会转成你自己的队列接着放。") } else { "也可以先收起来，边逛边听。离开后，房间里的歌会转成你自己的队列接着放。".into() };

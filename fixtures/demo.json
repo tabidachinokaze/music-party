@@ -674,7 +674,8 @@
    "name": "夜里慢慢走",
    "description": "散步时听的，不赶路，也不想说话。",
    "creator": {
-    "nickname": "北岸"
+    "nickname": "北岸",
+    "userId": 1101
    },
    "coverImgUrl": "",
    "trackIds": [
@@ -1201,7 +1202,88 @@
      "coverImgUrl": "",
      "picUrl": ""
     }
-   ]
+   ],
+   "songCount": 126,
+   "albums": [
+    {
+     "id": 1,
+     "name": "末班站台",
+     "picUrl": "",
+     "artist": {
+      "id": 5101,
+      "name": "纸飞机"
+     },
+     "artists": [
+      {
+       "id": 5101,
+       "name": "纸飞机"
+      }
+     ]
+    },
+    {
+     "id": 2,
+     "name": "天亮以前",
+     "picUrl": "",
+     "artist": {
+      "id": 5101,
+      "name": "林间电台"
+     },
+     "artists": [
+      {
+       "id": 5101,
+       "name": "林间电台"
+      }
+     ]
+    },
+    {
+     "id": 3,
+     "name": "潮汐表",
+     "picUrl": "",
+     "artist": {
+      "id": 5101,
+      "name": "岛屿来信"
+     },
+     "artists": [
+      {
+       "id": 5101,
+       "name": "岛屿来信"
+      }
+     ]
+    },
+    {
+     "id": 4,
+     "name": "雨声档案",
+     "picUrl": "",
+     "artist": {
+      "id": 5101,
+      "name": "白噪音小队"
+     },
+     "artists": [
+      {
+       "id": 5101,
+       "name": "白噪音小队"
+      }
+     ]
+    },
+    {
+     "id": 5,
+     "name": "河岸",
+     "picUrl": "",
+     "artist": {
+      "id": 5101,
+      "name": "纸飞机"
+     },
+     "artists": [
+      {
+       "id": 5101,
+       "name": "纸飞机"
+      }
+     ]
+    }
+   ],
+   "albumCount": 5,
+   "artistCount": 2,
+   "playlistCount": 3
   },
   "code": 200
  },
@@ -2021,5 +2103,186 @@
   "data": {
    "emojiGroups": []
   }
+ },
+ "/api/v1/album/": {
+  "code": 200,
+  "album": {
+   "id": 1,
+   "name": "末班站台",
+   "picUrl": "",
+   "artist": {
+    "id": 5101,
+    "name": "纸飞机"
+   },
+   "artists": [
+    {
+     "id": 5101,
+     "name": "纸飞机"
+    }
+   ],
+   "publishTime": 1569859200000,
+   "description": "写给末班车上的人。五首歌，刚好够从起点坐到终点。"
+  },
+  "songs": [
+   {
+    "id": 4101,
+    "name": "桥边的灯",
+    "ar": [
+     {
+      "id": 5101,
+      "name": "纸飞机"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "末班站台",
+     "picUrl": ""
+    },
+    "dt": 193000,
+    "privilege": {
+     "id": 4101,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4102,
+    "name": "最后一班电车",
+    "ar": [
+     {
+      "id": 5102,
+      "name": "纸飞机"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "末班站台",
+     "picUrl": ""
+    },
+    "dt": 242000,
+    "privilege": {
+     "id": 4102,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4103,
+    "name": "慢慢天亮",
+    "ar": [
+     {
+      "id": 5103,
+      "name": "林间电台"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "天亮以前",
+     "picUrl": ""
+    },
+    "dt": 221000,
+    "privilege": {
+     "id": 4103,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4104,
+    "name": "海盐与旧信",
+    "ar": [
+     {
+      "id": 5104,
+      "name": "岛屿来信"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "退潮以前",
+     "picUrl": ""
+    },
+    "dt": 205000,
+    "privilege": {
+     "id": 4104,
+     "st": 0,
+     "pl": 320000
+    }
+   },
+   {
+    "id": 4105,
+    "name": "雨停之后",
+    "ar": [
+     {
+      "id": 5105,
+      "name": "白噪音小队"
+     }
+    ],
+    "al": {
+     "id": 1,
+     "name": "伞下四分钟",
+     "picUrl": ""
+    },
+    "dt": 240000,
+    "privilege": {
+     "id": 4105,
+     "st": 0,
+     "pl": 320000
+    }
+   }
+  ]
+ },
+ "/api/album/sublist": {
+  "code": 200,
+  "data": [
+   {
+    "id": 1,
+    "name": "末班站台",
+    "picUrl": "",
+    "artist": {
+     "id": 5101,
+     "name": "纸飞机"
+    },
+    "artists": [
+     {
+      "id": 5101,
+      "name": "纸飞机"
+     }
+    ]
+   },
+   {
+    "id": 2,
+    "name": "天亮以前",
+    "picUrl": "",
+    "artist": {
+     "id": 5101,
+     "name": "林间电台"
+    },
+    "artists": [
+     {
+      "id": 5101,
+      "name": "林间电台"
+     }
+    ]
+   },
+   {
+    "id": 3,
+    "name": "潮汐表",
+    "picUrl": "",
+    "artist": {
+     "id": 5101,
+     "name": "岛屿来信"
+    },
+    "artists": [
+     {
+      "id": 5101,
+      "name": "岛屿来信"
+     }
+    ]
+   }
+  ],
+  "hasMore": false
+ },
+ "/api/playlist/manipulate/tracks": {
+  "code": 200
  }
 }

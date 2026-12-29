@@ -152,6 +152,32 @@ fn falls_back(e: &Error) -> bool {
     !matches!(e, Error::Login | Error::Risk(1..))
 }
 
+/// 搜索每页几个：单曲、歌手、专辑、歌单
+pub const PER_PAGE: [usize; 4] = [40, 24, 24, 24];
+
+/// 专辑卡片下的小字：歌手
+fn album_card(a: &Value) -> String {
+    let names = |v: &Value| v.as_array().map(|l| l.iter().map(|x| text(&x["name"])).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" / ")).unwrap_or_default();
+    Some(names(&a["artists"])).filter(|s| !s.is_empty()).unwrap_or_else(|| text(&a["artist"]["name"]))
+}
+/// 专辑页的小字：发行年份和首数。发行时间按北京时间算
+fn album_note(a: &Value, n: usize) -> String {
+    match year(num(&a["publishTime"]) + 8 * 3_600_000) {
+        0..=1970 => format!("{n} 首"),
+        y => format!("{y} 年，{n} 首"),
+    }
+}
+fn year(ms: u64) -> u64 {
+    let (mut days, mut y) = (ms / 86_400_000, 1970);
+    loop {
+        let len = if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) { 366 } else { 365 };
+        if days < len {
+            return y;
+        }
+        (days, y) = (days - len, y + 1);
+    }
+}
+
 fn page(size: u32) -> String {
     json!({"size": size, "cursor": ""}).to_string()
 }
@@ -264,7 +290,7 @@ impl Api {
         // 首屏只取前 300 首，避免超大歌单一次请求过多
         let songs = self.songs(&ids[..ids.len().min(300)]).await?;
         let card = Card { id, name: text(&p["name"]), note: format!("{} 首", ids.len()), cover: text(&p["coverImgUrl"]) };
-        Ok(Playlist { card, owner: text(&p["creator"]["nickname"]), about: text(&p["description"]), rest: ids.iter().skip(300).copied().collect(), total: ids.len(), songs })
+        Ok(Playlist { card, owner: text(&p["creator"]["nickname"]), about: text(&p["description"]), rest: ids.iter().skip(300).copied().collect(), total: ids.len(), songs, by: 0 })
     }
     pub async fn artist(&self, id: u64) -> Res<Playlist> {
         let v = self.call(&format!("/api/v1/artist/{id}"), json!({})).await?;
@@ -273,13 +299,76 @@ impl Api {
         let card = Card { id, name: text(&a["name"]), note: format!("{} 首歌", num(&a["musicSize"])), cover: text(&a["picUrl"]) };
         Ok(Playlist { card, owner: "歌手".into(), total: songs.len(), songs, ..Default::default() })
     }
-    pub async fn search_songs(&self, kw: &str) -> Res<Vec<Song>> {
-        let v = self.call("/api/cloudsearch/pc", json!({"s": kw, "type": 1, "limit": 40, "offset": 0, "total": true})).await?;
-        Ok(Song::many(&v["result"]["songs"], &Value::Null))
+    pub async fn album(&self, id: u64) -> Res<Playlist> {
+        let v = self.call(&format!("/api/v1/album/{id}"), json!({})).await?;
+        let a = &v["album"];
+        let songs = Song::many(&v["songs"], &Value::Null);
+        let card = Card { id, name: text(&a["name"]), note: album_note(a, songs.len()), cover: text(&a["picUrl"]) };
+        Ok(Playlist { card, owner: text(&a["artist"]["name"]), by: num(&a["artist"]["id"]), about: text(&a["description"]), total: songs.len(), songs, ..Default::default() })
     }
-    pub async fn search_cards(&self, kw: &str, artists: bool) -> Res<Vec<Card>> {
-        let v = self.call("/api/cloudsearch/pc", json!({"s": kw, "type": if artists { 100 } else { 1000 }, "limit": 12, "offset": 0, "total": true})).await?;
-        Ok(if artists { Card::many(&v["result"]["artists"], |_| "歌手".into()) } else { Card::many(&v["result"]["playlists"], |c| format!("{} 首", num(&c["trackCount"]))) })
+    /// 收藏的专辑，最多取 10 页
+    pub async fn my_albums(&self) -> Res<Vec<Card>> {
+        let mut out = vec![];
+        for i in 0..10 {
+            let v = self.call("/api/album/sublist", json!({"limit": 100, "offset": i * 100, "total": true})).await?;
+            let l = Card::many(&v["data"], album_card);
+            let more = ["hasMore", "more"].iter().any(|k| v[*k].as_bool() == Some(true));
+            let end = l.is_empty() || !more;
+            out.extend(l);
+            if end {
+                break;
+            }
+        }
+        Ok(out)
+    }
+    /// 加到自己建的歌单。返回 false 表示原来就有。没得到明确结果时查一次歌单，不重发。
+    pub async fn add_to_list(&self, list: u64, song: u64) -> Res<bool> {
+        if self.list_has(list, song).await? {
+            return Ok(false);
+        }
+        let data = json!({"op": "add", "pid": list, "trackIds": json!([song]).to_string(), "imme": "true"});
+        match self.call_by(CryptoType::Weapi, "/api/playlist/manipulate/tracks", data).await {
+            Ok(v) if v["data"] == false || v["data"]["result"] == false => Err(Error::Denied("网易云没有确认加入，歌单没有变化".into())),
+            Ok(_) => Ok(true),
+            Err(Error::Denied(m)) if m.contains("重复") => Ok(false),
+            Err(e @ Error::Unknown(_)) => if self.list_has(list, song).await? { Ok(true) } else { Err(e) },
+            Err(e) => Err(e),
+        }
+    }
+    async fn list_has(&self, list: u64, song: u64) -> Res<bool> {
+        let p = &self.call("/api/v6/playlist/detail", json!({"id": list, "n": 0, "s": 0})).await?["playlist"];
+        if self.me == 0 || num(&p["creator"]["userId"]) != self.me {
+            return Err(Error::Denied("只能加到自己建的歌单".into()));
+        }
+        if num(&p["specialType"]) == 5 {
+            return Err(Error::Denied("加到“我喜欢的”请点红心".into()));
+        }
+        let ids = p["trackIds"].as_array().ok_or(Error::Unknown("没有取到歌单里的歌".into()))?;
+        Ok(ids.iter().any(|t| num(&t["id"]) == song))
+    }
+    pub async fn open(&self, kind: Kind, id: u64) -> Res<Playlist> {
+        match kind {
+            Kind::List => self.playlist(id).await,
+            Kind::Artist => self.artist(id).await,
+            Kind::Album => self.album(id).await,
+        }
+    }
+    pub async fn search_songs(&self, kw: &str) -> Res<Vec<Song>> {
+        self.search(kw, 0, 0).await.map(|h| h.songs)
+    }
+    /// 搜索的一页。`tab`：0 单曲、1 歌手、2 专辑、3 歌单
+    pub async fn search(&self, kw: &str, tab: usize, offset: usize) -> Res<Hit> {
+        let (kind, list, count) = [(1, "songs", "songCount"), (100, "artists", "artistCount"), (10, "albums", "albumCount"), (1000, "playlists", "playlistCount")][tab];
+        let v = self.call("/api/cloudsearch/pc", json!({"s": kw, "type": kind, "limit": PER_PAGE[tab], "offset": offset, "total": true})).await?;
+        let (r, mut hit) = (&v["result"], Hit::default());
+        match tab {
+            0 => hit.songs = Song::many(&r[list], &Value::Null),
+            1 => hit.cards = Card::many(&r[list], |_| "歌手".into()),
+            2 => hit.cards = Card::many(&r[list], album_card),
+            _ => hit.cards = Card::many(&r[list], |c| format!("{} 首", num(&c["trackCount"]))),
+        }
+        hit.total = num(&r[count]) as usize;
+        Ok(hit)
     }
     pub async fn hot_words(&self) -> Res<Vec<String>> {
         let v = self.call("/api/hotsearchlist/get", json!({})).await?;
@@ -673,6 +762,28 @@ mod tests {
             assert_eq!(a.operate("room_demo", Op::Push, 1, 0).await, Ok(String::new()));
             assert!(matches!(a.song_url(1, "exhigh").await, Err(Error::Denied(_))));
         });
+    }
+
+    #[test]
+    fn lists_and_pages() {
+        let a = Api::demo();
+        runtime().block_on(async {
+            // 已有的歌不写入；别人的歌单、喜欢歌单不让写，由 list_has 判断
+            assert_eq!(a.add_to_list(9011, 4101).await, Ok(false));
+            assert_eq!(a.add_to_list(9011, 4999).await, Ok(true));
+            let other = Api { me: 1102, ..Api::demo() };
+            assert!(matches!(other.add_to_list(9011, 4999).await, Err(Error::Denied(_))));
+            let l = a.open(Kind::Album, 1).await.unwrap();
+            assert_eq!((l.card.name.as_str(), l.card.note.as_str(), l.by, l.songs[0].album_id), ("末班站台", "2019 年，5 首", 5101, 1));
+            assert_eq!(a.my_albums().await.unwrap()[0].note, "纸飞机");
+            let h = a.search("纸飞机", 0, 0).await.unwrap();
+            assert!(h.total > h.songs.len());
+            assert!(!a.search("纸飞机", 2, 0).await.unwrap().cards.is_empty());
+        });
+    }
+    #[test]
+    fn years() {
+        assert_eq!((year(0), year(1_577_836_799_000), year(1_577_836_800_000), year(951_782_400_000)), (1970, 2019, 2020, 2000));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! 颜色、尺寸与通用小组件。
 use super::{icons, shell::Shell};
-use crate::core::model::Card;
+use crate::core::model::{Card, Kind};
 use gpui_kit::component::{
     input::{Input, InputState},
     tooltip::Tooltip,
@@ -260,12 +260,12 @@ impl Shell {
         }
     }
     /// 封面网格
-    pub fn grid(&mut self, key: &'static str, cards: &[Card], fit: Fit, artist: bool, cx: &mut Context<Self>) -> Div {
+    pub fn grid(&mut self, key: &'static str, cards: &[Card], fit: Fit, kind: Kind, cx: &mut Context<Self>) -> Div {
         let (_, w, gap) = fit.grid();
         let mut out = div().flex().flex_wrap().gap_x(px(gap)).gap_y(px(if gap < 20. { 16. } else { 20. }));
         for (i, card) in cards.iter().enumerate() {
             let id = card.id;
-            let art = self.cov(&card.cover, &card.name, w, if artist { w / 2. } else { 18. }, cx);
+            let art = self.cov(&card.cover, &card.name, w, if kind == Kind::Artist { w / 2. } else { 18. }, cx);
             out = out.child(
                 div()
                     .id((key, i))
@@ -277,7 +277,7 @@ impl Shell {
                     .gap(px(8.))
                     .cursor_pointer()
                     .hover(|s| s.opacity(0.86))
-                    .on_click(cx.listener(move |t, _, _, cx| t.open_list(id, artist, cx)))
+                    .on_click(cx.listener(move |t, _, _, cx| t.open_list(id, kind, cx)))
                     .child(art)
                     .child(div().child(div().font_weight(FontWeight::MEDIUM).truncate().child(card.name.clone())).child(tiny(card.note.clone()))),
             );
