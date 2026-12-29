@@ -54,6 +54,7 @@ pub enum Side {
 pub enum Dialog {
     Invite,
     Leave,
+    Risk,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Repeat {
@@ -142,6 +143,14 @@ pub struct Shell {
     pub busy: HashSet<String>,
     pub toast: Option<(String, u64)>,
     pub dialog: Option<Dialog>,
+    /// 本次运行已经问过风险提示
+    risk_asked: bool,
+    /// 弹窗里勾了“不再提示”
+    pub risk_tick: bool,
+    /// 已记住“不再提示”
+    pub risk_never: bool,
+    /// 有歌因风险提示没放出来，同意后接着放
+    risk_song: bool,
     pub login: Login,
     pub kw: Entity<InputState>,
     pub say: Entity<InputState>,
@@ -270,6 +279,10 @@ impl Shell {
             busy: HashSet::new(),
             toast: None,
             dialog: None,
+            risk_asked: false,
+            risk_tick: false,
+            risk_never: !demo && api::restore_agreed(),
+            risk_song: false,
             login: Login::default(),
             kw,
             say,
@@ -326,6 +339,8 @@ impl Shell {
                         "ask" => t.want(t.daily.clone(), 2, cx),
                         "invite" => t.dialog = Some(Dialog::Invite),
                         "leave" => t.dialog = Some(Dialog::Leave),
+                        "risk" => t.dialog = Some(Dialog::Risk),
+                        "norisk" => t.risk_never = true,
                         "chat" => t.tab = Tab::Chat,
                         "people" => t.tab = Tab::People,
                         "comments" => t.side = Side::Comments,
@@ -373,7 +388,41 @@ impl Shell {
             self.page = Page::Login;
             self.start_login(cx);
         }
+        // 还没问过时由弹窗说明，不再另外提示
+        if matches!(e, Error::Risk(1..)) && !self.risk_asked {
+            return;
+        }
         self.tell(e.to_string(), cx)
+    }
+
+    /// 用户同意在风险提示下继续：补上被拦下的读取，接着放刚才那首。写操作不重发。
+    pub fn agree_risk(&mut self, cx: &mut Context<Self>) {
+        self.dialog = None;
+        self.risk_never = self.risk_tick;
+        if self.api.offline {
+            return cx.notify();
+        }
+        api::agree_risk(self.risk_tick);
+        if self.acc.is_some() {
+            if self.daily.is_empty() { self.boot(cx) } else if self.room.is_none() { self.find_room(cx) }
+        }
+        if std::mem::take(&mut self.risk_song) {
+            if let Some(song) = self.now().cloned() {
+                self.playing = true;
+                self.seq += 1;
+                self.fetch_audio(song, cx)
+            }
+        }
+        cx.notify()
+    }
+
+    /// 设置里恢复风险提示，立即生效
+    pub fn restore_risk(&mut self, cx: &mut Context<Self>) {
+        if !self.api.offline && api::forget_agreed().is_err() {
+            return self.tell("没能恢复提示，请再试一次", cx);
+        }
+        (self.risk_never, self.risk_tick, self.risk_asked) = (false, false, false);
+        self.tell("已恢复，遇到风险会先问你", cx)
     }
 
     pub fn tell(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {
@@ -478,6 +527,12 @@ impl Shell {
     }
 
     fn tick(&mut self, n: u32, window: &mut Window, cx: &mut Context<Self>) {
+        // 每次打开程序只问一次；有别的弹窗时等它关掉
+        if !self.risk_asked && self.dialog.is_none() && api::take_risk() {
+            self.risk_asked = true;
+            self.dialog = Some(Dialog::Risk);
+            cx.notify()
+        }
         let ended = self.audio.ended();
         if ended != self.ended {
             self.ended = ended;
@@ -578,6 +633,7 @@ impl Shell {
                     t.audio.load(file, at, t.playing)
                 }
                 Err(e) => {
+                    t.risk_song = matches!(e, Error::Risk(1..));
                     if t.mode == Mode::Solo {
                         t.playing = false
                     }

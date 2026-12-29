@@ -12,7 +12,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, OnceLock,
-        atomic::{AtomicU64, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
     },
     time::{Duration, Instant},
 };
@@ -25,7 +25,7 @@ pub enum Error {
     Login,
     /// 服务端明确拒绝
     Denied(String),
-    /// 网易云提示风险：停止一切请求，参数为剩余分钟
+    /// 网易云提示风险。参数为暂停的剩余分钟；用户已同意继续时不暂停，为 0
     Risk(u64),
     /// 没有得到明确结果：写操作不能直接重发
     Unknown(String),
@@ -35,6 +35,7 @@ impl std::fmt::Display for Error {
         match self {
             Error::Login => write!(f, "登录已失效，请重新扫码"),
             Error::Denied(m) => write!(f, "{m}"),
+            Error::Risk(0) => write!(f, "网易云仍提示网络环境有风险，这次没有成功"),
             Error::Risk(n) => write!(f, "网易云提示网络环境有风险，已暂停请求，约 {n} 分钟后再试"),
             Error::Unknown(m) => write!(f, "网络没有回应：{m}"),
         }
@@ -65,7 +66,47 @@ fn paused_until() -> &'static AtomicU64 {
 fn risky(code: i64, msg: &str) -> bool {
     matches!(code, -460 | -462 | -447) || msg.contains("风险") || msg.contains("安全验证")
 }
+/// 用户同意在风险提示下继续。选了“不再提示”时由界面启动时恢复；自检程序不恢复，仍会停下
+static AGREED: AtomicBool = AtomicBool::new(false);
+/// 有请求因风险提示被拦下，等界面询问
+static BLOCKED: AtomicBool = AtomicBool::new(false);
+
+/// 是否有新的风险提示需要询问（读后清除）
+pub fn take_risk() -> bool {
+    BLOCKED.swap(false, Relaxed)
+}
+fn risk_file() -> PathBuf {
+    super::account::data_dir().join("risk-ok")
+}
+/// 启动时恢复“不再提示”，返回是否记住过
+pub fn restore_agreed() -> bool {
+    let on = risk_file().exists();
+    if on {
+        agree_risk(false)
+    }
+    on
+}
+/// 恢复提示：撤销同意，下次遇到风险再问
+pub fn forget_agreed() -> std::io::Result<()> {
+    std::fs::remove_file(risk_file())?;
+    AGREED.store(false, Relaxed);
+    Ok(())
+}
+/// 用户知情并同意：解除暂停，不再因风险提示暂停；`always` 时以后打开也不问
+pub fn agree_risk(always: bool) {
+    if always {
+        let _ = std::fs::write(risk_file(), "");
+    }
+    AGREED.store(true, Relaxed);
+    BLOCKED.store(false, Relaxed);
+    paused_until().store(0, Relaxed);
+    let _ = std::fs::remove_file(super::account::data_dir().join("paused"));
+}
 fn pause_all() -> Error {
+    if AGREED.load(Relaxed) {
+        return Error::Risk(0);
+    }
+    BLOCKED.store(true, Relaxed);
     let t = unix() + PAUSE_SECS;
     paused_until().store(t, Relaxed);
     let _ = std::fs::write(super::account::data_dir().join("paused"), t.to_string());
@@ -77,6 +118,7 @@ async fn turn() -> Res<()> {
     let mut next = NEXT.lock().await;
     let left = paused_until().load(Relaxed).saturating_sub(unix());
     if left > 0 {
+        BLOCKED.store(true, Relaxed);
         return Err(Error::Risk(left.div_ceil(60)));
     }
     if let Some(t) = *next {
@@ -105,6 +147,11 @@ pub struct Api {
     pub me: u64,
 }
 
+/// 取音源失败后能否再试旧接口
+fn falls_back(e: &Error) -> bool {
+    !matches!(e, Error::Login | Error::Risk(1..))
+}
+
 fn page(size: u32) -> String {
     json!({"size": size, "cursor": ""}).to_string()
 }
@@ -129,10 +176,13 @@ impl Api {
     }
 
     async fn call(&self, uri: &str, data: Value) -> Res<Value> {
+        self.call_by(CryptoType::Eapi, uri, data).await
+    }
+    async fn call_by(&self, crypto: CryptoType, uri: &str, data: Value) -> Res<Value> {
         if self.offline {
             return Self::judge(demo(uri));
         }
-        let opt = RequestOption { crypto: CryptoType::Eapi, timeout: Some(12_000), ..Default::default() };
+        let opt = RequestOption { crypto, timeout: Some(12_000), ..Default::default() };
         let (client, uri) = (self.client.clone(), uri.to_owned());
         let r = runtime()
             .spawn(async move {
@@ -246,9 +296,15 @@ impl Api {
         let v = self.call("/api/song/lyric", json!({"id": id, "lv": -1, "tv": -1, "rv": -1, "kv": -1})).await?;
         Ok(super::lyric::merge(&text(&v["lrc"]["lyric"]), &text(&v["tlyric"]["lyric"])))
     }
-    /// 音源地址。没有权限时返回说明，不尝试其他来源。
+    /// 音源地址。顺序与用户的 Electron 版一致：先用 SDK 的默认方式取新接口，报错再退到旧接口。
+    /// 没有权限时返回说明，不找第三方音源。遇到风险提示且用户没有同意继续时，不再试旧接口。
     pub async fn song_url(&self, id: u64, level: &str) -> Res<String> {
-        let v = self.call("/api/song/enhance/player/url/v1", json!({"ids": format!("[{id}]"), "level": level, "encodeType": "flac"})).await?;
+        let first = self.call_by(CryptoType::Xeapi, "/api/song/enhance/player/url/v1", json!({"ids": format!("[{id}]"), "level": level, "encodeType": "flac"})).await;
+        let v = match first {
+            Ok(v) => v,
+            Err(e) if !falls_back(&e) => return Err(e),
+            Err(_) => self.call("/api/song/enhance/player/url", json!({"ids": format!("[\"{id}\"]"), "br": 320000})).await?,
+        };
         let d = &v["data"][0];
         let url = text(&d["url"]);
         if url.is_empty() { Err(Error::Denied("这首歌当前账号没有可用音源".into())) } else { Ok(url) }
@@ -509,5 +565,12 @@ mod tests {
         assert!(risky(400, "检测到您的网络环境存在风险，请稍后再试"));
         assert!(risky(-462, ""));
         assert!(!risky(400, "操作频繁"));
+    }
+    #[test]
+    fn fallback_rules() {
+        assert!(falls_back(&Error::Unknown(String::new())) && falls_back(&Error::Denied(String::new())));
+        assert!(!falls_back(&Error::Risk(30)) && !falls_back(&Error::Login));
+        // 用户同意继续后的风险提示：参数为 0
+        assert!(falls_back(&Error::Risk(0)));
     }
 }

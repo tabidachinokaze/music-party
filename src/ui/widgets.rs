@@ -155,6 +155,10 @@ pub fn btn(id: impl Into<ElementId>, label: impl Into<SharedString>, tone: Tone)
         .hover(move |s| s.bg(over))
         .child(label)
 }
+/// 勾选框
+pub fn check(on: bool) -> Div {
+    div().size(px(22.)).flex_none().rounded(px(7.)).flex().items_center().justify_center().when_else(on, |d| d.bg(c(RIVER)).child(icon("ok", 16., wt(1.))), |d| d.border_2().border_color(ca(RIVER, 0.5)).bg(wt(0.6)))
+}
 pub fn txt(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     let label = label.into();
     div().id(id).role(Role::Button).aria_label(label.clone()).flex().flex_none().items_center().gap(px(4.)).h(px(44.)).text_color(c(LINK)).font_weight(FontWeight::MEDIUM).whitespace_nowrap().cursor_pointer().hover(|s| s.underline()).child(label)

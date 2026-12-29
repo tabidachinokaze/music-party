@@ -502,6 +502,36 @@ impl Shell {
                     }
                 })))
             }
+            Dialog::Risk => box_
+                .child(title("网易云提示网络环境有风险"))
+                .child(sub("继续使用可能让账号被进一步限制，例如要求验证或暂时不能放歌。这次打开程序期间不会再问。"))
+                .child(sub("选“先暂停”会停止所有请求 30 分钟。"))
+                .child(
+                    div().flex().child(
+                        div()
+                            .id("risk-tick")
+                            .role(Role::CheckBox)
+                            .aria_label("以后不再提示")
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .h(px(32.))
+                            .cursor_pointer()
+                            .child(check(self.risk_tick))
+                            .child("以后不再提示，直接继续")
+                            .on_click(cx.listener(|t, _, _, cx| {
+                                t.risk_tick = !t.risk_tick;
+                                cx.notify()
+                            })),
+                    ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(12.))
+                        .child(btn("risk-no", "先暂停", Tone::Soft).flex_1().on_click(cx.listener(Self::close_dialog)))
+                        .child(btn("risk-yes", "同意并继续", Tone::Primary).flex_1().on_click(cx.listener(|t, _, _, cx| t.agree_risk(cx)))),
+                ),
             Dialog::Leave => {
                 let mine = self.room.as_ref().map_or(0, |r| r.upcoming().filter(|p| p.by_uid == self.api.me).count());
                 let note = if mine > 0 { format!("也可以先收起来，边逛边听。你推的 {mine} 首歌还在排队。") } else { "也可以先收起来，边逛边听。".into() };

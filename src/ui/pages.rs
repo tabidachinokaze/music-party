@@ -324,7 +324,7 @@ impl Shell {
                 let id = s.id;
                 let art = self.cov(&s.cover, &s.name, 44., 12., cx);
                 rows = rows.child(
-                    row(("sel", i)).role(Role::CheckBox).aria_label(s.name.clone()).cursor_pointer().child(art).child(pair(s.name.clone(), s.artist.clone())).child(div().size(px(22.)).flex_none().rounded(px(7.)).flex().items_center().justify_center().when_else(on, |d| d.bg(c(RIVER)).child(icon("ok", 16., wt(1.))), |d| d.border_2().border_color(ca(RIVER, 0.5)).bg(wt(0.6)))).on_click(cx.listener(move |t, _, _, cx| t.choose(id, cx))),
+                    row(("sel", i)).role(Role::CheckBox).aria_label(s.name.clone()).cursor_pointer().child(art).child(pair(s.name.clone(), s.artist.clone())).child(check(on)).on_click(cx.listener(move |t, _, _, cx| t.choose(id, cx))),
                 );
             }
         } else {
@@ -564,7 +564,9 @@ impl Shell {
         body("settings", fit, 20.)
             .child(top().child(h1("设置")))
             .child(div().flex().flex_none().flex_wrap().gap_x(px(72.)).gap_y(px(28.)).child(acc).child(play))
-            .child(div().flex_none().child(hd("说明")).child(sub("这是第三方播放器，和网易云音乐官方无关。登录信息只保存在这台电脑上。网易云提示网络有风险时，程序会暂停所有请求 30 分钟，不会反复重试。").max_w(px(720.))))
+            .child(div().flex_none().child(hd("说明")).child(sub("这是第三方播放器，和网易云音乐官方无关。登录信息只保存在这台电脑上。网易云提示网络有风险时，程序会先问你是否继续，每次打开只问一次；不继续就暂停所有请求 30 分钟。").max_w(px(720.))).when(self.risk_never, |d| {
+                d.child(div().mt(px(8.)).child(sub("你选过不再提示，现在遇到风险会直接继续。"))).child(div().flex().child(txt("risk-back", "恢复风险提示").on_click(cx.listener(|t, _, _, cx| t.restore_risk(cx)))))
+            }))
             .into_any_element()
     }
 
