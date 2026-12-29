@@ -47,6 +47,8 @@ pub enum Page {
     /// 别人的主页
     User,
     List,
+    /// 按分类找歌单
+    Square,
     Player,
     Lyrics,
     Messages,
@@ -88,6 +90,7 @@ pub enum Dialog {
     Unlike,
     Unfollow,
     Unstar,
+    Sleep,
     /// 聊天里的大图
     Pic,
 }
@@ -185,6 +188,16 @@ pub struct Shell {
     /// “接下来”显示几首
     pub aside_n: usize,
     pub(super) drift: super::drift::Drift,
+    pub(super) sleep: super::sleep::Sleep,
+    /// 选的是几分钟
+    pub(super) sleep_min: u64,
+    pub(super) sleep_whole: bool,
+    /// 全局快捷键开着；哪几个没注册上
+    pub(super) keys: bool,
+    pub(super) keys_bad: u8,
+    pub(super) square: super::square::Square,
+    pub(super) cloud: super::steps::Cloud,
+    pub(super) trace: super::steps::Trace,
     /// 最近一次画歌词的时刻；看不见歌词时不必跟着逐字刷新
     pub(super) words_at: std::cell::Cell<Option<Instant>>,
     pub vol_open: bool,
@@ -329,7 +342,7 @@ pub struct Shell {
     pub(super) mini: super::mini::Held,
     /// 主窗口句柄
     home: isize,
-    desk: Option<Desk>,
+    pub(super) desk: Option<Desk>,
     shown_look: Look,
     /// 上次写入的偏好与队列特征，变了才写
     prefs: Prefs,
@@ -519,6 +532,14 @@ impl Shell {
             lit: HashSet::new(),
             aside_n: 60,
             drift: Default::default(),
+            sleep: Default::default(),
+            sleep_min: 0,
+            sleep_whole: false,
+            keys: prefs.keys,
+            keys_bad: 0,
+            square: Default::default(),
+            cloud: Default::default(),
+            trace: Default::default(),
             words_at: Default::default(),
             vol_open: false,
             about_open: false,
@@ -731,6 +752,25 @@ impl Shell {
                             t.go(Page::Player, cx)
                         }
                         "drift" => t.start_drift(cx),
+                        "heart" => t.start_heart(cx),
+                        "leave-heart" => (t.drift.asked, t.dialog) = (true, Some(Dialog::LeaveToDrift)),
+                        "sleep" => t.dialog = Some(Dialog::Sleep),
+                        "slept" => (t.sleep, t.sleep_min) = (super::sleep::Sleep::At(Instant::now() + Duration::from_secs(1500)), 30),
+                        "soon" => (t.sleep, t.sleep_min) = (super::sleep::Sleep::At(Instant::now() + Duration::from_secs(3)), 15),
+                        "keys" => (t.keys, t.keys_bad) = (true, 0b1001),
+                        "square" => t.open_square(cx),
+                        "cloud" => {
+                            t.who.view = View::Cloud;
+                            t.load_cloud(true, cx)
+                        }
+                        "steps" => {
+                            t.who.view = View::Rank;
+                            t.see_rank(2, cx)
+                        }
+                        "hit-words" => {
+                            t.found.tab = 5;
+                            t.more_hits(cx)
+                        }
                         "lyrics" => t.go(Page::Lyrics, cx),
                         "messages" => t.go(Page::Messages, cx),
                         "thread" => {
@@ -1072,6 +1112,7 @@ impl Shell {
         if !k.songs.is_empty() {
             (self.queue, self.idx, self.mode, self.resume_at) = (k.songs, k.idx, Mode::Solo, 0);
             self.drift.reset(k.drift);
+            self.drift.heart = k.heart;
             self.sync_song(cx)
         }
         // 旧版本存下的队列没有分开的歌手，补一次
@@ -1089,7 +1130,7 @@ impl Shell {
     fn queue_mark(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::hash::DefaultHasher::new();
-        (self.api.me, self.idx, self.drift.on).hash(&mut h);
+        (self.api.me, self.idx, self.drift.on, self.drift.heart).hash(&mut h);
         self.queue.iter().for_each(|s| s.id.hash(&mut h));
         h.finish()
     }
@@ -1103,7 +1144,7 @@ impl Shell {
             Some(a) if std::env::var_os("MP_ACCOUNT").is_none() => a.uid.clone(),
             _ => self.prefs.uid.clone(),
         };
-        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, tray: self.tray, told: self.prefs.told, notify: self.notify, report: self.report.clone(), mini_at: self.mini.at, theme: self.theme, zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
+        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, tray: self.tray, told: self.prefs.told, notify: self.notify, report: self.report.clone(), keys: self.keys, mini_at: self.mini.at, theme: self.theme, zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
         if p != self.prefs {
             memo::save_prefs(&p);
             self.prefs = p
@@ -1111,7 +1152,7 @@ impl Shell {
         let mark = self.queue_mark();
         if self.acc.is_some() && mark != self.kept {
             self.kept = mark;
-            memo::save_queue(self.api.me, &self.queue, self.idx, self.drift.on)
+            memo::save_queue(self.api.me, &self.queue, self.idx, self.drift.on, self.drift.heart)
         }
     }
 
@@ -1119,9 +1160,12 @@ impl Shell {
         let Some(main) = hwnd(window) else { return };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         self.desk = Desk::start(main, tx);
-        cx.spawn(async move |this, cx| {
+        if let Some(d) = self.desk.as_ref().filter(|_| self.keys) {
+            d.keys(true)
+        }
+        cx.spawn_in(window, async move |this, cx| {
             while let Some(a) = rx.recv().await {
-                if this.update(cx, |t, cx| t.on_act(a, cx)).is_err() {
+                if this.update_in(cx, |t, w, cx| t.on_act(a, w, cx)).is_err() {
                     return;
                 }
             }
@@ -1166,8 +1210,9 @@ impl Shell {
         self.save(cx);
         !stay
     }
-    fn on_act(&mut self, a: Act, cx: &mut Context<Self>) {
+    fn on_act(&mut self, a: Act, window: &mut Window, cx: &mut Context<Self>) {
         match a {
+            Act::Louder | Act::Softer | Act::Love | Act::Keys(_) => self.key_act(a, window, cx),
             Act::Toggle => self.toggle(cx),
             Act::Play if !self.playing => self.toggle(cx),
             Act::Pause if self.playing => self.toggle(cx),
@@ -1263,9 +1308,11 @@ impl Shell {
         self.count_time(cx);
         self.voice_tick(cx);
         let ended = self.audio.ended();
-        if ended != self.ended {
-            self.ended = ended;
-            if self.mode == Mode::Solo {
+        let over = ended != self.ended;
+        self.ended = ended;
+        let halt = self.sleep_tick(over, cx);
+        if over {
+            if self.mode == Mode::Solo && !halt {
                 if self.repeat == Repeat::One && self.ups == 0 && !self.drift.on { self.play_at(self.idx, cx) } else { self.step(1, cx) }
             }
         }
@@ -1991,8 +2038,8 @@ impl Shell {
                     }
                     t.drop_room(cx);
                     if then_drift {
-                        t.tell("已离开房间，正在取漫游的歌", cx);
-                        return t.start_drift(cx);
+                        t.tell("已离开房间，正在取歌", cx);
+                        return if t.drift.asked { t.start_heart(cx) } else { t.start_drift(cx) };
                     }
                     t.tell(if kept { "已离开房间，接着放你自己的队列" } else { "已离开房间" }, cx)
                 }
@@ -2330,6 +2377,7 @@ impl Shell {
         (self.albums, self.adding, self.dialog, self.stars, self.unstar) = Default::default();
         (self.tidy, self.anchor, self.wiped, self.heard) = Default::default();
         self.drift.reset(false);
+        (self.sleep, self.square, self.cloud, self.trace) = Default::default();
         (self.ups, self.menu) = (0, None);
         (self.follow, self.unlike, self.notes, self.extra_for) = Default::default();
         (self.note_of, self.notes_kept) = Default::default();

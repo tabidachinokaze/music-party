@@ -33,6 +33,12 @@ pub enum Act {
     Quit,
     /// 点了提醒
     Told,
+    Louder,
+    Softer,
+    /// 喜欢正在放的
+    Love,
+    /// 全局快捷键注册完了，按位记着哪几个没成
+    Keys(u8),
 }
 
 /// 托盘和系统媒体面板显示的内容
@@ -50,8 +56,35 @@ pub struct Look {
 enum Cmd {
     Look(Look),
     Tell(String),
+    Keys(bool),
     Hide,
     Close,
+}
+
+/// 全局快捷键，都带 Ctrl+Alt：键码、动作、叫法
+pub const KEYS: [(u32, Act, &str); 7] = [(0x50, Act::Toggle, "P"), (0x25, Act::Prev, "左"), (0x27, Act::Next, "右"), (0x26, Act::Louder, "上"), (0x28, Act::Softer, "下"), (0x4C, Act::Love, "L"), (0x4D, Act::Mini, "M")];
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn RegisterHotKey(hwnd: HWND, id: i32, mods: u32, key: u32) -> i32;
+    fn UnregisterHotKey(hwnd: HWND, id: i32) -> i32;
+}
+fn set_keys(hwnd: HWND, on: bool) {
+    const CTRL_ALT: u32 = 3;
+    const ONCE: u32 = 0x4000;
+    let mut bad = 0u8;
+    for (i, (key, act, _)) in KEYS.into_iter().enumerate() {
+        unsafe {
+            // 先去掉旧的，重复打开不会算成被占用
+            UnregisterHotKey(hwnd, i as i32);
+            // 音量可以按住连着调，其余按一次算一次
+            let mods = if matches!(act, Act::Louder | Act::Softer) { CTRL_ALT } else { CTRL_ALT | ONCE };
+            if on && RegisterHotKey(hwnd, i as i32, mods, key) == 0 {
+                bad |= 1 << i
+            }
+        }
+    }
+    with(|s| s.to.send(Act::Keys(bad)).ok());
 }
 
 const CLICK: u32 = WM_APP + 1;
@@ -82,6 +115,10 @@ impl Desk {
     }
     pub fn tell(&self, s: &str) {
         self.send(Cmd::Tell(s.into()))
+    }
+    /// 打开或关掉全局快捷键，结果由 `Act::Keys` 送回
+    pub fn keys(&self, on: bool) {
+        self.send(Cmd::Keys(on))
     }
     pub fn hide_main(&self) {
         self.send(Cmd::Hide)
@@ -313,6 +350,7 @@ fn drain(hwnd: HWND) {
             Cmd::Tell(t) => {
                 put_icon(hwnd, NIM_MODIFY, Some(&t));
             }
+            Cmd::Keys(on) => set_keys(hwnd, on),
             Cmd::Hide => {
                 if let Some(h) = with(|s| s.main) {
                     unsafe {
@@ -341,6 +379,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         },
         SHOW => show_main(),
         WAKE => drain(hwnd),
+        WM_HOTKEY => {
+            if let Some(k) = KEYS.get(wp.0) {
+                with(|s| s.to.send(k.1).ok());
+            }
+        }
         WM_COMMAND => {
             let id = wp.0 & 0xffff;
             if id == OPEN {

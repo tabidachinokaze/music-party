@@ -743,6 +743,36 @@ async fn steps(b: &Api, id: &str, chat: &str, now: Option<Timeline>) -> Res<()> 
     Ok(())
 }
 
+/// 第三批用到的读取：心动模式、按歌词搜、分类歌单、云盘、足迹。只看数量，不看歌名和歌词
+async fn third(n: &str, a: &Api) {
+    println!("== {n}");
+    let love = a.my_playlists().await.map(|l| l.0.first().map_or(0, |c| c.id)).unwrap_or(0);
+    let song = a.likes().await.ok().and_then(|l| l.first().copied()).unwrap_or(0);
+    nap(500).await;
+    say("心动模式", &a.heart(song, love).await, |l| format!("{} 首，能放 {}，有封面 {}", l.len(), l.iter().filter(|s| !s.dead).count(), l.iter().filter(|s| !s.cover.is_empty()).count()));
+    nap(500).await;
+    say("云盘", &a.cloud(0).await, |c| format!("{} / {} 首，没名字 {}，没歌手 {}", c.songs.len(), c.count, c.songs.iter().filter(|s| s.name.is_empty()).count(), c.songs.iter().filter(|s| s.artist.is_empty()).count()));
+    nap(500).await;
+    say("足迹", &a.steps().await, |s| {
+        let sum = |x: &music_party::core::model::Stretch| x.each.iter().map(|d| d.1).sum::<u64>() == x.mins;
+        format!("累计 {} 小时，这周 {} 天从 {}，这个月 {} 天从 {}，合计对得上 {} {}，{} 年", s.total / 3600, s.week.each.len(), s.week.each.first().map_or("", |d| &d.0), s.month.each.len(), s.month.each.first().map_or("", |d| &d.0), sum(&s.week), sum(&s.month), s.years.len())
+    });
+    if n != "b" {
+        return;
+    }
+    for from in [0, 20] {
+        nap(600).await;
+        say("按歌词搜", &a.search("后来的我们", 5, from).await, |h| format!("{} 首，配到句子 {}，句子里有这个词 {}，总数 {}", h.songs.len(), h.words.len(), h.words.values().filter(|w| w.replace(' ', "").contains("后来的我们")).count(), h.total));
+    }
+    nap(600).await;
+    let cats = a.list_cats().await;
+    say("分类", &cats, |l| format!("{} 个，各组 {:?}", l.len(), (0..5).map(|g| l.iter().filter(|c| c.1 == g).count()).collect::<Vec<_>>()));
+    for from in [0, 30] {
+        nap(600).await;
+        say("分类歌单", &a.cat_lists("学习", from).await, |l| format!("{} 个，后面还有 {}", l.0.len(), l.1));
+    }
+}
+
 fn main() {
     let write = std::env::args().any(|a| a == "write");
     runtime().block_on(async {
@@ -768,6 +798,13 @@ fn main() {
             let (Some(a), Some(b)) = (find("a"), find("b")) else { return println!("需要两个账号") };
             say("a 发给 b", &a.send_private(b.me, "测试一下提醒").await, |_| "成功".into());
             return unread(&a, &b).await;
+        }
+        if has("third") {
+            for (n, acc) in &accounts {
+                let a = Api::new(Some(acc));
+                third(n, &a).await
+            }
+            return;
         }
         if has("people") {
             let find = |k: &str| accounts.iter().find(|a| a.0 == k).map(|(_, a)| Api::new(Some(a)));

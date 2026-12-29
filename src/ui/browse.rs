@@ -12,14 +12,14 @@ use std::{
     time::Duration,
 };
 
-/// 搜索的五类结果
-pub const TABS: [&str; 5] = ["单曲", "歌手", "专辑", "歌单", "用户"];
+/// 搜索的几类结果
+pub const TABS: [&str; 6] = ["单曲", "歌手", "专辑", "歌单", "用户", "歌词"];
 
 #[derive(Default)]
 pub struct Found {
     pub word: String,
     pub tab: usize,
-    pub hits: [Hits; 5],
+    pub hits: [Hits; 6],
 }
 #[derive(Default)]
 pub struct Hits {
@@ -43,6 +43,7 @@ impl Hits {
         let old = self.count();
         let (s, c): (HashSet<_>, HashSet<_>) = (self.got.songs.iter().map(|s| s.id).collect(), self.got.cards.iter().map(|c| c.id).collect());
         self.got.songs.extend(page.songs.into_iter().filter(|x| !s.contains(&x.id)));
+        self.got.words.extend(page.words);
         self.got.cards.extend(page.cards.into_iter().filter(|x| !c.contains(&x.id)));
         let p: HashSet<_> = self.got.people.iter().map(|f| f.uid).collect();
         self.got.people.extend(page.people.into_iter().filter(|x| !p.contains(&x.uid)));
@@ -227,6 +228,7 @@ impl Shell {
             Some(Page::User) => self.seen.last().map(|s| s.who.name.clone()).filter(|n| !n.is_empty()).unwrap_or("返回".into()),
             Some(Page::Search) => "搜索".into(),
             Some(Page::Home) => "发现".into(),
+            Some(Page::Square) => "歌单分类".into(),
             Some(Page::Room) => "房间".into(),
             Some(Page::Player) => "自己听".into(),
             Some(Page::List) => self.seen.last().and_then(|s| s.list.as_ref()).map_or("返回".into(), |l| l.card.name.clone()),

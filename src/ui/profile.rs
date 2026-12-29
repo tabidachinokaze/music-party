@@ -18,6 +18,8 @@ pub enum View {
     Albums,
     /// 收藏的歌手
     Stars,
+    /// 音乐云盘
+    Cloud,
     Rank,
     Heard,
     Follows,
@@ -72,6 +74,8 @@ pub struct Who {
     rank: [Rank; 2],
     /// 正在看的是全部，不是最近一周
     ever: bool,
+    /// 排行旁边的听歌足迹
+    steps: bool,
     /// 只看我也喜欢的
     both: bool,
     /// 右边换成别的歌时，完整的“喜欢的音乐”先放在这里
@@ -99,7 +103,7 @@ impl Shell {
     }
     /// 正显示着 `list` 里的歌
     pub(super) fn on_songs(&self) -> bool {
-        (self.page == Page::List && (self.open.0 != Kind::Artist || self.singer.part == Part::Songs)) || (self.page != Page::List && Self::holds(self.page) && matches!(self.who.view, View::Love | View::Rank))
+        (self.page == Page::List && (self.open.0 != Kind::Artist || self.singer.part == Part::Songs)) || (self.page != Page::List && Self::holds(self.page) && (self.who.view == View::Love || (self.who.view == View::Rank && !self.who.steps)))
     }
     fn love_id(&self) -> Option<u64> {
         if self.page == Page::Library { self.own.first().map(|c| c.id) } else { self.who.shelf.as_ref()?.love.as_ref().map(|c| c.id) }
@@ -251,6 +255,7 @@ impl Shell {
             View::Love => self.need_love(cx),
             View::Albums => self.load_albums(cx),
             View::Stars => self.load_stars(cx),
+            View::Cloud => self.load_cloud(true, cx),
             View::Rank => self.show_rank(cx),
             View::Heard => self.load_heard(cx),
             View::Follows | View::Fans => self.need_crowd(cx),
@@ -291,9 +296,13 @@ impl Shell {
         self.list_scroll = ScrollHandle::new();
         cx.notify()
     }
-    fn see_rank(&mut self, ever: bool, cx: &mut Context<Self>) {
-        self.who.ever = ever;
+    pub(super) fn see_rank(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.who.steps = i == 2;
         self.restart(cx);
+        if self.who.steps {
+            return self.load_steps(cx);
+        }
+        self.who.ever = i == 1;
         self.show_rank(cx)
     }
     /// 把排行放到右边；没取过就先取
@@ -518,6 +527,9 @@ impl Shell {
         if mine || !shelf?.saved.is_empty() {
             all.push((View::Saved, if brief { "收藏" } else if mine { "我的收藏" } else { "收藏的歌单" }))
         }
+        if mine {
+            all.push((View::Cloud, "云盘"))
+        }
         if mine || self.who.info.as_ref().is_some_and(|p| p.open_rank) {
             all.push((View::Rank, if brief { "排行" } else { "听歌排行" }))
         }
@@ -547,6 +559,7 @@ impl Shell {
             .pr(px(if fit.phone() { more } else { 52. + more }))
             .child(left)
             .child(div().flex_1())
+            .when(self.page == Page::Library && self.who.view == View::Love && !l.songs.is_empty(), |d| d.child(tint(ic("heart-mode", "pulse", "心动模式：从喜欢的歌出发，夹着相近的歌一直放", c(INK))).on_click(cx.listener(|t, _, _, cx| t.start_heart(cx)))))
             .when(!l.songs.is_empty(), |d| d.child(tint(ic("play-all", "play", "播放全部", c(INK))).on_click(cx.listener(move |t, _, _, cx| t.want_all((*songs).clone(), 0, rest.clone(), cx)))))
             .children(self.pick_btn(cx))
     }
@@ -579,7 +592,7 @@ impl Shell {
         let retry = |label: &'static str| div().flex().child(txt("who-retry", label).on_click(cx.listener(|t, _, _, cx| if t.page == Page::Library { t.load_own(cx) } else { t.load_who(cx) })));
         // 歌单还没取到
         let (missing, busy) = if mine { (self.own.is_empty(), self.busy.contains("own") || !self.booted) } else { (self.who.shelf.is_none(), self.who.busy) };
-        if missing && !matches!(self.who.view, View::Albums | View::Stars | View::Rank | View::Heard) {
+        if missing && !matches!(self.who.view, View::Albums | View::Stars | View::Cloud | View::Rank | View::Heard) {
             return if busy { out.child(sub("正在取…")) } else { out.child(retry("没有取到，再试一次")) };
         }
         match self.who.view {
@@ -597,10 +610,17 @@ impl Shell {
                 let bar = self.song_bar(&l, left, fit, cx);
                 out.child(bar).child(self.song_rows(&l, fit, cx))
             }
+            View::Cloud => self.cloud_body(out, fit, cx),
             View::Rank => {
                 let (ever, busy) = (self.who.ever, self.who.rank[self.who.ever as usize].busy);
                 let l = self.list.clone();
-                let left = small(vec![("rank-week", "最近一周".into(), !ever), ("rank-ever", "全部".into(), ever)], |i, t: &mut Self, cx| t.see_rank(i == 1, cx), cx);
+                let steps = mine && self.who.steps;
+                let mut kinds = vec![("rank-week", "最近一周".into(), !ever && !steps), ("rank-ever", "全部".into(), ever && !steps)];
+                if mine { kinds.push(("rank-steps", "听歌足迹".into(), steps)) }
+                let left = small(kinds, |i, t: &mut Self, cx| t.see_rank(i, cx), cx);
+                if steps {
+                    return self.steps_body(out.child(div().flex().items_center().h(px(44.)).child(left)), cx);
+                }
                 let bar = self.song_bar(&l.clone().unwrap_or_default(), left, fit, cx);
                 let out = out.child(bar);
                 match l {

@@ -67,7 +67,7 @@ impl Shell {
         let name = div().min_w_0().child(name).child(div().flex().children(who));
         let mut tools = div().flex().flex_none().gap(px(8.)).when(!away, |d| d.child(tint(ic("full", "full", "全屏看歌词", c(INK))).on_click(cx.listener(|t, _, _, cx| t.go(Page::Lyrics, cx)))))
             // 窄屏这一行还要放歌名，从托盘和设置里开
-            .when(!phone, |d| d.child(tint(ic("room-mini", "mini", "小窗模式", c(INK))).on_click(cx.listener(|t, _, _, cx| t.open_mini(cx)))));
+            .when(!phone, |d| d.child(tint(ic("room-mini", "mini", "小窗模式", c(INK))).on_click(cx.listener(|t, _, _, cx| t.open_mini(cx)))).child(self.sleep_btn("room-sleep", cx)));
         if let Some(s) = song {
             let one = s.clone();
             tools = tools
@@ -691,6 +691,7 @@ impl Shell {
                     }))),
                 )
             }
+            Dialog::Sleep => self.sleep_body(box_, title, cx),
             Dialog::Unstar => self.unstar_body(box_, title, cx),
             Dialog::Unfollow => self.unfollow_body(box_, title, cx),
             Dialog::Logout => {
@@ -712,11 +713,12 @@ impl Shell {
                 let busy = self.busy.contains("leave");
                 let mine = self.room.as_ref().map_or(0, |r| r.upcoming().filter(|p| p.by_uid == self.api.me).count());
                 let line = if mine > 0 { format!("你推的 {mine} 首歌还在排队。") } else { String::new() };
-                box_.child(title("退出一起听，开始漫游？"))
-                    .child(sub(format!("漫游是一个人听的，不能和一起听同时开着。{line}退出后，房间里的其他人照常听。")))
+                let what = if self.drift.asked { "心动模式" } else { "漫游" };
+                box_.child(title(&format!("退出一起听，开始{what}？")))
+                    .child(sub(format!("{what}是一个人听的，不能和一起听同时开着。{line}退出后，房间里的其他人照常听。")))
                     .child(div().flex().gap(px(12.))
                         .child(btn("drift-no", "留在房间", Tone::Soft).flex_1().when(!busy, |d| d.on_click(cx.listener(Self::close_dialog))))
-                        .child(btn("drift-yes", if busy { "正在退出…" } else { "退出并漫游" }, Tone::Primary).flex_1()
+                        .child(btn("drift-yes", if busy { "正在退出…" } else { if self.drift.asked { "退出并开始" } else { "退出并漫游" } }, Tone::Primary).flex_1()
                             .when(!busy, |d| d.on_click(cx.listener(|t, _, _, cx| t.leave_room(cx))))))
             }
             Dialog::Leave => {

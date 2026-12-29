@@ -15,6 +15,7 @@ impl Shell {
         let here = match self.page {
             Page::Lyrics if self.mode == Mode::Room => Page::Room,
             Page::Player | Page::Lyrics => Page::Library,
+            Page::Square => Page::Home,
             Page::List | Page::User => self.trail.iter().rev().copied().find(|p| items.iter().any(|i| i.0 == *p)).unwrap_or(Page::Home),
             p => p,
         };

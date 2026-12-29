@@ -20,6 +20,8 @@ pub struct Prefs {
     pub notify: bool,
     /// 哪些账号打开了“把听歌时长报给网易云”，默认都不报
     pub report: Vec<u64>,
+    /// 全局快捷键，默认关
+    pub keys: bool,
     /// 小窗的左上角在哪
     pub mini_at: Option<[i32; 2]>,
     /// 0 浅色，1 深色，2 跟随系统
@@ -35,7 +37,7 @@ pub struct Prefs {
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, tray: true, told: false, notify: true, report: vec![], mini_at: None, theme: 0, zoom: 100, blur: 1, veil: 1, recent: vec![], uid: String::new() }
+        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, tray: true, told: false, notify: true, report: vec![], keys: false, mini_at: None, theme: 0, zoom: 100, blur: 1, veil: 1, recent: vec![], uid: String::new() }
     }
 }
 
@@ -44,8 +46,10 @@ impl Default for Prefs {
 pub struct Kept {
     pub songs: Vec<Song>,
     pub idx: usize,
-    /// 这份队列是私人漫游
+    /// 这份队列是私人漫游或心动模式
     pub drift: bool,
+    /// 是心动模式时，依据的歌单
+    pub heart: u64,
 }
 
 /// MP_STATE 供自检使用，避免改动用户平时的状态
@@ -78,8 +82,8 @@ pub fn queue(uid: u64) -> Kept {
     k.idx = k.idx.min(k.songs.len().saturating_sub(1));
     k
 }
-pub fn save_queue(uid: u64, songs: &[Song], idx: usize, drift: bool) {
-    let _ = write(&format!("queue-{uid}.json"), &Kept { songs: songs.to_vec(), idx, drift });
+pub fn save_queue(uid: u64, songs: &[Song], idx: usize, drift: bool, heart: u64) {
+    let _ = write(&format!("queue-{uid}.json"), &Kept { songs: songs.to_vec(), idx, drift, heart });
 }
 
 /// 听过的一首歌和时间（毫秒）
@@ -132,9 +136,9 @@ mod tests {
     fn old_or_partial_files_still_load() {
         let p: Prefs = serde_json::from_str(r#"{"volume": 30, "unknown": 1}"#).unwrap();
         assert_eq!((p.volume, p.tray, p.level.as_str()), (30., true, "exhigh"));
-        assert!(p.report.is_empty(), "上报要自己打开");
+        assert!(p.report.is_empty() && !p.keys, "这两样要自己打开");
         let song = Song { id: 7, name: "歌".into(), ms: 9, ..Default::default() };
-        let k = Kept { songs: vec![song], idx: 0, drift: true };
+        let k = Kept { songs: vec![song], idx: 0, drift: true, heart: 9 };
         assert_eq!(serde_json::from_slice::<Kept>(&serde_json::to_vec(&k).unwrap()).unwrap(), k);
     }
 }

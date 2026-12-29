@@ -112,7 +112,75 @@ pub struct Hit {
     pub songs: Vec<Song>,
     pub cards: Vec<Card>,
     pub people: Vec<Friend>,
+    /// 按歌词搜时，对上的那一句
+    pub words: std::collections::HashMap<u64, String>,
     pub total: usize,
+}
+
+/// 音乐云盘的一页
+#[derive(Clone, Debug, Default)]
+pub struct CloudPage {
+    pub songs: Vec<Song>,
+    pub count: u64,
+    pub size: u64,
+    pub more: bool,
+}
+impl CloudPage {
+    pub fn parse(v: &Value) -> Self {
+        let songs = list(&v["data"]).iter().map(|x| {
+            let mut s = Song::parse(&x["simpleSong"], None);
+            // 没对上曲库的歌，名字和歌手在外面那层
+            if s.id == 0 { s.id = num(&x["songId"]) }
+            if s.name.is_empty() { s.name = text(&x["songName"]) }
+            if s.artist.is_empty() { s.artist = text(&x["artist"]) }
+            if s.album.is_empty() { s.album = text(&x["album"]) }
+            s
+        }).filter(|s| s.id != 0).collect();
+        Self { songs, count: num(&v["count"]), size: num(&v["size"]), more: v["hasMore"] == true }
+    }
+}
+
+/// 听歌足迹。接口里累计和每年是秒，每天和一段的合计是分钟
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Steps {
+    pub total: u64,
+    pub week: Stretch,
+    pub month: Stretch,
+    /// 从早到晚
+    pub years: Vec<Year>,
+}
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Stretch {
+    pub mins: u64,
+    pub days: u64,
+    /// 日期和分钟
+    pub each: Vec<(String, u64)>,
+}
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Year {
+    pub year: u64,
+    pub plays: u64,
+    pub secs: u64,
+}
+impl Stretch {
+    pub fn parse(v: &Value) -> Self {
+        let b = &v["data"]["listenTimeDistributionBlock"];
+        Self { mins: num(&b["playDuration"]), days: num(&b["listenDays"]), each: list(&b["durationDetails"]).iter().map(|d| (text(&d["period"]), num(&d["duration"]))).collect() }
+    }
+}
+impl Year {
+    pub fn many(v: &Value) -> Vec<Self> {
+        let mut l: Vec<_> = list(&v["data"]["yearItems"]).iter().map(|y| Self { year: num(&y["year"]), plays: num(&y["playNum"]), secs: num(&y["playDuration"]) }).collect();
+        l.sort_by_key(|y| y.year);
+        l
+    }
+}
+/// 对上的几句里，挑真的有这个词的那一句；没有就用第一句
+pub fn line_with(lines: &str, word: &str) -> String {
+    let plain = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();
+    let want = plain(word);
+    let mut all = lines.lines().map(str::trim).filter(|l| !l.is_empty());
+    all.clone().find(|l| plain(l).contains(&want)).or_else(|| all.next()).unwrap_or_default().into()
 }
 
 /// 名单里的一个人，以及我和这个人的关系

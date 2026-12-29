@@ -188,8 +188,10 @@ fn falls_back(e: &Error) -> bool {
     !matches!(e, Error::Login | Error::Risk(1..))
 }
 
-/// 搜索每页几个：单曲、歌手、专辑、歌单、用户
-pub const PER_PAGE: [usize; 5] = [40, 24, 24, 24, 30];
+/// 搜索每页几个：单曲、歌手、专辑、歌单、用户、歌词
+pub const PER_PAGE: [usize; 6] = [40, 24, 24, 24, 30, 20];
+/// 分类里的歌单每页几个
+pub const LISTS: usize = 30;
 /// 歌手的歌曲、专辑每页几个
 pub const SONGS: usize = 100;
 pub const ALBUMS: usize = 30;
@@ -687,8 +689,59 @@ impl Api {
             r => r.map(drop),
         }
     }
-    /// 搜索的一页。`tab`：0 单曲、1 歌手、2 专辑、3 歌单、4 用户
+    /// 按一句歌词找歌
+    async fn by_words(&self, kw: &str, offset: usize) -> Res<Hit> {
+        let size = PER_PAGE[5];
+        let v = self.call_by(CryptoType::Weapi, "/api/search/resource/lyric", json!({"keyword": kw, "limit": size.to_string(), "offset": offset.to_string()})).await?;
+        let (d, mut hit) = (&v["data"], Hit::default());
+        for x in d["resources"].as_array().into_iter().flatten() {
+            let s = Song::parse(&x["song"], None);
+            if s.id != 0 {
+                hit.words.insert(s.id, line_with(&text(&x["matchedLyric"]), kw));
+                hit.songs.push(s)
+            }
+        }
+        // 返回里的 more 一直是 false，后面有没有只能看总数
+        hit.total = num(&d["totalCount"]) as usize;
+        Ok(hit)
+    }
+    /// 歌单的全部分类和所属的组：0 语种、1 风格、2 场景、3 情感、4 主题
+    pub async fn list_cats(&self) -> Res<Vec<(String, usize)>> {
+        let v = self.call("/api/playlist/catalogue", json!({})).await?;
+        Ok(v["sub"].as_array().into_iter().flatten().map(|c| (text(&c["name"]), num(&c["category"]) as usize)).filter(|c| !c.0.is_empty()).collect())
+    }
+    /// 一个分类里的热门歌单，和后面还有没有
+    pub async fn cat_lists(&self, cat: &str, offset: usize) -> Res<(Vec<Card>, bool)> {
+        let v = self.call_by(CryptoType::Weapi, "/api/playlist/list", json!({"cat": cat, "order": "hot", "limit": LISTS, "offset": offset, "total": true})).await?;
+        Ok((Card::many(&v["playlists"], |c| format!("{} 首", num(&c["trackCount"]))), v["more"] == true))
+    }
+    pub async fn cloud(&self, offset: usize) -> Res<CloudPage> {
+        Ok(CloudPage::parse(&self.call_by(CryptoType::Weapi, "/api/v1/cloud/get", json!({"limit": 200, "offset": offset})).await?))
+    }
+    /// 听歌足迹：累计、这周、这个月、每年
+    pub async fn steps(&self) -> Res<Steps> {
+        const AT: &str = "/api/content/activity/listen/data";
+        let part = |kind: &'static str| async move { self.call(&format!("{AT}/realtime/report"), json!({"type": kind})).await };
+        #[cfg_attr(not(any(test, feature = "shot")), allow(unused_mut))]
+        let mut week = Stretch::parse(&part("week").await?);
+        // 演示数据只有一个月的，取最后几天当作这周
+        #[cfg(any(test, feature = "shot"))]
+        if self.offline {
+            week.each.drain(..week.each.len().saturating_sub(4));
+            (week.mins, week.days) = (week.each.iter().map(|d| d.1).sum(), 4)
+        }
+        Ok(Steps {
+            total: num(&self.listened().await?["totalDuration"]),
+            week,
+            month: Stretch::parse(&part("month").await?),
+            years: Year::many(&self.call(&format!("{AT}/year/report"), json!({})).await?),
+        })
+    }
+    /// 搜索的一页。`tab`：0 单曲、1 歌手、2 专辑、3 歌单、4 用户、5 歌词
     pub async fn search(&self, kw: &str, tab: usize, offset: usize) -> Res<Hit> {
+        if tab == 5 {
+            return self.by_words(kw, offset).await;
+        }
         let (kind, list, count) = [(1, "songs", "songCount"), (100, "artists", "artistCount"), (10, "albums", "albumCount"), (1000, "playlists", "playlistCount"), (1002, "userprofiles", "userprofileCount")][tab];
         let v = self.call("/api/cloudsearch/pc", json!({"s": kw, "type": kind, "limit": PER_PAGE[tab], "offset": offset, "total": true})).await?;
         let (r, mut hit) = (&v["result"], Hit::default());
@@ -832,6 +885,11 @@ impl Api {
             songs.iter_mut().for_each(|s| s.id += n)
         }
         Ok(songs)
+    }
+    /// 心动模式：从喜欢的一首出发，夹着喜欢的和相近的歌，一次给一百多首
+    pub async fn heart(&self, song: u64, list: u64) -> Res<Vec<Song>> {
+        let v = self.call("/api/playmode/intelligence/list", json!({"songId": song, "type": "fromPlayOne", "playlistId": list, "startMusicId": song, "count": 1})).await?;
+        Ok(v["data"].as_array().into_iter().flatten().map(|x| Song::parse(&x["songInfo"], None)).filter(|s| s.id != 0).collect())
     }
     /// 告诉网易云不喜欢这首，以后少推荐。`at` 为听到第几秒
     pub async fn roam_dislike(&self, id: u64, at: u64) -> Res<()> {
@@ -1317,6 +1375,29 @@ fn play_log(id: u64, secs: u64, done: bool) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn third_batch_reads() {
+        let a = Api::demo();
+        runtime().block_on(async {
+            assert!(a.heart(1, 2).await.unwrap().len() > 5);
+            let h = a.search("纸 飞机", 5, 0).await.unwrap();
+            assert!(!h.songs.is_empty() && h.songs.iter().all(|s| h.words[&s.id].contains("纸飞机")));
+            let c = a.cloud(0).await.unwrap();
+            let last = c.songs.last().unwrap();
+            assert_eq!((c.songs.len(), last.name.as_str(), last.artist.as_str(), last.dead), (6, "河边录音 03", "未知歌手", false));
+            let t = a.steps().await.unwrap();
+            assert_eq!((t.week.each.len(), t.month.days, t.years[0].year, t.years.last().unwrap().year), (4, 27, 2022, 2026));
+            assert!(a.list_cats().await.unwrap().iter().any(|c| c == &("学习".to_string(), 2)));
+            assert!(!a.cat_lists("学习", 0).await.unwrap().0.is_empty());
+        })
+    }
+    #[test]
+    fn picks_the_matching_line() {
+        assert_eq!(line_with("one\n Hello World \ntwo", "hello world"), "Hello World");
+        assert_eq!(line_with("\n一句\n二句", "没有"), "一句");
+        assert_eq!(line_with("", "x"), "");
+    }
 
     #[test]
     fn play_log_tells_the_truth() {

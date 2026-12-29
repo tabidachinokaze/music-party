@@ -1,4 +1,5 @@
 //! 私人漫游：不用选歌，按口味一直放下去。后面快没歌时自己再取几首；放别的列表就算退出。
+//! 心动模式走同一条路，只是从喜欢的歌出发。
 use super::widgets::px;
 use super::{shell::*, widgets::*};
 use crate::core::{api::Res, model::Song};
@@ -12,6 +13,10 @@ const PAST: usize = 60;
 pub struct Drift {
     pub on: bool,
     pub busy: bool,
+    /// 是心动模式时，依据的歌单；漫游为 0
+    pub heart: u64,
+    /// 最近一次要开始的是心动模式
+    pub asked: bool,
     /// 后面没歌了，取到就接着放
     waiting: bool,
     retry_at: Option<Instant>,
@@ -20,7 +25,7 @@ pub struct Drift {
 }
 impl Drift {
     pub fn reset(&mut self, on: bool) {
-        *self = Self { on, turn: self.turn + 1, ..Default::default() }
+        *self = Self { on, turn: self.turn + 1, asked: self.asked, ..Default::default() }
     }
 }
 
@@ -44,8 +49,36 @@ impl Shell {
         self.drift.on && self.mode == Mode::Solo
     }
 
+    pub(super) fn hearting(&self) -> bool {
+        self.drifting() && self.drift.heart > 0
+    }
+    /// 从哪首出发：正在放的是喜欢的就用它，不然从喜欢的里随便挑一首
+    fn heart_seed(&self) -> Option<u64> {
+        let now = self.now().map(|s| s.id).filter(|i| self.mode == Mode::Solo && self.likes.contains(i));
+        now.or_else(|| self.likes.iter().nth(rand::random::<u32>() as usize % self.likes.len().max(1)).copied())
+    }
+    fn drift_songs(&self, heart: u64, seed: u64) -> impl Future<Output = Res<Vec<Song>>> + 'static {
+        let a = self.api.clone();
+        async move { if heart > 0 { a.heart(seed, heart).await } else { a.roam().await } }
+    }
+    pub(super) fn stop_heart(&mut self, cx: &mut Context<Self>) {
+        self.end_drift();
+        self.tell("已退出心动模式，队列还在", cx)
+    }
+
     pub(super) fn start_drift(&mut self, cx: &mut Context<Self>) {
-        if self.drifting() && self.now().is_some() {
+        self.begin(false, cx)
+    }
+    pub(super) fn start_heart(&mut self, cx: &mut Context<Self>) {
+        self.begin(true, cx)
+    }
+    fn begin(&mut self, heart: bool, cx: &mut Context<Self>) {
+        let list = if heart { self.own.first().map_or(0, |c| c.id) } else { 0 };
+        let seed = if heart { self.heart_seed().unwrap_or(0) } else { 0 };
+        if heart && (list == 0 || seed == 0) {
+            return self.tell(if self.booted { "先喜欢几首歌，才能从它们出发" } else { "正在取你喜欢的歌，稍等一下" }, cx);
+        }
+        if self.drifting() && self.hearting() == heart && self.now().is_some() {
             if !self.playing {
                 self.toggle(cx)
             }
@@ -53,18 +86,18 @@ impl Shell {
         }
         // 漫游和一起听只能选一个：先退房
         if self.room.is_some() {
-            self.dialog = Some(Dialog::LeaveToDrift);
+            (self.drift.asked, self.dialog) = (heart, Some(Dialog::LeaveToDrift));
             return cx.notify();
         }
         if self.entry.busy() || self.busy.contains("create") {
-            return self.tell("正在进房间，取消后才能漫游", cx);
+            return self.tell("正在进房间，取消后再试", cx);
         }
         if self.drift.busy {
             return;
         }
-        self.drift.busy = true;
-        let (a, turn, seq) = (self.api.clone(), self.drift.turn, self.seq);
-        self.run(cx, async move { a.roam().await }, move |t, r, cx| {
+        (self.drift.busy, self.drift.asked) = (true, heart);
+        let (turn, seq) = (self.drift.turn, self.seq);
+        self.run(cx, self.drift_songs(list, seed), move |t, r, cx| {
             if t.drift.turn != turn {
                 return;
             }
@@ -80,8 +113,21 @@ impl Shell {
             if songs.is_empty() {
                 return t.tell("这次没有取到歌，稍后再试", cx);
             }
-            t.play_list(songs, 0, cx);
-            t.drift.on = true
+            match t.now().cloned().filter(|s| heart && t.mode == Mode::Solo && s.id == seed) {
+                // 从正在放的这首出发，不打断它
+                Some(cur) => {
+                    (t.wiped, t.ups, t.aside_n) = (None, 0, 60);
+                    t.follow.clear();
+                    t.tail = None;
+                    t.drift.reset(false);
+                    (t.queue, t.idx) = (vec![cur], 0);
+                    join(&mut t.queue, &mut t.idx, songs);
+                    if !t.playing { t.toggle(cx) }
+                    t.tell("心动模式开始了，后面换成了相近的歌", cx)
+                }
+                None => t.play_list(songs, 0, cx),
+            }
+            (t.drift.on, t.drift.heart) = (true, list)
         });
         cx.notify()
     }
@@ -100,9 +146,10 @@ impl Shell {
         if !self.drifting() || !self.playing || d.busy || self.queue.len() > self.idx + 2 || d.retry_at.is_some_and(|t| Instant::now() < t) {
             return;
         }
-        let (a, turn) = (self.api.clone(), d.turn);
+        let (turn, heart) = (d.turn, d.heart);
+        let seed = if heart > 0 { self.heart_seed().unwrap_or(0) } else { 0 };
         self.drift.busy = true;
-        self.run(cx, async move { a.roam().await }, move |t, r, cx| {
+        self.run(cx, self.drift_songs(heart, seed), move |t, r, cx| {
             if t.drift.turn == turn {
                 t.drift.busy = false;
                 t.drifted(r, cx)
@@ -151,7 +198,7 @@ impl Shell {
 
     /// 不喜欢：马上换下一首，并告诉网易云以后少推荐
     pub(super) fn dislike(&mut self, cx: &mut Context<Self>) {
-        let Some(s) = self.now().cloned().filter(|_| self.drifting()) else { return };
+        let Some(s) = self.now().cloned().filter(|_| self.drifting() && !self.hearting()) else { return };
         let (a, id, at, i) = (self.api.clone(), s.id, self.position() / 1000, self.idx);
         let more = i + 1 < self.queue.len();
         self.drift_step(1, cx);
@@ -185,11 +232,13 @@ impl Shell {
             }
         };
         let (title, note) = match &song {
-            Some(s) => (s.name.clone(), format!("私人漫游，{}", s.artist)),
+            Some(s) => (s.name.clone(), format!("{}，{}", if self.hearting() { "心动模式" } else { "私人漫游" }, s.artist)),
             None if led => ("一直放下去".into(), "不用选歌，按你的口味推荐。".into()),
             None => ("私人漫游".into(), "不用选歌，按你的口味一直放下去。".into()),
         };
-        let label = if song.is_some() { "打开播放页" } else if self.drift.busy { "正在取歌…" } else { "开始漫游" };
+        let label = if song.is_some() { "打开播放页" } else if self.drift.busy && !self.drift.asked { "正在取歌…" } else { "开始漫游" };
+        let open = song.is_some();
+        let beat = if self.drift.busy && self.drift.asked { "正在取歌…" } else { "心动模式" };
         let text = div()
             .flex_1()
             .min_w_0()
@@ -200,7 +249,13 @@ impl Shell {
             .when(led, |d| d.child(div().h(px(34.)).flex().items_center().child(sub("私人漫游"))))
             .child(div().w_full().text_size(px(22.)).font_weight(FontWeight::BOLD).truncate().child(title))
             .child(sub(note).w_full().truncate())
-            .child(btn("drift", label, Tone::Plain).on_click(cx.listener(|t, _, _, cx| t.start_drift(cx))));
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(btn("drift", label, Tone::Plain).on_click(cx.listener(|t, _, _, cx| if t.drifting() { t.go(Page::Player, cx) } else { t.start_drift(cx) })))
+                    .when(!open, |d| d.child(btn("heart", beat, Tone::Plain).on_click(cx.listener(|t, _, _, cx| t.start_heart(cx))))),
+            );
         (art, text)
     }
 }

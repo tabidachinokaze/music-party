@@ -30,6 +30,7 @@ impl Render for Shell {
             Page::Search => self.search_page(fit, window, cx),
             Page::Library | Page::User => self.who_page(fit, cx),
             Page::List => self.list_page(fit, cx),
+            Page::Square => self.square_page(fit, cx),
             Page::Player => self.player(fit, cx),
             Page::Messages => self.messages(fit, cx),
             Page::Settings => self.settings(fit, cx),
@@ -95,7 +96,7 @@ pub(super) fn room_below(fit: Fit) -> f32 {
 pub(super) fn body(id: &'static str, fit: Fit, gap: f32) -> Stateful<Div> {
     div().id(id).size_full().overflow_y_scroll().px(px(fit.pad)).pt(px(if fit.phone() { 16. } else { 28. })).pb(px(if fit.phone() { 160. } else { 132. })).flex().flex_col().gap(px(gap))
 }
-fn top() -> Div {
+pub(super) fn top() -> Div {
     div().flex().flex_none().items_center().gap(px(12.)).min_h(px(48.))
 }
 fn hd(title: impl Into<SharedString>) -> Div {
@@ -138,6 +139,8 @@ impl Shell {
                 }
             }));
         let label = if dead { Some("暂无音源") } else if s.trial { Some("仅试听") } else { None };
+        // 按歌词搜到的，多一行对上的那句
+        let line = (key == "lyric").then(|| self.found.hits[5].got.words.get(&s.id)).flatten().filter(|l| !l.is_empty()).map(|l| sub(l.clone()).truncate());
         let anchor = self.anchor.clone().filter(|_| key == "heard" && self.now().is_some_and(|n| n.id == s.id));
         // 房间正在放的也标出来
         let here = self.now().is_some_and(|n| n.id == s.id);
@@ -146,7 +149,8 @@ impl Shell {
                 .flex_1()
                 .min_w_0()
                 .child(div().flex().items_center().gap(px(8.)).child(div().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(s.name.clone())).children(label.map(tag)))
-                .child(div().flex().child(self.singers(format!("{key}-ar{i}"), &s.singers(), "", 12., cx))),
+                .child(div().flex().child(self.singers(format!("{key}-ar{i}"), &s.singers(), "", 12., cx)))
+                .children(line),
         );
         if !compact && !fit.two() {
             let id = s.album_id;
@@ -223,7 +227,7 @@ impl Shell {
         }
         let recs: Vec<_> = self.recs.iter().take(if fit.two() { 8 } else { 12 }).cloned().collect();
         if !recs.is_empty() {
-            page = page.child(div().flex_none().child(hd("推荐歌单").mb(px(6.))).child(self.grid("rec", &recs, fit, Kind::List, cx)));
+            page = page.child(div().flex_none().child(hd("推荐歌单").mb(px(6.)).child(div().flex_1()).child(txt("square", "按场景和心情找").on_click(cx.listener(|t, _, _, cx| t.open_square(cx))))).child(self.grid("rec", &recs, fit, Kind::List, cx)));
         }
         let tops: Vec<_> = self.tops.iter().take(6).cloned().collect();
         if !tops.is_empty() {
@@ -310,7 +314,7 @@ impl Shell {
             return outer.child(page.child(if busy { sub("正在找…") } else { div().flex().child(retry("没有取到，再试一次".into())) })).into_any_element();
         }
         if got.songs.is_empty() && got.cards.is_empty() && got.people.is_empty() {
-            return outer.child(page.child(div().child(div().text_size(px(17.)).font_weight(FontWeight::BOLD).child(format!("没有找到“{}”", self.found.word))).child(sub(if tab == 4 { "检查一下昵称有没有写错。" } else { "检查一下错别字，或换成歌手名试试。" })))).into_any_element();
+            return outer.child(page.child(div().child(div().text_size(px(17.)).font_weight(FontWeight::BOLD).child(format!("没有找到“{}”", self.found.word))).child(sub(if tab == 4 { "检查一下昵称有没有写错。" } else if tab == 5 { "换一句，或只写其中几个字试试。" } else { "检查一下错别字，或换成歌手名试试。" })))).into_any_element();
         }
         let next = self.end("more-hits", end, |t, cx| t.more_hits(cx), cx);
         let hits = match tab {
@@ -318,6 +322,13 @@ impl Shell {
             1 => self.grid("ar", &got.cards, fit, Kind::Artist, cx),
             2 => self.grid("al", &got.cards, fit, Kind::Album, cx),
             4 => self.people("us", &got.people, cx),
+            5 => {
+                let (songs, mut rows) = (Arc::new(got.songs.clone()), div().flex().flex_col());
+                for i in 0..songs.len() {
+                    rows = rows.child(self.track("lyric", &songs, i, false, fit, cx))
+                }
+                rows
+            }
             _ => self.grid("pl", &got.cards, fit, Kind::List, cx),
         };
         outer.child(page.child(div().flex_none().child(hits).children(next))).into_any_element()
@@ -503,12 +514,14 @@ impl Shell {
             Repeat::Shuffle => ("shuffle", "随机播放，点一下换成顺序播放"),
         };
         let (push, one, fav) = (s.clone(), s.clone(), s.clone());
+        // 封面缩得再小，也要放得下那一行图标
+        let least = w.max(if fit.two() { 320. } else { 240. });
         // 播放方式、全屏歌词、译文；右栏收起来时，它的三个入口也排在这一行
         let mut tools = div()
             .flex()
             .mt(px(-6.))
             .when_else(fit.two(), |d| d.justify_between(), |d| d.gap(px(8.)))
-            .child(if self.drifting() { tint(ic("dislike", "dislike", "不喜欢，换一首", c(INK))).on_click(cx.listener(|t, _, _, cx| t.dislike(cx))) } else { tint(ic("mode", mark, mode, c(INK))).on_click(cx.listener(|t, _, _, cx| {
+            .child(if self.hearting() { tint(ic("heart-off", "pulse", "正在心动模式，点一下退出", c(0x8A4A12))).on_click(cx.listener(|t, _, _, cx| t.stop_heart(cx))) } else if self.drifting() { tint(ic("dislike", "dislike", "不喜欢，换一首", c(INK))).on_click(cx.listener(|t, _, _, cx| t.dislike(cx))) } else { tint(ic("mode", mark, mode, c(INK))).on_click(cx.listener(|t, _, _, cx| {
                 t.repeat = match t.repeat {
                     Repeat::All => Repeat::One,
                     Repeat::One => Repeat::Shuffle,
@@ -526,7 +539,8 @@ impl Shell {
             .child(tint(ic("trans", "trans", if self.translate { "隐藏译文" } else { "显示译文" }, c(if self.translate { 0x8A4A12 } else { INK }))).on_click(cx.listener(|t, _, _, cx| {
                 t.translate = !t.translate;
                 cx.notify()
-            })));
+            })))
+            .child(self.sleep_btn("p-sleep", cx));
         if fit.two() {
             for (k, mark, label) in [(Side::Next, "list", "接下来"), (Side::Comments, "note", "评论"), (Side::Similar, "alike", "相似歌曲")] {
                 tools = tools.child(tint(ic(("side", k as usize), mark, label, c(INK))).on_click(cx.listener(move |t, _, _, cx| {
@@ -539,7 +553,7 @@ impl Shell {
         let left = div()
             .flex_none()
             // 和封面同宽；封面收得很小时，仍放得下一排七个按钮
-            .when_else(fit.phone(), |d| d.w_full(), |d| d.w(px(w.max(if fit.two() { 280. } else { 240. }))))
+            .when_else(fit.phone(), |d| d.w_full(), |d| d.w(px(least)))
             .flex()
             .flex_col()
             .gap(px(12.))
@@ -569,7 +583,7 @@ impl Shell {
             left
         } else {
             let gap = if fit.two() { 36. } else { gap };
-            let words_w = fit.inner - w.max(240.) - gap - if fit.two() { 0. } else { side + gap };
+            let words_w = fit.inner - least - gap - if fit.two() { 0. } else { side + gap };
             // 封面在正中，两边的歌词和右栏上下一样高
             let words = self.words(words_w, tall - 16., LYRIC, cx);
             let tri = div().flex().flex_none().items_center().h(px(tall)).gap(px(gap)).child(left).child(div().flex_1().min_w_0().h_full().pt(px(8.)).child(words));
@@ -577,7 +591,7 @@ impl Shell {
         };
         let mut page = div().size_full().px(px(fit.pad)).pt(px(if fit.phone() { 16. } else { 28. })).pb(px(if fit.phone() { 144. } else { 120. })).flex().flex_col();
         if !fit.phone() {
-            page = page.child(top().child(if self.drifting() { div().child(h1("私人漫游")).child(sub("按你的口味一直放下去")) } else { div().child(h1("自己听")).child(sub(format!("列表里有 {} 首", self.queue.len()))) }));
+            page = page.child(top().child(if self.hearting() { div().child(h1("心动模式")).child(sub("从你喜欢的歌出发，夹着相近的歌")) } else if self.drifting() { div().child(h1("私人漫游")).child(sub("按你的口味一直放下去")) } else { div().child(h1("自己听")).child(sub(format!("列表里有 {} 首", self.queue.len()))) }));
         }
         page = page.child(div().flex_1()).child(tri).child(div().flex_1());
         page.into_any_element()
@@ -729,7 +743,10 @@ impl Shell {
         let play = div().flex_1().min_w(px(280.)).child(hd("播放")).child(div().text_size(px(14.)).font_weight(FontWeight::MEDIUM).child("音质")).child(q).child(sub("高音质需要账号有相应权限。")).children(vol).child(div().mt(px(16.)).flex().child(txt("set-tr", if self.translate { "歌词译文：显示" } else { "歌词译文：不显示" }).on_click(cx.listener(|t, _, _, cx| {
             t.translate = !t.translate;
             cx.notify()
-        })))).child(div().flex().child(txt("set-mini", "切换到小窗模式").on_click(cx.listener(|t, _, _, cx| t.open_mini(cx))))).child(
+        })))).child(div().flex().child(txt("set-mini", "切换到小窗模式").on_click(cx.listener(|t, _, _, cx| t.open_mini(cx))))).child(div().flex().child(txt("set-sleep", self.sleep_left().map_or("定时关闭".into(), |l| format!("定时关闭：{l}"))).on_click(cx.listener(|t, _, _, cx| {
+            t.dialog = Some(Dialog::Sleep);
+            cx.notify()
+        })))).child(
             div()
                 .id("set-tray")
                 .role(Role::CheckBox)
@@ -761,7 +778,7 @@ impl Shell {
                     t.notify = !t.notify;
                     cx.notify()
                 })),
-        ).child(self.report_setting(cx));
+        ).child(self.keys_setting(cx)).child(self.report_setting(cx));
         let look = self.look_settings(cx);
         body("settings", fit, 20.)
             .child(self.back_link(cx))
