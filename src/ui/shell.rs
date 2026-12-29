@@ -24,7 +24,7 @@ use super::{
     talk::{Person, Stickers},
 };
 use gpui_kit::component::{
-    input::{InputEvent, InputState},
+    input::{InputEvent, InputState, TextareaState},
     slider::{SliderEvent, SliderState},
 };
 use gpui_kit::{prelude::*, *};
@@ -82,6 +82,8 @@ pub enum Dialog {
     Risk,
     Add,
     NewList,
+    EditList,
+    DropList,
     Logout,
     Unlike,
     Unfollow,
@@ -168,6 +170,7 @@ pub struct Shell {
     /// 等确认取消喜欢的歌
     pub unlike: Option<Song>,
     pub notes: Notes,
+    pub hints: super::browse::Hints,
     pub note_in: Entity<InputState>,
     /// 正在单独看哪首歌的评论；播放页原来的先放在 `notes_kept`
     pub note_of: Option<Song>,
@@ -191,6 +194,7 @@ pub struct Shell {
     pub add_at: u64,
     pub add_in: Entity<InputState>,
     pub name_in: Entity<InputState>,
+    pub about_in: Entity<TextareaState>,
     pub making: Making,
     /// 正在整理打开的歌单
     pub tidy: Option<Tidy>,
@@ -215,6 +219,7 @@ pub struct Shell {
     pub room_checked: bool,
     pub room_song: Option<Song>,
     pub talks: Vec<Talk>,
+    pub past: super::past::Past,
     pub tab: Tab,
     pub side: Side,
     pub drawer: bool,
@@ -278,7 +283,7 @@ pub struct Shell {
     pub shown: usize,
     pub chat_scroll: ScrollHandle,
     pub dm_scroll: ScrollHandle,
-    epoch: u64,
+    pub(super) epoch: u64,
     /// 下次查看房间的时间
     beat_at: Instant,
     /// 上次定时查询的时刻与服务器给的间隔
@@ -325,6 +330,7 @@ pub struct Shell {
     kept: u64,
     pub(super) audio: Audio,
     ended: u64,
+    deaf: bool,
     pub(super) seq: u64,
     pub covers: HashMap<String, Option<PathBuf>>,
     pub busy: HashSet<String>,
@@ -378,6 +384,7 @@ impl Shell {
         let seed_in = input("搜歌名或歌手", window, cx);
         let add_in = input("找歌单", window, cx);
         let name_in = input("给歌单起个名字", window, cx);
+        let about_in = cx.new(|cx| TextareaState::new(window, cx).auto_grow(4, 8).placeholder("写几句简介，可以留空"));
         let note_in = input("写评论，大家都能看到", window, cx);
         let vol = cx.new(|_| SliderState::new().min(0.).max(100.).step(1.).default_value(prefs.volume));
         let seek = cx.new(|_| SliderState::new().min(0.).max(1000.).step(1.).default_value(0.));
@@ -389,10 +396,11 @@ impl Shell {
                 }
                 async {}
             }),
-            cx.subscribe_in(&kw, window, |t, s, e: &InputEvent, _, cx| {
-                if let InputEvent::PressEnter { .. } = e {
-                    let w = s.read(cx).value().to_string();
-                    t.search(w, cx)
+            cx.subscribe_in(&kw, window, |t, _, e: &InputEvent, w, cx| {
+                match e {
+                    InputEvent::PressEnter { .. } => t.search_typed(w, cx),
+                    InputEvent::Change => t.typed(cx),
+                    _ => {}
                 }
             }),
             cx.subscribe_in(&pick, window, |t, s, e: &InputEvent, _, cx| {
@@ -401,7 +409,7 @@ impl Shell {
                     t.find_picks(w, cx)
                 }
             }),
-            cx.subscribe(&name_in, |t, _, e: &InputEvent, cx| if let InputEvent::PressEnter { .. } = e { t.make_list(cx) }),
+            cx.subscribe(&name_in, |t, _, e: &InputEvent, cx| if let InputEvent::PressEnter { .. } = e { t.name_entered(cx) }),
             cx.subscribe(&add_in, |_, _, e: &InputEvent, cx| if let InputEvent::Change = e { cx.notify() }),
             cx.subscribe(&link, |t, s, e: &InputEvent, cx| {
                 if let InputEvent::Change = e {
@@ -496,6 +504,7 @@ impl Shell {
             over: None,
             unlike: None,
             notes: Notes::default(),
+            hints: Default::default(),
             note_in,
             note_of: None,
             notes_kept: Notes::default(),
@@ -512,6 +521,7 @@ impl Shell {
             add_at: 0,
             add_in,
             name_in,
+            about_in,
             making: Making::default(),
             tidy: None,
             anchor: None,
@@ -529,6 +539,7 @@ impl Shell {
             room_checked: false,
             room_song: None,
             talks: vec![],
+            past: Default::default(),
             tab: Tab::Queue,
             side: Side::Next,
             drawer: false,
@@ -613,6 +624,7 @@ impl Shell {
             kept: 0,
             audio: Audio::new(quiet()),
             ended: 0,
+            deaf: false,
             seq: 0,
             covers: HashMap::new(),
             busy: HashSet::new(),
@@ -754,6 +766,14 @@ impl Shell {
                         "newadd" => {
                             t.making.then_add = true;
                             t.dialog = Some(Dialog::NewList)
+                        }
+                        "drop" => t.dialog = Some(Dialog::DropList),
+                        #[cfg(feature = "shot")]
+                        "long-room" => {
+                            crate::core::api::LONG.store(true, std::sync::atomic::Ordering::Relaxed);
+                            t.forget_past();
+                            if let Some(r) = &mut t.room { r.played.clear() }
+                            t.refresh_room(cx)
                         }
                         "logout" => t.dialog = Some(Dialog::Logout),
                         "unlike" => t.like(&t.daily[0].clone(), cx),
@@ -1237,6 +1257,11 @@ impl Shell {
             self.hush();
             self.tell("没能播放这首歌，请检查声音设备", cx);
         }
+        let deaf = self.audio.deaf();
+        if deaf != self.deaf {
+            self.deaf = deaf;
+            self.tell(if deaf { "声音设备断开了，接上后会接着放" } else { "声音设备接上了" }, cx)
+        }
         // 与房间差得明显才纠正，避免频繁跳动
         if self.mode == Mode::Room && self.playing && !self.loading && n % 8 == 0 && !quiet() {
             let at = self.position();
@@ -1380,10 +1405,10 @@ impl Shell {
             (t.total_ms > 0 && t.position(Instant::now()) + 15_000 > t.total_ms && t.biz_id != self.checked_for).then(|| (r.id.clone(), t.biz_id))
         }) {
             self.checked_for = biz;
-            let (a, epoch) = (self.api.clone(), self.epoch);
-            self.run(cx, async move { a.queue(&id).await }, move |t, q, _| {
-                if let (true, Ok(q), Some(r)) = (t.epoch == epoch, q, &mut t.room) {
-                    r.queue = q
+            let (a, epoch, want) = (self.api.clone(), self.epoch, self.queue_want());
+            self.run(cx, async move { a.queue(&id, want).await }, move |t, q, _| {
+                if t.epoch == epoch {
+                    t.set_queue(q)
                 }
             });
         }
@@ -1599,7 +1624,7 @@ impl Shell {
         self.entry_note.clear();
         if self.dialog == Some(Dialog::ScanInvite) { self.dialog = None; }
         self.epoch += 1;
-        self.talks.clear();
+        self.forget_past();
         self.lit.clear();
         (self.talked, self.person) = (None, None);
         self.end_drift();
@@ -1736,7 +1761,7 @@ impl Shell {
         (self.live, self.look) = (None, None);
         self.room = None;
         self.room_song = None;
-        self.talks.clear();
+        self.forget_past();
         self.lit.clear();
         (self.talked, self.person, self.smiling) = (None, None, false);
         self.dialog = None;
@@ -1791,15 +1816,15 @@ impl Shell {
 
     pub fn refresh_room(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.room.as_ref().map(|r| r.id.clone()) else { return };
-        let (a, epoch) = (self.api.clone(), self.epoch);
-        let fut = async move { (a.queue(&id).await, a.members(&id).await, a.talks(&id).await, a.played(&id).await, a.room().await) };
+        let (a, epoch, want) = (self.api.clone(), self.epoch, self.queue_want());
+        let fut = async move { (a.queue(&id, want).await, a.members(&id).await, a.talks(&id, "").await, a.played(&id).await, a.room().await) };
         self.run(cx, fut, move |t, (q, m, c, p, snap), cx| {
             if t.epoch != epoch {
                 return;
             }
+            t.set_queue(q);
+            t.set_played(p);
             let Some(room) = &mut t.room else { return };
-            if let Ok(q) = q { room.queue = q }
-            if let Ok(p) = p { room.played = p }
             if let Ok(m) = m {
                 room.members = m;
             }
@@ -1817,17 +1842,17 @@ impl Shell {
     /// 只看队列和聊天，比整体刷新少三次请求
     fn refresh_talk(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.room.as_ref().map(|r| r.id.clone()) else { return };
-        let (a, epoch) = (self.api.clone(), self.epoch);
-        self.run(cx, async move { (a.queue(&id).await, a.talks(&id).await) }, move |t, (q, c), cx| {
+        let (a, epoch, want) = (self.api.clone(), self.epoch, self.queue_want());
+        self.run(cx, async move { (a.queue(&id, want).await, a.talks(&id, "").await) }, move |t, (q, c), cx| {
             if t.epoch == epoch {
-                if let (Ok(q), Some(r)) = (q, &mut t.room) { r.queue = q }
+                t.set_queue(q);
                 t.set_talks(c, cx)
             }
         });
     }
-    /// 有新消息时滚到底
-    fn set_talks(&mut self, c: Res<Vec<Talk>>, cx: &mut Context<Self>) {
-        let Ok(c) = c else { return };
+    /// 有新消息时滚到底；正往前翻着就不动，除非是自己发的
+    fn set_talks(&mut self, c: Res<(Vec<Talk>, Option<String>)>, cx: &mut Context<Self>) {
+        let Ok((c, at)) = c else { return };
         // 进房时已有的不提醒
         let (last, me) = (c.last().map_or(0, |t| t.time), self.api.me);
         if let Some(from) = self.talked.replace(last) {
@@ -1836,9 +1861,13 @@ impl Shell {
             }
         }
         if c.last() != self.talks.last() {
-            self.chat_scroll.scroll_to_bottom()
+            if self.at_chat_end() || c.last().is_some_and(|t| t.uid == me) {
+                self.chat_scroll.scroll_to_bottom()
+            } else {
+                self.past.unseen = true
+            }
         }
-        self.talks = c
+        self.keep_talks(c, at)
     }
 
     pub(super) fn read_invite(&mut self, words: String, cx: &mut Context<Self>) {
@@ -1953,11 +1982,11 @@ impl Shell {
         if !self.busy.insert(key.clone()) {
             return;
         }
-        let (a, me) = (self.api.clone(), self.api.me);
+        let (a, me, want) = (self.api.clone(), self.api.me, self.queue_want());
         let fut = async move {
             match a.operate(&id, op, song, biz).await {
-                Err(Error::Unknown(m)) if op == Op::Push => match a.queue(&id).await {
-                    Ok(q) if q.iter().any(|p| p.song_id == song && p.by_uid == me) => Ok("已在队列里".to_string()),
+                Err(Error::Unknown(m)) if op == Op::Push => match a.queue(&id, want).await {
+                    Ok((q, _)) if q.iter().any(|p| p.song_id == song && p.by_uid == me) => Ok("已在队列里".to_string()),
                     _ => Err(Error::Unknown(m)),
                 },
                 r => r,

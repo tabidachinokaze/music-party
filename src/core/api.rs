@@ -139,6 +139,32 @@ fn demo(uri: &str) -> Value {
     let d = D.get_or_init(|| serde_json::from_str(include_str!("../../fixtures/demo.json")).expect("演示数据损坏"));
     d.get(uri).cloned().or_else(|| d.as_object()?.iter().find(|(k, _)| k.ends_with('/') && uri.starts_with(k.as_str())).map(|(_, v)| v.clone())).unwrap_or(json!({"code": 404}))
 }
+/// 房间列表换成好几页的，看往前翻
+#[cfg(any(test, feature = "shot"))]
+pub static LONG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(any(test, feature = "shot"))]
+fn long(uri: &str, ask: &Value) -> Value {
+    let mut v = demo(uri);
+    let page: Value = serde_json::from_str(ask["page"].as_str().unwrap_or("{}")).unwrap_or_default();
+    let (n, from) = (num(&page["size"]) as usize, text(&page["cursor"]).parse().unwrap_or(0usize));
+    let d = &mut v["data"];
+    let key = if d["records"].is_array() { "records" } else { "songLists" };
+    let one = d[key].as_array().cloned().unwrap_or_default();
+    let make = |i: usize| {
+        let mut x = one[i % one.len()].clone();
+        if key == "records" {
+            x["sendTime"] = json!(1_700_000_900_000u64 - i as u64 * 60_000);
+            if x["msgType"] == 0 { x["imChatRoomMsgBody"]["msg"] = json!(format!("倒数第 {} 条{}", i + 1, "，说得长一点会换行".repeat(i % 4))) }
+        } else {
+            x["songInfo"]["bizId"] = json!(7101 + i);
+            x["songInfo"]["title"] = json!(format!("{} {}", i + 1, text(&x["songInfo"]["title"])))
+        }
+        x
+    };
+    d[key] = (from..(from + n).min(130)).map(make).collect();
+    d["page"] = json!({"more": from + n < 130, "cursor": (from + n).to_string()});
+    v
+}
 #[cfg(not(any(test, feature = "shot")))]
 fn demo(_: &str) -> Value {
     json!({"code": 404})
@@ -210,8 +236,15 @@ fn year(ms: u64) -> u64 {
     }
 }
 
-fn page(size: u32) -> String {
-    json!({"size": size, "cursor": ""}).to_string()
+/// 房间列表一次取几条
+pub const BATCH: usize = 40;
+fn page(size: usize, cursor: &str) -> String {
+    json!({"size": size, "cursor": cursor}).to_string()
+}
+/// 下一页的位置；没有更多，或者位置没变时为空
+fn onward(p: &Value, now: &str) -> Option<String> {
+    let next = text(&p["cursor"]);
+    (p["more"].as_bool() == Some(true) && !next.is_empty() && next != now).then_some(next)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -278,8 +311,12 @@ impl Api {
                     return made;
                 }
                 "match/exit" => *room = Value::Null,
+                "match/wait/song/list" | "match/played/song/list" | "match/msg/history" if LONG.load(Relaxed) => return long(uri, _data),
                 _ => {}
             }
+        }
+        if uri == "/api/v2/resource/comments" && _data["sortType"] == 3 {
+            return demo("/api/v2/resource/comments#3");
         }
         demo(uri)
     }
@@ -488,6 +525,33 @@ impl Api {
             Err(e) => Err(e),
         }
     }
+    /// 给自己建的歌单改名。没得到明确结果时看看名字变了没有，不重发
+    pub async fn rename_list(&self, list: u64, name: &str) -> Res<()> {
+        self.own_list(list).await?;
+        match self.call("/api/playlist/update/name", json!({"id": list, "name": name})).await {
+            Ok(_) => Ok(()),
+            Err(e @ Error::Unknown(_)) => if text(&self.own_list(list).await?["name"]) == name { Ok(()) } else { Err(e) },
+            Err(e) => Err(e),
+        }
+    }
+    /// 改自己歌单的简介，留空就是清掉。没得到明确结果时看看变了没有，不重发
+    pub async fn describe_list(&self, list: u64, about: &str) -> Res<()> {
+        self.own_list(list).await?;
+        match self.call("/api/playlist/desc/update", json!({"id": list, "desc": about})).await {
+            Ok(_) => Ok(()),
+            Err(e @ Error::Unknown(_)) => if text(&self.own_list(list).await?["description"]).trim() == about { Ok(()) } else { Err(e) },
+            Err(e) => Err(e),
+        }
+    }
+    /// 删掉自己建的歌单，删了找不回来
+    pub async fn drop_list(&self, list: u64) -> Res<()> {
+        self.own_list(list).await?;
+        match self.call_by(CryptoType::Weapi, "/api/playlist/remove", json!({"ids": format!("[{list}]")})).await {
+            Ok(_) => Ok(()),
+            Err(e @ Error::Unknown(_)) => if self.my_playlists().await?.0.iter().any(|c| c.id == list) { Err(e) } else { Ok(()) },
+            Err(e) => Err(e),
+        }
+    }
     /// 歌单是否仅自己可见，自检用
     pub async fn is_private(&self, list: u64) -> Res<bool> {
         let v = self.call("/api/v6/playlist/detail", json!({"id": list, "n": 0, "s": 0})).await?;
@@ -502,14 +566,19 @@ impl Api {
     pub async fn logout(&self) -> Res<()> {
         self.call("/api/logout", json!({})).await.map(drop)
     }
-    async fn list_has(&self, list: u64, song: u64) -> Res<bool> {
-        let p = &self.call("/api/v6/playlist/detail", json!({"id": list, "n": 0, "s": 0})).await?["playlist"];
+    /// 核对是自己建的普通歌单，返回它的资料
+    async fn own_list(&self, list: u64) -> Res<Value> {
+        let p = self.call("/api/v6/playlist/detail", json!({"id": list, "n": 0, "s": 0})).await?["playlist"].take();
         if self.me == 0 || num(&p["creator"]["userId"]) != self.me {
             return Err(Error::Denied("只能改自己建的歌单".into()));
         }
         if num(&p["specialType"]) == 5 {
             return Err(Error::Denied("“我喜欢的”请用红心来改".into()));
         }
+        Ok(p)
+    }
+    async fn list_has(&self, list: u64, song: u64) -> Res<bool> {
+        let p = &self.own_list(list).await?;
         let ids = p["trackIds"].as_array().ok_or(Error::Unknown("没有取到歌单里的歌".into()))?;
         Ok(ids.iter().any(|t| num(&t["id"]) == song))
     }
@@ -629,6 +698,18 @@ impl Api {
         let v = self.call("/api/hotsearchlist/get", json!({})).await?;
         Ok(v["data"].as_array().map(|l| l.iter().map(|x| text(&x["searchWord"])).filter(|s| !s.is_empty()).take(10).collect()).unwrap_or_default())
     }
+    /// 输入到一半时给的搜索建议
+    pub async fn suggest(&self, word: &str) -> Res<Vec<String>> {
+        let v = self.call("/api/search/suggest/keyword/get", json!({"keyword": word})).await?;
+        let mut out: Vec<String> = vec![];
+        for w in v["data"]["suggests"].as_array().into_iter().flatten().map(|x| text(&x["keyword"])).filter(|s| !s.is_empty()) {
+            if !out.contains(&w) {
+                out.push(w)
+            }
+        }
+        out.truncate(8);
+        Ok(out)
+    }
     pub async fn likes(&self) -> Res<Vec<u64>> {
         let v = self.call("/api/song/like/get", json!({"uid": self.me})).await?;
         Ok(v["ids"].as_array().map(|l| l.iter().map(num).collect()).unwrap_or_default())
@@ -675,27 +756,44 @@ impl Api {
         }
         audio(id, level, self.song_url(id, level).await?).await
     }
-    /// 一页评论、总数、后面还有没有。`hot` 为热门，否则按时间从新到旧
-    pub async fn comments(&self, id: u64, hot: bool, offset: usize) -> Res<(Vec<Comment>, u64, bool)> {
-        let (path, key, crypto) = if hot { ("hotcomments", "hotComments", CryptoType::Weapi) } else { ("comments", "comments", CryptoType::Eapi) };
-        let v = self.call_by(crypto, &format!("/api/v1/resource/{path}/R_SO_4_{id}"), json!({"rid": id, "limit": 20, "offset": offset, "beforeTime": 0})).await?;
-        let more = ["hasMore", "more"].iter().any(|k| v[*k].as_bool() == Some(true));
-        Ok((Comment::many(&v[key]), num(&v["total"]), more))
+    /// 一页评论、总数、下一页的位置。`hot` 为热门，否则按时间从新到旧；`from` 为空取第一页
+    pub async fn comments(&self, id: u64, hot: bool, page: usize, from: &str) -> Res<(Vec<Comment>, u64, Option<String>)> {
+        let cursor = if !from.is_empty() { from } else if hot { "normalHot#0" } else { "0" };
+        let v = self.call("/api/v2/resource/comments", json!({"rid": id, "threadId": format!("R_SO_4_{id}"), "pageNo": page, "showInner": true, "pageSize": 20, "cursor": cursor, "sortType": if hot { 2 } else { 3 }})).await?;
+        let d = &v["data"];
+        let next = text(&d["cursor"]);
+        Ok((Comment::many(&d["comments"]), num(&d["totalCount"]), (d["hasMore"].as_bool() == Some(true) && !next.is_empty() && next != cursor).then_some(next)))
+    }
+    /// 一条评论下面的回复，旧的在前；第二项是下一页的位置
+    pub async fn replies(&self, id: u64, comment: u64, from: i64) -> Res<(Vec<Comment>, Option<i64>)> {
+        let v = self.call_by(CryptoType::Weapi, "/api/resource/comment/floor/get", json!({"parentCommentId": comment, "threadId": format!("R_SO_4_{id}"), "time": from, "limit": 20})).await?;
+        let d = &v["data"];
+        let next = d["time"].as_i64().filter(|t| *t > 0 && *t != from && d["hasMore"].as_bool() == Some(true));
+        Ok((Comment::many(&d["comments"]), next))
+    }
+    /// 回复一条评论，所有人可见。和发评论一样，没得到明确结果时去看有没有，不重发
+    pub async fn reply_comment(&self, id: u64, to: u64, words: &str) -> Res<Comment> {
+        match self.call("/api/v1/resource/comments/reply", json!({"threadId": format!("R_SO_4_{id}"), "commentId": to.to_string(), "content": words})).await {
+            Ok(v) => self.sent(&v["comment"], words),
+            // 楼中楼旧的在前，新回复可能在很后面；这个旧接口把回复也按时间排在一起
+            Err(e @ Error::Unknown(_)) => Comment::many(&self.call(&format!("/api/v1/resource/comments/R_SO_4_{id}"), json!({"rid": id, "limit": 40, "offset": 0, "beforeTime": 0})).await?["comments"]).into_iter().find(|m| m.uid == self.me && m.text == words).ok_or(e),
+            Err(e) => Err(e),
+        }
+    }
+    fn sent(&self, v: &Value, words: &str) -> Res<Comment> {
+        let mut m = Comment::parse(v);
+        if m.id == 0 {
+            return Err(Error::Unknown("网易云没有确认评论已发出".into()));
+        }
+        (m.text, m.uid) = (words.into(), self.me);
+        Ok(m)
     }
     /// 发评论，所有人可见。官方客户端会带 checkToken，被拒绝就如实说明。
     /// 没得到明确结果时看看最新评论里有没有，不重发。
     pub async fn post_comment(&self, id: u64, words: &str) -> Res<Comment> {
         match self.call("/api/resource/comments/add", json!({"threadId": format!("R_SO_4_{id}"), "content": words})).await {
-            Ok(v) => {
-                let mut m = Comment::parse(&v["comment"]);
-                if m.id == 0 {
-                    return Err(Error::Unknown("网易云没有确认评论已发出".into()));
-                }
-                m.text = words.into();
-                m.uid = self.me;
-                Ok(m)
-            }
-            Err(e @ Error::Unknown(_)) => self.comments(id, false, 0).await?.0.into_iter().find(|m| m.uid == self.me && m.text == words).ok_or(e),
+            Ok(v) => self.sent(&v["comment"], words),
+            Err(e @ Error::Unknown(_)) => self.comments(id, false, 1, "").await?.0.into_iter().find(|m| m.uid == self.me && m.text == words).ok_or(e),
             Err(e) => Err(e),
         }
     }
@@ -950,27 +1048,43 @@ impl Api {
         let more = d["page"]["more"].as_bool() == Some(true) && !next.is_empty() && next != cursor;
         Ok((list, more.then_some(next)))
     }
-    pub async fn queue(&self, id: &str) -> Res<Vec<Pick>> {
-        let v = self.call(&format!("{MULTI}match/wait/song/list"), json!({"roomId": id, "page": page(40)})).await?;
-        Ok(room::picks(&v["data"]["songLists"]))
+    async fn some_picks(&self, played: bool, id: &str, size: usize, cursor: &str) -> Res<(Vec<Pick>, Option<String>)> {
+        let mut ask = json!({"roomId": id, "page": page(size, cursor)});
+        if played {
+            ask["sort"] = json!(2)
+        }
+        let v = self.call(&format!("{MULTI}match/{}/song/list", if played { "played" } else { "wait" }), ask).await?;
+        Ok((room::picks(&v["data"]["songLists"]), onward(&v["data"]["page"], cursor)))
     }
-    pub async fn played(&self, id: &str) -> Res<Vec<Pick>> {
-        let v = self.call(&format!("{MULTI}match/played/song/list"), json!({"roomId": id, "sort": 2, "page": page(40)})).await?;
-        Ok(room::picks(&v["data"]["songLists"]))
+    /// 接着往后取待播或已播
+    pub async fn more_picks(&self, played: bool, id: &str, cursor: &str) -> Res<(Vec<Pick>, Option<String>)> {
+        self.some_picks(played, id, BATCH, cursor).await
+    }
+    /// 从头取待播。界面已经翻出 `want` 首时一次补齐，免得刷新后变短
+    pub async fn queue(&self, id: &str, want: usize) -> Res<(Vec<Pick>, Option<String>)> {
+        let (mut out, mut next) = self.some_picks(false, id, BATCH, "").await?;
+        while let Some(cursor) = next.clone().filter(|_| out.len() < want) {
+            let (l, n) = self.some_picks(false, id, BATCH, &cursor).await?;
+            if l.is_empty() {
+                next = None;
+                break;
+            }
+            out.extend(l);
+            next = n
+        }
+        Ok((out, next))
+    }
+    pub async fn played(&self, id: &str) -> Res<(Vec<Pick>, Option<String>)> {
+        self.some_picks(true, id, BATCH, "").await
     }
     /// 完整的已播或待播，最多 4 页共 200 首
     async fn all_picks(&self, played: bool, id: &str) -> Res<Vec<Pick>> {
         let (mut out, mut cursor) = (vec![], String::new());
-        let path = format!("{MULTI}match/{}/song/list", if played { "played" } else { "wait" });
         for _ in 0..4 {
-            let v = self.call(&path, json!({"roomId": id, "sort": 2, "page": json!({"size": 50, "cursor": cursor}).to_string()})).await?;
-            out.extend(room::picks(&v["data"]["songLists"]));
-            let p = &v["data"]["page"];
-            let next = text(&p["cursor"]);
-            if p["more"].as_bool() != Some(true) || next.is_empty() || next == cursor {
-                break;
-            }
-            cursor = next
+            let (l, next) = self.some_picks(played, id, 50, &cursor).await?;
+            out.extend(l);
+            let Some(n) = next else { break };
+            cursor = n
         }
         Ok(out)
     }
@@ -1014,9 +1128,11 @@ impl Api {
         let msg = text(&d["failedMsg"]);
         if room::accepted(d) { Ok(msg) } else { Err(Error::Denied(if msg.is_empty() { "操作没有成功".into() } else { msg })) }
     }
-    pub async fn talks(&self, id: &str) -> Res<Vec<Talk>> {
-        let v = self.call(&format!("{MULTI}match/msg/history"), json!({"roomId": id, "direction": 0, "page": "{\"size\":40}"})).await?;
-        Ok(room::talks(&v["data"]["records"], self.me))
+    /// 房间聊天，时间早的在前。`cursor` 为空取最近的，否则接着往前取
+    pub async fn talks(&self, id: &str, cursor: &str) -> Res<(Vec<Talk>, Option<String>)> {
+        let page = if cursor.is_empty() { json!({"size": BATCH}).to_string() } else { page(BATCH, cursor) };
+        let v = self.call(&format!("{MULTI}match/msg/history"), json!({"roomId": id, "direction": 0, "page": page})).await?;
+        Ok((room::talks(&v["data"]["records"], self.me), onward(&v["data"]["page"], cursor)))
     }
     pub async fn say(&self, id: &str, chat_id: &str, msg: &str, sticker: Option<&Sticker>) -> Res<()> {
         let mut ext = json!({"bizType": "listenTogether", "ltType": "MULTI_MATCH_SONG", "roomId": id});
@@ -1247,9 +1363,9 @@ mod tests {
             assert_eq!(a.songs(&[4103, 4101]).await.unwrap().iter().map(|s| s.id).collect::<Vec<_>>(), [4103, 4101]);
             let r = a.room().await.unwrap().unwrap();
             assert_eq!((r.online, r.owner, r.private, r.now.unwrap().biz_id), (5, 1101, true, 7101));
-            assert_eq!(a.queue("room_demo").await.unwrap()[1].ups, 3);
+            assert_eq!(a.queue("room_demo", 0).await.unwrap().0[1].ups, 3);
             assert_eq!(a.members("room_demo").await.unwrap().len(), 6);
-            assert_eq!(a.talks("room_demo").await.unwrap().len(), 6);
+            assert_eq!(a.talks("room_demo", "").await.unwrap().0.len(), 6);
             let (l, more) = a.picks_by("room_demo", 1102, "").await.unwrap();
             assert_eq!((l.len(), l[0].1, l[1].1, more.as_deref()), (4, true, false, Some("x")));
             assert_eq!(a.history(1102).await.unwrap().iter().filter(|m| m.mine).count(), 1);
@@ -1275,10 +1391,23 @@ mod tests {
             assert_eq!(a.history(1102).await.unwrap().iter().filter(|m| m.shared.is_some()).count(), 2);
             let l = a.open(Kind::Album, 1).await.unwrap();
             assert_eq!((l.card.name.as_str(), l.card.note.as_str(), l.by[0].1, l.songs[0].album_id), ("末班站台", "2019 年，5 首", 5101, 1));
-            let (hot, total, more) = a.comments(4101, true, 0).await.unwrap();
-            assert_eq!((hot.len(), total, more, hot[0].when.as_str()), (3, 12834, false, "2021-06-18，上海"));
-            assert_eq!(a.comments(4101, false, 0).await.unwrap().0[0].quote.as_ref().unwrap().0, "十七");
+            let (hot, total, more) = a.comments(4101, true, 1, "").await.unwrap();
+            assert_eq!((hot.len(), total, more, hot[0].when.as_str()), (3, 12834, None, "2021-06-18，上海"));
+            assert_eq!(a.comments(4101, false, 1, "").await.unwrap().0[0].quote.as_ref().unwrap().0, "十七");
             assert_eq!(a.post_comment(4101, "好听").await.map(|m| (m.id, m.uid, m.text)), Ok((9001, 1101, "好听".into())));
+            // 楼中楼：回复的是谁，发出后认得是自己的
+            assert_eq!(hot[0].replies, 3);
+            let (l, next) = a.replies(4101, 8001, -1).await.unwrap();
+            assert_eq!((l.len(), l[0].quote_id, l[1].quote_id, next), (3, 8102, 8001, None));
+            assert_eq!(a.reply_comment(4101, 8102, "会").await.map(|m| (m.id, m.uid, m.text)), Ok((9002, 1101, "会".into())));
+            // 只能改和删自己建的普通歌单
+            assert_eq!(a.rename_list(9011, "新名字").await, Ok(()));
+            assert_eq!(a.describe_list(9011, "").await, Ok(()));
+            assert_eq!(a.drop_list(9011).await, Ok(()));
+            for r in [other.rename_list(9011, "新名字").await, other.describe_list(9011, "x").await, other.drop_list(9011).await] {
+                assert!(matches!(r, Err(Error::Denied(_))))
+            }
+            assert_eq!(a.suggest("纸").await.unwrap().len(), 6);
             assert_eq!(a.my_albums().await.unwrap()[0].note, "纸飞机");
             let h = a.search("纸飞机", 0, 0).await.unwrap();
             assert!(h.total > h.songs.len());

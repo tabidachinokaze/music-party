@@ -73,7 +73,112 @@ pub struct Adding {
     pub has: HashSet<u64>,
 }
 
+/// 输入时的搜索建议
+#[derive(Default)]
+pub struct Hints {
+    /// 给哪个词的建议
+    word: String,
+    list: Vec<String>,
+    /// 用上下键选中的
+    on: Option<usize>,
+    /// 收起来了，再输入才出现
+    pub(super) off: bool,
+    seq: u64,
+}
+impl Hints {
+    pub(super) fn shown(&self, typed: &str) -> bool {
+        !self.off && !self.list.is_empty() && !typed.is_empty() && typed == self.word
+    }
+}
+
 impl Shell {
+    // —— 搜索建议 ——
+
+    /// 停下来一会儿才去取，不必每个字都问一次
+    pub(super) fn typed(&mut self, cx: &mut Context<Self>) {
+        let word = self.kw.read(cx).value().trim().to_string();
+        let h = &mut self.hints;
+        h.seq += 1;
+        (h.on, h.off) = (None, word.is_empty() || word == self.found.word);
+        cx.notify();
+        if h.off || h.word == word {
+            return;
+        }
+        let (seq, a) = (h.seq, self.api.clone());
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(280)).await;
+            this.update(cx, |t, cx| {
+                if t.hints.seq != seq {
+                    return;
+                }
+                let ask = word.clone();
+                // 取不到就没有建议，不打扰
+                t.run(cx, async move { a.suggest(&ask).await }, move |t, r, cx| {
+                    if let (true, Ok(list)) = (t.hints.seq == seq, r) {
+                        (t.hints.word, t.hints.list) = (word, list);
+                        cx.notify()
+                    }
+                })
+            })
+            .ok();
+        })
+        .detach()
+    }
+    pub(super) fn hint_move(&mut self, by: isize, cx: &mut Context<Self>) {
+        if !self.hints.shown(self.kw.read(cx).value().trim()) {
+            return;
+        }
+        let n = self.hints.list.len() as isize;
+        let at = self.hints.on.map_or(if by > 0 { 0 } else { n - 1 }, |i| (i as isize + by).rem_euclid(n));
+        self.hints.on = Some(at as usize);
+        cx.stop_propagation();
+        cx.notify()
+    }
+    /// 回车：选中了建议就搜它，否则搜输入的
+    pub(super) fn search_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.kw.read(cx).value().to_string();
+        match self.hints.on.filter(|_| self.hints.shown(typed.trim())).and_then(|i| self.hints.list.get(i).cloned()) {
+            Some(w) => self.search_for(w, window, cx),
+            None => self.search(typed, cx),
+        }
+    }
+    /// 搜索框下面的建议，盖在内容上，和搜索框一样宽
+    pub(super) fn hint_list(&mut self, w: f32, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        let typed = self.kw.read(cx).value().trim().to_string();
+        if !self.hints.shown(&typed) || !self.kw.read(cx).focus_handle(cx).is_focused(window) {
+            return None;
+        }
+        let mut out = div().occlude().w(px(w)).p(px(6.)).rounded(px(22.)).bg(c(0xF7FBFC)).shadow(shadow(14., 40., 0.26)).flex().flex_col();
+        for (i, h) in self.hints.list.clone().into_iter().enumerate() {
+            let word = h.clone();
+            out = out.child(
+                div()
+                    .id(("hint", i))
+                    .role(Role::Button)
+                    .aria_label(format!("搜索{h}"))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(10.))
+                    .h(px(40.))
+                    .px(px(10.))
+                    .rounded(px(16.))
+                    .cursor_pointer()
+                    .when(self.hints.on == Some(i), |d| d.bg(ca(RIVER, 0.12)))
+                    .hover(|s| s.bg(ca(RIVER, 0.12)))
+                    // 和搜索框里的图标、文字上下对齐
+                    .child(div().flex().flex_none().w(px(20.)).justify_center().child(icon("search", 16., c(SUB))))
+                    .child(div().flex_1().min_w_0().truncate().child(h))
+                    // 按下时就算，免得输入框先失去焦点、建议没了
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |t, _, win, cx| {
+                        cx.stop_propagation();
+                        t.search_for(word.clone(), win, cx)
+                    })),
+            )
+        }
+        Some(div().absolute().top(px(50.)).left_0().child(deferred(out).with_priority(1)))
+    }
+
     /// 记下当前页，供返回
     pub(super) fn leave_page(&mut self) {
         self.trail.push(self.page);
@@ -168,6 +273,8 @@ impl Shell {
 
     pub fn search(&mut self, word: String, cx: &mut Context<Self>) {
         let word = word.trim().to_string();
+        self.hints.off = true;
+        self.hints.seq += 1;
         self.found = Found { word: word.clone(), tab: self.found.tab, ..Default::default() };
         self.search_scroll = ScrollHandle::new();
         cx.notify();
@@ -215,7 +322,7 @@ impl Shell {
         self.run(cx, async move { a.is_fav(kind, id).await }, move |t, r, _| if let Ok(on) = r { t.each_list(kind, id, |l| l.fav = Some(on)) })
     }
     /// 打开着的和留在返回路上的同一个歌单、专辑、歌手
-    fn each_list(&mut self, kind: Kind, id: u64, mut f: impl FnMut(&mut Playlist)) {
+    pub(super) fn each_list(&mut self, kind: Kind, id: u64, mut f: impl FnMut(&mut Playlist)) {
         let open = (kind, id);
         let here = self.list.as_mut().filter(|_| self.open == open);
         here.into_iter().chain(self.seen.iter_mut().filter(|s| s.open == open).filter_map(|s| s.list.as_mut())).for_each(&mut f)

@@ -27,7 +27,7 @@ impl Render for Shell {
             Page::Room => self.room_page(fit, cx),
             Page::Lyrics => self.lyrics_page(fit, cx),
             Page::Home => self.home(fit, cx),
-            Page::Search => self.search_page(fit, cx),
+            Page::Search => self.search_page(fit, window, cx),
             Page::Library | Page::User => self.who_page(fit, cx),
             Page::List => self.list_page(fit, cx),
             Page::Player => self.player(fit, cx),
@@ -232,9 +232,9 @@ impl Shell {
         page.into_any_element()
     }
 
-    fn search_page(&mut self, fit: Fit, cx: &mut Context<Self>) -> AnyElement {
+    fn search_page(&mut self, fit: Fit, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         // 搜索框和标签留在上面，只有结果滚动
-        let head = top().child(self.search_box(fit, cx)).child(div().flex_1()).child(self.me_btn(cx));
+        let head = top().child(self.search_box(fit, window, cx)).child(div().flex_1()).child(self.me_btn(cx));
         let outer = div().size_full().px(px(fit.pad)).pt(px(if fit.phone() { 16. } else { 28. })).flex().flex_col().gap(px(if self.found.word.is_empty() { 18. } else { 8. })).child(head);
         let mut page = div().id("search").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.search_scroll).mx(px(-8.)).px(px(8.)).pb(px(room_below(fit))).flex().flex_col().gap(px(24.));
         if self.found.word.is_empty() {
@@ -407,7 +407,9 @@ impl Shell {
         })).when(act && l.owner_id > 0, |d| {
             let (uid, name, face) = (l.owner_id, l.card.name.clone(), l.card.cover.clone());
             d.child(tint(ic("act-home", "user", "歌手的个人主页", c(INK))).on_click(cx.listener(move |t, _, _, cx| t.open_user(uid, &name, &face, cx))))
-        }).children(pick).when(self.can_tidy() && !l.songs.is_empty(), |d| {
+        }).children(pick).when(self.can_tidy(), |d| {
+            d.child(tint(ic("edit-list", "pen", "改歌单", c(INK))).on_click(cx.listener(|t, _, w, cx| t.start_editing(w, cx))))
+        }).when(self.can_tidy() && !l.songs.is_empty(), |d| {
             let on = self.tidy.is_some();
             d.child(tint(ic("tidy", if on { "ok" } else { "trash" }, if on { "整理好了" } else { "移除歌曲" }, c(INK))).on_click(cx.listener(|t, _, _, cx| {
                 t.tidy = if t.tidy.is_some() { None } else { Some(Default::default()) };
@@ -651,13 +653,14 @@ impl Shell {
             out = out.child(div().w(px(w)).flex_none().h_full().flex().flex_col().gap(px(10.)).child(top().child(h1("私信"))).child(list));
         }
         if let Some(p) = self.peer.clone() {
-            let mut list = div().id("thread").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.dm_scroll).flex().flex_col().gap(px(10.)).child(div().flex_1());
+            let mut list = div().id("thread").size_full().overflow_y_scroll().track_scroll(&self.dm_scroll).flex().flex_col().gap(px(10.)).child(div().flex_1());
             for (i, m) in self.history.clone().into_iter().enumerate() {
                 let item = div().flex().flex_none().flex_col().gap(px(4.)).map(|d| if m.mine { d.items_end() } else { d.items_start() });
                 let card = m.shared.as_ref().map(|s| self.shared_card(i, s, cx));
                 let room = if m.mine { None } else { self.invite_line(i, &m.text, cx) };
                 list = list.child(item.children(card).when(!m.text.is_empty(), |d| d.child(bubble(m.text.clone(), m.mine))).children(room));
             }
+            let latest = (super::past::below(&self.dm_scroll) > 240. * look::zoom()).then(|| super::roam::afloat(super::roam::down_btn(self.dm_scroll.clone(), false, cx)));
             let faces = if self.smiling { Some(self.faces(false, cx).when(!phone, |d| d.max_w(px(380.)))) } else { None };
             let mut head = top();
             if phone {
@@ -677,7 +680,7 @@ impl Shell {
                 head = head.child(btn("dm-inv", if sent { "已邀请" } else { "邀请来听" }, Tone::Plain).when(sent, |d| d.opacity(0.5)).on_click(cx.listener(move |t, _, _, cx| t.invite(&q, cx))));
             }
             out = out.child(
-                div().flex_1().min_w_0().h_full().flex().flex_col().gap(px(10.)).child(head).child(list).children(faces).child(
+                div().flex_1().min_w_0().h_full().flex().flex_col().gap(px(10.)).child(head).child(div().relative().flex_1().min_h_0().child(list).children(latest)).children(faces).child(
                     div().flex().flex_none().items_center().gap(px(8.)).child(self.smile(cx).size(px(46.))).child(field(&self.dm.clone(), "私信内容")).child(ic("dm-send", "push", "发送", wt(1.)).size(px(46.)).bg(solid()).hover(|s| s.bg(solid_over())).on_click(cx.listener(|t, _, w, cx| t.send_dm(w, cx)))),
                 ),
             );

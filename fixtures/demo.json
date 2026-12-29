@@ -1377,121 +1377,6 @@
   ],
   "code": 200
  },
- "/api/v1/resource/hotcomments/": {
-  "hotComments": [
-   {
-    "commentId": 8001,
-    "user": {
-     "nickname": "南桥",
-     "userId": 1102
-    },
-    "content": "凌晨四点的路口，只有这首歌是亮的。",
-    "likedCount": 12834,
-    "timeStr": "2021-06-18",
-    "ipLocation": {
-     "location": "上海"
-    }
-   },
-   {
-    "commentId": 8002,
-    "user": {
-     "nickname": "小满",
-     "userId": 1105
-    },
-    "content": "第二段鼓进来的时候，天真的亮了。",
-    "likedCount": 64,
-    "timeStr": "2022-11-02",
-    "ipLocation": {
-     "location": "四川"
-    },
-    "liked": true
-   },
-   {
-    "commentId": 8003,
-    "user": {
-     "nickname": "十七",
-     "userId": 1190
-    },
-    "content": "送给所有还没睡和刚起床的人。",
-    "likedCount": 0,
-    "timeStr": "昨天 23:41",
-    "ipLocation": {
-     "location": ""
-    }
-   }
-  ],
-  "total": 12834,
-  "hasMore": false,
-  "code": 200
- },
- "/api/v1/resource/comments/": {
-  "comments": [
-   {
-    "commentId": 8009,
-    "user": {
-     "nickname": "北岸",
-     "userId": 1101
-    },
-    "content": "我也还没睡。",
-    "likedCount": 2,
-    "timeStr": "3 天前",
-    "ipLocation": {
-     "location": "浙江"
-    },
-    "beReplied": [
-     {
-      "user": {
-       "nickname": "十七"
-      },
-      "content": "送给所有还没睡和刚起床的人。"
-     }
-    ]
-   },
-   {
-    "commentId": 8003,
-    "user": {
-     "nickname": "十七",
-     "userId": 1190
-    },
-    "content": "送给所有还没睡和刚起床的人。",
-    "likedCount": 0,
-    "timeStr": "昨天 23:41",
-    "ipLocation": {
-     "location": ""
-    }
-   },
-   {
-    "commentId": 8002,
-    "user": {
-     "nickname": "小满",
-     "userId": 1105
-    },
-    "content": "第二段鼓进来的时候，天真的亮了。",
-    "likedCount": 64,
-    "timeStr": "2022-11-02",
-    "ipLocation": {
-     "location": "四川"
-    },
-    "liked": true
-   },
-   {
-    "commentId": 8001,
-    "user": {
-     "nickname": "南桥",
-     "userId": 1102
-    },
-    "content": "凌晨四点的路口，只有这首歌是亮的。",
-    "likedCount": 12834,
-    "timeStr": "2021-06-18",
-    "ipLocation": {
-     "location": "上海"
-    }
-   }
-  ],
-  "total": 12834,
-  "more": true,
-  "code": 200
- },
  "/api/resource/comments/add": {
   "comment": {
    "commentId": 9001,
@@ -3491,5 +3376,257 @@
   "yrc": {
    "lyric": "{\"t\":0,\"c\":[{\"tx\":\"（前奏）\"}]}\n[18000,7000](18000,700,0)河(18700,700,0)岸(19400,700,0)收(20100,700,0)起(20800,700,0)了 (21500,700,0)白(22200,700,0)天(22900,700,0)的(23600,700,0)伞\n[30000,7000](30000,700,0)桥(30700,700,0)边(31400,700,0)的(32100,700,0)灯 (32800,700,0)先(33500,700,0)亮(34200,700,0)了(34900,700,0)一(35600,700,0)盏\n[41000,6300](41000,700,0)水(41700,700,0)面(42400,700,0)把(43100,700,0)它 (43800,700,0)折(44500,700,0)成(45200,700,0)两(45900,700,0)半\n[52000,7000](52000,700,0)你(52700,700,0)说(53400,700,0)再(54100,700,0)等(54800,700,0)等 (55500,700,0)最(56200,700,0)后(56900,700,0)的(57600,700,0)船\n[64000,7000](64000,700,0)风(64700,700,0)把(65400,700,0)话(66100,700,0)吹(66800,700,0)得 (67500,700,0)很(68200,700,0)慢(68900,700,0)很(69600,700,0)慢\n[77000,7000](77000,700,0)我(77700,700,0)们(78400,700,0)没(79100,700,0)有(79800,700,0)约(80500,700,0)好 (81200,700,0)要(81900,700,0)去(82600,700,0)哪\n[90000,7000](90000,700,0)只(90700,700,0)是(91400,700,0)同(92100,700,0)一(92800,700,0)首(93500,700,0)歌 (94200,700,0)走(94900,700,0)到(95600,700,0)这\n[104000,7000](104000,700,0)灯(104700,700,0)一(105400,700,0)盏(106100,700,0)一(106800,700,0)盏 (107500,700,0)替(108200,700,0)人(108900,700,0)回(109600,700,0)答"
   }
+ },
+ "/api/v2/resource/comments": {
+  "data": {
+   "comments": [
+    {
+     "commentId": 8001,
+     "user": {
+      "nickname": "南桥",
+      "userId": 1102
+     },
+     "content": "凌晨四点的路口，只有这首歌是亮的。",
+     "likedCount": 12834,
+     "timeStr": "2021-06-18",
+     "ipLocation": {
+      "location": "上海"
+     },
+     "showFloorComment": {
+      "replyCount": 3
+     }
+    },
+    {
+     "commentId": 8002,
+     "user": {
+      "nickname": "小满",
+      "userId": 1105
+     },
+     "content": "第二段鼓进来的时候，天真的亮了。",
+     "likedCount": 64,
+     "timeStr": "2022-11-02",
+     "ipLocation": {
+      "location": "四川"
+     },
+     "liked": true
+    },
+    {
+     "commentId": 8003,
+     "user": {
+      "nickname": "十七",
+      "userId": 1190
+     },
+     "content": "送给所有还没睡和刚起床的人。",
+     "likedCount": 0,
+     "timeStr": "昨天 23:41",
+     "ipLocation": {
+      "location": ""
+     }
+    }
+   ],
+   "totalCount": 12834,
+   "hasMore": false,
+   "cursor": ""
+  },
+  "code": 200
+ },
+ "/api/v2/resource/comments#3": {
+  "data": {
+   "comments": [
+    {
+     "commentId": 8009,
+     "user": {
+      "nickname": "北岸",
+      "userId": 1101
+     },
+     "content": "我也还没睡。",
+     "likedCount": 2,
+     "timeStr": "3 天前",
+     "ipLocation": {
+      "location": "浙江"
+     },
+     "beReplied": [
+      {
+       "user": {
+        "nickname": "十七"
+       },
+       "content": "送给所有还没睡和刚起床的人。"
+      }
+     ]
+    },
+    {
+     "commentId": 8003,
+     "user": {
+      "nickname": "十七",
+      "userId": 1190
+     },
+     "content": "送给所有还没睡和刚起床的人。",
+     "likedCount": 0,
+     "timeStr": "昨天 23:41",
+     "ipLocation": {
+      "location": ""
+     }
+    },
+    {
+     "commentId": 8002,
+     "user": {
+      "nickname": "小满",
+      "userId": 1105
+     },
+     "content": "第二段鼓进来的时候，天真的亮了。",
+     "likedCount": 64,
+     "timeStr": "2022-11-02",
+     "ipLocation": {
+      "location": "四川"
+     },
+     "liked": true
+    },
+    {
+     "commentId": 8001,
+     "user": {
+      "nickname": "南桥",
+      "userId": 1102
+     },
+     "content": "凌晨四点的路口，只有这首歌是亮的。",
+     "likedCount": 12834,
+     "timeStr": "2021-06-18",
+     "ipLocation": {
+      "location": "上海"
+     }
+    }
+   ],
+   "totalCount": 12834,
+   "hasMore": false,
+   "cursor": ""
+  },
+  "code": 200
+ },
+ "/api/resource/comment/floor/get": {
+  "data": {
+   "comments": [
+    {
+     "commentId": 8103,
+     "user": {
+      "nickname": "北岸",
+      "userId": 1101
+     },
+     "content": "我也是这个点听到的，后来就一直留在歌单里。",
+     "likedCount": 0,
+     "timeStr": "昨天 08:12",
+     "ipLocation": {
+      "location": "浙江"
+     },
+     "parentCommentId": 8001,
+     "beReplied": [
+      {
+       "user": {
+        "nickname": "阿禾",
+        "userId": 1103
+       },
+       "content": "路口的灯会亮一整晚吗",
+       "beRepliedCommentId": 8102
+      }
+     ]
+    },
+    {
+     "commentId": 8102,
+     "user": {
+      "nickname": "阿禾",
+      "userId": 1103
+     },
+     "content": "路口的灯会亮一整晚吗",
+     "likedCount": 12,
+     "timeStr": "2022-01-05",
+     "ipLocation": {
+      "location": "福建"
+     },
+     "parentCommentId": 8001,
+     "beReplied": [
+      {
+       "user": {
+        "nickname": "南桥",
+        "userId": 1102
+       },
+       "content": "凌晨四点的路口，只有这首歌是亮的。",
+       "beRepliedCommentId": 8001
+      }
+     ]
+    },
+    {
+     "commentId": 8101,
+     "user": {
+      "nickname": "小满",
+      "userId": 1105
+     },
+     "content": "抱抱",
+     "likedCount": 3,
+     "timeStr": "2021-06-19",
+     "ipLocation": {
+      "location": "四川"
+     },
+     "liked": true,
+     "parentCommentId": 8001,
+     "beReplied": [
+      {
+       "user": {
+        "nickname": "南桥",
+        "userId": 1102
+       },
+       "content": "凌晨四点的路口，只有这首歌是亮的。",
+       "beRepliedCommentId": 8001
+      }
+     ]
+    }
+   ],
+   "hasMore": false,
+   "time": 1700000000000,
+   "totalCount": 3
+  },
+  "code": 200
+ },
+ "/api/v1/resource/comments/reply": {
+  "comment": {
+   "commentId": 9002,
+   "user": {
+    "nickname": "北岸",
+    "userId": 1101
+   },
+   "timeStr": "刚刚"
+  },
+  "code": 200
+ },
+ "/api/playlist/update/name": {
+  "code": 200
+ },
+ "/api/playlist/desc/update": {
+  "code": 200
+ },
+ "/api/playlist/remove": {
+  "code": 200
+ },
+ "/api/search/suggest/keyword/get": {
+  "data": {
+   "suggests": [
+    {
+     "keyword": "纸飞机"
+    },
+    {
+     "keyword": "纸飞机 桥边的灯"
+    },
+    {
+     "keyword": "纸飞机 最后一班电车"
+    },
+    {
+     "keyword": "纸飞机 现场"
+    },
+    {
+     "keyword": "纸片人"
+    },
+    {
+     "keyword": "纸上的城市 一首名字特别特别长的歌用来看看会不会截断"
+    }
+   ]
+  },
+  "code": 200
  }
 }

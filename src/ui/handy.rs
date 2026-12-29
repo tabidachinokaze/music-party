@@ -275,7 +275,7 @@ impl Shell {
 
     fn typing(&self, window: &Window, cx: &App) -> bool {
         let all: [&Entity<InputState>; 9] = [&self.note_in, &self.kw, &self.say, &self.dm, &self.pick, &self.link, &self.seed_in, &self.add_in, &self.name_in];
-        all.iter().any(|i| i.read(cx).focus_handle(cx).is_focused(window))
+        all.iter().any(|i| i.read(cx).focus_handle(cx).is_focused(window)) || self.about_in.read(cx).focus_handle(cx).is_focused(window)
     }
     /// 点了输入框以外的地方就算打完字了，之后空格是暂停
     pub(super) fn on_press(&mut self, window: &mut Window, cx: &mut Context<Self>) {

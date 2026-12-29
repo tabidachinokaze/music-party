@@ -1,5 +1,5 @@
 //! 围坐：左边圆桌，中间只放歌词，右边互动。没有房间时显示开房页。
-use super::{ease::{LYRIC, Type}, look, shell::*, widgets::*};
+use super::{ease::{LYRIC, Type}, look, past::Book, roam::gap, shell::*, widgets::*};
 use super::widgets::px;
 use crate::core::{api::Op, matching::Phase, model::clock, room::Pick};
 use std::time::Instant;
@@ -292,8 +292,10 @@ impl Shell {
             return out.child(list);
         }
         let list: Vec<_> = self.room.as_ref().map(|r| r.upcoming().cloned().collect()).unwrap_or_default();
-        let mut rows = div().id("queue").flex_1().min_h_0().overflow_y_scroll().mx(px(-6.)).px(px(6.)).pt(px(8.));
-        for (i, p) in list.iter().enumerate() {
+        let mut rows = div().id("queue").size_full().overflow_y_scroll().track_scroll(&self.pick_scroll(Book::Queue)).px(px(6.)).pt(px(8.));
+        let see = self.pick_rows(Book::Queue, list.len());
+        rows = rows.child(gap(see.start));
+        for (i, p) in list.iter().enumerate().take(see.end).skip(see.start) {
             let art = self.cov(&p.cover, &p.title, 44., 12., cx);
             let (p1, p2) = (p.clone(), p.clone());
             let mut r = row(("q", i)).child(art).child(pair(p.title.clone(), format!("{}，{}", p.artist, self.by(p))));
@@ -307,10 +309,11 @@ impl Shell {
             r = r.child(acts);
             rows = rows.child(self.with_pick_menu(r, p, cx));
         }
+        rows = rows.child(gap(list.len() - see.end)).children(self.picks_end(Book::Queue, cx));
         if list.is_empty() {
             rows = rows.child(div().py(px(20.)).child(div().font_weight(FontWeight::BOLD).child("队列空了")).child(sub("推一首，别让房间安静下来")));
         }
-        out = out.child(rows);
+        out = out.child(div().relative().flex_1().min_h_0().mx(px(-6.)).child(rows).children(self.picks_top(Book::Queue, cx)));
         if !drawer {
             let me = self.api.me;
             let last: Vec<_> = self.talks.iter().filter(|t| !t.event && t.uid != me).rev().take(2).cloned().collect();
@@ -328,11 +331,13 @@ impl Shell {
 
     fn played_tab(&mut self, cx: &mut Context<Self>) -> Div {
         let list = self.room.as_ref().map(|r| r.played.clone()).unwrap_or_default();
-        let mut rows = div().id("played").size_full().overflow_y_scroll().px(px(6.)).pt(px(8.));
+        let mut rows = div().id("played").size_full().overflow_y_scroll().track_scroll(&self.pick_scroll(Book::Played)).px(px(6.)).pt(px(8.));
         if list.is_empty() {
             rows = rows.child(sub("放过的歌会留在这里"));
         }
-        for (i, p) in list.iter().enumerate() {
+        let see = self.pick_rows(Book::Played, list.len());
+        rows = rows.child(gap(see.start));
+        for (i, p) in list.iter().enumerate().take(see.end).skip(see.start) {
             let art = self.cov(&p.cover, &p.title, 44., 12., cx);
             let say = format!("点亮 {} 次{}", p.lit, if p.liked { "，你也点亮过" } else { "" });
             // 放过的不能再点亮，只看，所以悬停也没有底色
@@ -340,7 +345,8 @@ impl Shell {
             let r = row(("pl", i)).child(art).child(pair(p.title.clone(), format!("{}，{}", p.artist, self.by(p)))).child(lit);
             rows = rows.child(self.with_pick_menu(r, p, cx));
         }
-        div().flex_1().min_h_0().mx(px(-6.)).child(rows)
+        rows = rows.child(gap(list.len() - see.end)).children(self.picks_end(Book::Played, cx));
+        div().relative().flex_1().min_h_0().mx(px(-6.)).child(rows).children(self.picks_top(Book::Played, cx))
     }
 
     fn people_tab(&mut self, cx: &mut Context<Self>) -> Div {
@@ -670,6 +676,8 @@ impl Shell {
                 ),
             Dialog::Add => self.add_body(box_, title("加到歌单"), cx),
             Dialog::NewList => self.making_body(box_, title("新建歌单"), cx),
+            Dialog::EditList => self.editing_body(box_, title("改歌单"), cx),
+            Dialog::DropList => self.dropping_body(box_, title("删除这个歌单？"), cx),
             Dialog::Unlike => {
                 let name = self.unlike.as_ref().map(|s| s.name.clone()).unwrap_or_default();
                 box_.child(title("取消喜欢？")).child(sub(format!("《{name}》会从“我喜欢的”里移除。"))).child(
@@ -738,10 +746,21 @@ impl Shell {
     }
 
     /// 搜索框：左边线对齐，头像在右
-    pub fn search_box(&mut self, fit: Fit, cx: &mut Context<Self>) -> Div {
+    pub fn search_box(&mut self, fit: Fit, window: &Window, cx: &mut Context<Self>) -> Div {
         let w = if fit.phone() { fit.inner - 68. } else { 400f32.min(fit.w * 0.44) };
         let full = !self.kw.read(cx).value().is_empty();
+        let hints = self.hint_list(w, window, cx);
         div()
+            .relative()
+            .capture_action(cx.listener(|t, _: &gpui_kit::component::input::MoveUp, _, cx| t.hint_move(-1, cx)))
+            .capture_action(cx.listener(|t, _: &gpui_kit::component::input::MoveDown, _, cx| t.hint_move(1, cx)))
+            .capture_action(cx.listener(|t, _: &gpui_kit::component::input::Escape, _, cx| {
+                if t.hints.shown(t.kw.read(cx).value().trim()) {
+                    t.hints.off = true;
+                    cx.stop_propagation();
+                    cx.notify()
+                }
+            }))
             .flex()
             .flex_none()
             .items_center()
@@ -763,6 +782,7 @@ impl Shell {
                     t.search(String::new(), cx)
                 })))
             })
+            .children(hints)
     }
     pub fn time_left(&self) -> (String, String) {
         (clock(self.position()), clock(self.now().map_or(0, |s| s.ms)))

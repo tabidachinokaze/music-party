@@ -96,7 +96,9 @@ impl Shell {
         tint(ic("smile", "smile", if on { "收起表情" } else { "表情" }, c(if on { RIVER } else { INK }))).when(on, |d| d.bg(ca(RIVER, 0.16))).on_click(cx.listener(|t, _, _, cx| {
             t.smiling = !t.smiling;
             // 面板占了位置，仍要看得到最新一条
-            t.chat_scroll.scroll_to_bottom();
+            if t.at_chat_end() {
+                t.chat_scroll.scroll_to_bottom()
+            }
             t.dm_scroll.scroll_to_bottom();
             cx.notify()
         }))
@@ -221,11 +223,13 @@ impl Shell {
 
     pub fn chat_tab(&mut self, cx: &mut Context<Self>) -> Div {
         let (me, name) = (self.api.me, self.my_name().to_string());
-        let mut list = div().id("chat").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.chat_scroll).flex().flex_col().gap(px(12.)).pt(px(8.));
+        let mut list = div().id("chat").size_full().overflow_y_scroll().track_scroll(&self.chat_scroll).flex().flex_col().gap(px(12.)).pt(px(8.));
         if self.talks.is_empty() {
             list = list.child(sub("还没有人说话，来打个招呼"));
         }
+        list = list.child(self.talks_head(cx));
         for (i, t) in self.talks.clone().into_iter().enumerate() {
+            list = list.children(self.talk_mark(i));
             let item = div().flex().flex_none().flex_col().gap(px(3.));
             let mine = t.uid == me;
             if t.event {
@@ -247,6 +251,7 @@ impl Shell {
                     .child(said)
             });
         }
+        let latest = self.to_latest(cx);
         let at = self.at_list(cx);
         let faces = if self.smiling && at.is_none() { Some(self.faces(true, cx)) } else { None };
         div()
@@ -264,7 +269,7 @@ impl Shell {
                     cx.notify()
                 }
             }))
-            .child(list)
+            .child(div().relative().flex_1().min_h_0().child(list).children(latest))
             .children(at)
             .children(faces)
             .child(

@@ -3,6 +3,7 @@ use super::widgets::px;
 use super::{ease::End, roam::up_btn, shell::*, widgets::*};
 use crate::core::{api::Error, model::Comment};
 use gpui_kit::{prelude::*, *};
+use std::collections::HashMap;
 
 /// 网易云限制的字数
 const LONGEST: usize = 140;
@@ -14,48 +15,123 @@ pub struct Notes {
     pub newest: bool,
     pub list: Vec<Comment>,
     pub total: u64,
-    pub more: bool,
     pub busy: bool,
     pub bad: bool,
-    pub(super) next: usize,
+    /// 下一页是第几页、从哪里取；没有就是到底了
+    pub(super) next: Option<(usize, String)>,
+    /// 展开过回复的评论
+    pub(super) floors: HashMap<u64, Floor>,
+    /// 正在回复：哪条评论下面的、回复哪条、是谁
+    pub(super) to: Option<(u64, u64, String)>,
     /// 每次重新开始取就加一，旧结果据此丢掉
     pub(super) seq: u64,
     /// 点了删除、等确认的那条
     pub(super) asked: u64,
 }
 
+/// 一条评论下面的回复
+#[derive(Default)]
+pub(super) struct Floor {
+    list: Vec<Comment>,
+    open: bool,
+    busy: bool,
+    bad: bool,
+    next: Option<i64>,
+}
+
+impl Notes {
+    fn find(&mut self, id: u64) -> Option<&mut Comment> {
+        self.list.iter_mut().chain(self.floors.values_mut().flat_map(|f| f.list.iter_mut())).find(|m| m.id == id)
+    }
+    /// 删掉一条，连同它下面的回复；`floor` 为 0 表示它自己就是一层
+    fn cut(&mut self, floor: u64, id: u64) {
+        if floor == 0 {
+            let under = self.list.iter().find(|m| m.id == id).map_or(0, |m| m.replies);
+            self.list.retain(|m| m.id != id);
+            self.floors.remove(&id);
+            self.total = self.total.saturating_sub(1 + under)
+        } else {
+            if let Some(f) = self.floors.get_mut(&floor) {
+                f.list.retain(|m| m.id != id)
+            }
+            if let Some(m) = self.list.iter_mut().find(|m| m.id == floor) {
+                m.replies = m.replies.saturating_sub(1)
+            }
+            self.total = self.total.saturating_sub(1)
+        }
+        // 正要回复的那条没了
+        self.to.take_if(|t| t.1 == id || t.0 == id);
+    }
+}
+
 impl Shell {
     pub(super) fn load_notes(&mut self, song: u64, newest: bool, cx: &mut Context<Self>) {
-        self.notes = Notes { song, newest, seq: self.notes.seq + 1, ..Default::default() };
+        self.notes = Notes { song, newest, next: Some((1, String::new())), seq: self.notes.seq + 1, ..Default::default() };
         self.aside_scroll = ScrollHandle::new();
         self.more_notes(cx)
     }
     fn more_notes(&mut self, cx: &mut Context<Self>) {
-        if self.notes.busy {
-            return;
-        }
+        let Some((page, from)) = self.notes.next.clone().filter(|_| !self.notes.busy) else { return };
         (self.notes.busy, self.notes.bad) = (true, false);
-        let (song, hot, from, seq) = (self.notes.song, !self.notes.newest, self.notes.next, self.notes.seq);
+        let (song, hot, seq) = (self.notes.song, !self.notes.newest, self.notes.seq);
         let a = self.api.clone();
-        self.run(cx, async move { a.comments(song, hot, from).await }, move |t, r, _| {
+        self.run(cx, async move { a.comments(song, hot, page, &from).await }, move |t, r, _| {
             let n = &mut t.notes;
             if n.seq != seq {
                 return;
             }
             n.busy = false;
             match r {
-                Ok((l, total, more)) => {
-                    n.next += 20;
+                Ok((l, total, next)) => {
                     n.total = n.total.max(total);
                     let have: std::collections::HashSet<_> = n.list.iter().map(|m| m.id).collect();
                     let old = n.list.len();
                     n.list.extend(l.into_iter().filter(|m| !have.contains(&m.id)));
                     // 一条新的都没有就当到底了
-                    n.more = more && n.list.len() > old
+                    n.next = next.filter(|_| n.list.len() > old).map(|c| (page + 1, c))
                 }
                 Err(_) => n.bad = true,
             }
         });
+        cx.notify()
+    }
+
+    // —— 楼中楼 ——
+
+    fn toggle_floor(&mut self, id: u64, cx: &mut Context<Self>) {
+        let f = self.notes.floors.entry(id).or_default();
+        f.open = !f.open;
+        if f.open && f.list.is_empty() {
+            self.more_replies(id, cx)
+        }
+        cx.notify()
+    }
+    fn more_replies(&mut self, id: u64, cx: &mut Context<Self>) {
+        let (song, seq, a) = (self.notes.song, self.notes.seq, self.api.clone());
+        let f = self.notes.floors.entry(id).or_default();
+        if f.busy {
+            return;
+        }
+        (f.busy, f.bad) = (true, false);
+        let from = f.next.unwrap_or(-1);
+        self.run(cx, async move { a.replies(song, id, from).await }, move |t, r, _| {
+            let Some(f) = t.notes.floors.get_mut(&id).filter(|_| t.notes.seq == seq) else { return };
+            f.busy = false;
+            match r {
+                Ok((l, next)) => {
+                    let old = f.list.len();
+                    let l: Vec<_> = l.into_iter().filter(|m| !f.list.iter().any(|o| o.id == m.id)).collect();
+                    f.list.extend(l);
+                    f.next = next.filter(|_| f.list.len() > old)
+                }
+                Err(_) => f.bad = true,
+            }
+        });
+        cx.notify()
+    }
+    fn reply_to(&mut self, floor: u64, id: u64, who: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.notes.to = Some((floor, id, who));
+        self.note_in.update(cx, |s, cx| s.focus(window, cx));
         cx.notify()
     }
 
@@ -67,8 +143,15 @@ impl Shell {
         }
         let Some(words) = Self::take(&self.note_in, window, cx, LONGEST) else { return self.tell(format!("评论要在 1 到 {LONGEST} 字之间"), cx) };
         self.busy.insert("note".into());
-        let (a, back, win) = (self.api.clone(), words.clone(), window.window_handle());
-        self.run(cx, async move { a.post_comment(song, &words).await }, move |t, r, cx| {
+        let (a, back, win, to) = (self.api.clone(), words.clone(), window.window_handle(), self.notes.to.clone());
+        let ask = to.clone();
+        let fut = async move {
+            match ask {
+                Some((_, id, _)) => a.reply_comment(song, id, &words).await,
+                None => a.post_comment(song, &words).await,
+            }
+        };
+        self.run(cx, fut, move |t, r, cx| {
             t.busy.remove("note");
             match r {
                 Ok(mut m) => {
@@ -80,21 +163,41 @@ impl Shell {
                     }
                     if t.notes.song == song {
                         t.notes.total += 1;
-                        t.notes.list.insert(0, m);
-                        t.aside_scroll.set_offset(Default::default())
+                        if let Some((floor, id, _)) = &to {
+                            t.put_reply(*floor, *id, m, cx);
+                            t.notes.to.take_if(|x| x.1 == *id);
+                        } else {
+                            t.notes.list.insert(0, m);
+                            t.aside_scroll.set_offset(Default::default())
+                        }
                     }
-                    t.tell("评论发出去了", cx)
+                    t.tell(if to.is_some() { "回复发出去了" } else { "评论发出去了" }, cx)
                 }
                 Err(e) => {
                     Self::give_back(&t.note_in, back, win, cx);
                     match e {
-                        Error::Denied(m) => t.tell(format!("评论没有发出去：{m}"), cx),
+                        Error::Denied(m) => t.tell(format!("{}没有发出去：{m}", if to.is_some() { "回复" } else { "评论" }), cx),
                         e => t.fail(e, cx),
                     }
                 }
             }
         });
         cx.notify()
+    }
+    /// 刚发出的回复放进那一层；没展开过就展开，整层取一遍
+    fn put_reply(&mut self, floor: u64, to: u64, mut m: Comment, cx: &mut Context<Self>) {
+        m.quote = self.notes.find(to).map(|o| (o.who.clone(), o.text.clone()));
+        m.quote_id = to;
+        if let Some(o) = self.notes.list.iter_mut().find(|o| o.id == floor) {
+            o.replies += 1
+        }
+        let f = self.notes.floors.entry(floor).or_default();
+        f.open = true;
+        let known = !f.list.is_empty();
+        f.list.insert(0, m);
+        if !known {
+            self.more_replies(floor, cx)
+        }
     }
     fn like_note(&mut self, id: u64, on: bool, cx: &mut Context<Self>) {
         let (key, song) = (format!("note{id}"), self.notes.song);
@@ -105,7 +208,7 @@ impl Shell {
         self.run(cx, async move { a.like_comment(song, id, on).await }, move |t, r, cx| {
             t.busy.remove(&key);
             match r {
-                Ok(()) => if let Some(m) = t.notes.list.iter_mut().find(|m| m.id == id) {
+                Ok(()) => if let Some(m) = t.notes.find(id) {
                     m.liked = on;
                     m.likes = m.likes.saturating_add_signed(if on { 1 } else { -1 })
                 },
@@ -113,7 +216,7 @@ impl Shell {
             }
         })
     }
-    fn cut_note(&mut self, id: u64, cx: &mut Context<Self>) {
+    fn cut_note(&mut self, floor: u64, id: u64, cx: &mut Context<Self>) {
         let song = self.notes.song;
         if !self.busy.insert("cut-note".into()) {
             return;
@@ -124,8 +227,7 @@ impl Shell {
             match r {
                 Ok(()) => {
                     if t.notes.song == song {
-                        t.notes.list.retain(|m| m.id != id);
-                        t.notes.total = t.notes.total.saturating_sub(1)
+                        t.notes.cut(floor, id)
                     }
                     t.tell("评论已删除", cx)
                 }
@@ -135,9 +237,10 @@ impl Shell {
         cx.notify()
     }
 
-    fn note_row(&mut self, i: usize, m: &Comment, cx: &mut Context<Self>) -> Div {
-        let (id, liked) = (m.id, m.liked);
-        let face = self.face(&m.avatar, &m.who, 32., cx);
+    /// `floor` 为 0 是评论，否则是那条评论下面的回复
+    fn note_row(&mut self, floor: u64, m: &Comment, cx: &mut Context<Self>) -> Div {
+        let (id, liked, i) = (m.id, m.liked, m.id as usize);
+        let face = self.face(&m.avatar, &m.who, if floor == 0 { 32. } else { 24. }, cx);
         // 头像和名字都能打开主页
         let who = |id: &'static str| {
             let one = (m.uid, m.who.clone(), m.avatar.clone());
@@ -165,35 +268,65 @@ impl Shell {
             .child(icon(if liked { "heart*" } else { "heart" }, 15., love))
             .on_click(cx.listener(move |t, _, _, cx| t.like_note(id, !liked, cx)));
         let mut foot = div().flex().items_center().gap(px(10.)).h(px(24.)).child(tiny(m.when.clone()));
+        let who = m.who.clone();
+        let top = if floor == 0 { id } else { floor };
+        foot = foot.child(txt(("note-reply", i), "回复").aria_label(format!("回复{who}")).h(px(24.)).text_size(px(12.)).on_click(cx.listener(move |t, _, w, cx| t.reply_to(top, id, who.clone(), w, cx))));
         if m.uid == self.api.me && self.api.me != 0 {
             let asked = self.notes.asked == id;
             let label = if !asked { "删除" } else if self.busy.contains("cut-note") { "正在删除…" } else { "确认删除" };
             foot = foot.child(txt(("note-cut", i), label).h(px(24.)).text_size(px(12.)).text_color(c(if asked { LOVE } else { LINK })).on_click(cx.listener(move |t, _, _, cx| {
                 if t.notes.asked == id {
-                    t.cut_note(id, cx)
+                    t.cut_note(floor, id, cx)
                 } else {
                     t.notes.asked = id;
                     cx.notify()
                 }
             })))
         }
-        let quote = m.quote.clone().map(|(who, said)| div().mt(px(4.)).pl(px(10.)).border_l_2().border_color(ca(RIVER, 0.3)).text_size(px(13.)).text_color(c(SUB)).line_clamp(3).text_ellipsis().child(format!("{who}：{said}")));
+        // 直接回复这一层的，不必再引一遍
+        let quote = m.quote.clone().filter(|_| floor == 0 || m.quote_id != floor).map(|(who, said)| div().mt(px(4.)).pl(px(10.)).border_l_2().border_color(ca(RIVER, 0.3)).text_size(px(13.)).text_color(c(SUB)).line_clamp(3).text_ellipsis().child(format!("{who}：{said}")));
         div().flex().flex_none().items_start().gap(px(12.)).child(face).child(
-            div().flex_1().min_w_0().child(div().flex().child(name)).child(div().mt(px(1.)).child(m.text.clone())).children(quote).child(foot.child(div().flex_1()).child(heart)),
+            div().flex_1().min_w_0().child(div().flex().child(name)).child(div().mt(px(1.)).child(m.text.clone())).children(quote).child(foot.child(div().flex_1()).child(heart)).when(floor == 0, |d| d.children(self.floor(m, cx))),
         )
+    }
+
+    /// 展开回复的按钮和展开后的回复
+    fn floor(&mut self, m: &Comment, cx: &mut Context<Self>) -> Option<Div> {
+        let (id, i) = (m.id, m.id as usize);
+        let f = self.notes.floors.get(&id);
+        if m.replies == 0 && f.is_none_or(|f| f.list.is_empty()) {
+            return None;
+        }
+        let small = |key: &'static str, label: String| txt((key, i), label).h(px(28.)).text_size(px(12.));
+        let open = f.is_some_and(|f| f.open);
+        let head = small("floor", if open { "收起回复".into() } else { format!("展开 {} 条回复", short(m.replies)) }).on_click(cx.listener(move |t, _, _, cx| t.toggle_floor(id, cx)));
+        let mut out = div().flex().flex_col().child(div().flex().child(head));
+        if let Some(f) = f.filter(|f| f.open) {
+            let (list, end) = (f.list.clone(), End::of(f.busy, f.bad, f.next.is_some()));
+            let mut rows = div().flex().flex_col().gap(px(10.)).pt(px(4.));
+            for r in &list {
+                rows = rows.child(self.note_row(id, r, cx))
+            }
+            out = out.child(rows).children(match end {
+                End::Done => None,
+                End::Busy => Some(div().h(px(28.)).flex().items_center().child(tiny("正在取…"))),
+                End::More | End::Bad => Some(div().flex().child(small("floor-more", if end == End::Bad { "没有取到，再试一次".into() } else { "更多回复".into() }).on_click(cx.listener(move |t, _, _, cx| t.more_replies(id, cx))))),
+            })
+        }
+        Some(out)
     }
 
     /// 评论栏：热门与最新，下面写评论
     pub(super) fn notes_body(&mut self, cx: &mut Context<Self>) -> Div {
-        let (newest, busy, bad, more, total) = (self.notes.newest, self.notes.busy, self.notes.bad, self.notes.more, self.notes.total);
+        let (newest, busy, bad, more, total) = (self.notes.newest, self.notes.busy, self.notes.bad, self.notes.next.is_some(), self.notes.total);
         let mut head = div().flex().flex_none().items_center().gap(px(18.)).h(px(36.));
         for (label, v) in [("热门", false), ("最新", true)] {
             head = head.child(tab(label, label, newest == v, 13.).h(px(36.)).on_click(cx.listener(move |t, _, _, cx| t.load_notes(t.notes.song, v, cx))));
         }
         head = head.child(div().flex_1()).when(total > 0, |d| d.child(tiny(format!("{} 条", short(total)))));
         let mut list = div().id("notes").size_full().overflow_y_scroll().track_scroll(&self.aside_scroll).flex().flex_col().gap(px(14.)).px(px(8.)).py(px(8.));
-        for (i, m) in self.notes.list.clone().iter().enumerate() {
-            list = list.child(self.note_row(i, m, cx))
+        for m in self.notes.list.clone().iter() {
+            list = list.child(self.note_row(0, m, cx))
         }
         let end = End::of(busy, bad, more);
         list = list.children(self.end("notes-more", end, |t, cx| t.more_notes(cx), cx));
@@ -205,7 +338,13 @@ impl Shell {
         let write = div().flex().flex_none().items_center().gap(px(8.)).child(field(&self.note_in.clone(), "写评论").when(!super::look::dark(), |d| d.bg(ca(RIVER, 0.08)))).child(
             ic("note-send", "push", "发出评论", wt(1.)).size(px(46.)).bg(solid()).hover(|s| s.bg(solid_over())).when(sending, |d| d.opacity(0.45)).on_click(cx.listener(|t, _, w, cx| t.send_note(w, cx))),
         );
+        let to = self.notes.to.as_ref().map(|(_, _, who)| {
+            div().flex().flex_none().items_center().gap(px(4.)).h(px(32.)).pl(px(18.)).child(div().min_w_0().truncate().child(sub(format!("回复 {who}")))).child(tint(ic_of("note-to-x", "x", 14., "不回复了", c(INK)).size(px(28.))).on_click(cx.listener(|t, _, _, cx| {
+                t.notes.to = None;
+                cx.notify()
+            })))
+        });
         let up = far.then(|| div().absolute().right(px(6.)).bottom(px(6.)).child(up_btn(self.aside_scroll.clone(), cx)));
-        div().flex_1().min_h_0().flex().flex_col().gap(px(6.)).child(head).child(div().relative().flex_1().min_h_0().mx(px(-8.)).child(list).children(up)).child(write)
+        div().flex_1().min_h_0().flex().flex_col().gap(px(6.)).child(head).child(div().relative().flex_1().min_h_0().mx(px(-8.)).child(list).children(up)).children(to).child(write)
     }
 }

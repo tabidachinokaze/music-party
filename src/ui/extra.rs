@@ -8,6 +8,7 @@ use crate::core::{
     model::{Kind, Shared, Song},
     room::Invite,
 };
+use gpui_kit::component::input::Textarea;
 use gpui_kit::{prelude::*, *};
 
 /// 正在整理歌单：点过一次“移除”、等着确认的那首
@@ -36,6 +37,9 @@ fn day(at: u64, now: u64) -> &'static str {
         _ => "更早",
     }
 }
+
+/// 歌单简介的字数上限
+const ABOUT: usize = 1000;
 
 impl Shell {
     // —— 队列 ——
@@ -93,6 +97,7 @@ impl Shell {
             Some(_) => self.dialog = None,
             None if self.vol_open => self.vol_open = false,
             None if self.ask.is_some() => self.ask = None,
+            None if self.notes.to.is_some() => self.notes.to = None,
             None if self.note_of.is_some() => return self.close_notes(cx),
             None if self.drawer => self.drawer = false,
             None if self.smiling => self.smiling = false,
@@ -176,6 +181,142 @@ impl Shell {
                     .child(btn("make-no", "取消", Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| t.close_making(cx))))
                     .child(btn("make-yes", label, Tone::Primary).flex_1().when(busy, |d| d.opacity(0.5)).on_click(cx.listener(|t, _, _, cx| t.make_list(cx)))),
             )
+    }
+
+    // —— 改名和删除歌单 ——
+
+    fn opened_name(&self) -> String {
+        self.list.as_ref().map(|l| l.card.name.clone()).unwrap_or_default()
+    }
+    pub(super) fn start_editing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.opened_name();
+        self.name_in.update(cx, |s, cx| {
+            s.set_value(name, window, cx);
+            s.focus(window, cx)
+        });
+        let about = self.list.as_ref().map(|l| l.about.clone()).unwrap_or_default();
+        self.about_in.update(cx, |s, cx| s.set_value(about, window, cx));
+        self.dialog = Some(Dialog::EditList);
+        cx.notify()
+    }
+    /// 歌单名输入框里按回车
+    pub(super) fn name_entered(&mut self, cx: &mut Context<Self>) {
+        match self.dialog {
+            Some(Dialog::NewList) => self.make_list(cx),
+            Some(Dialog::EditList) => self.save_list(cx),
+            _ => {}
+        }
+    }
+    /// 名字和简介哪个改了就提交哪个；一个成了另一个没成，成了的先生效
+    fn save_list(&mut self, cx: &mut Context<Self>) {
+        let name = self.name_in.read(cx).value().trim().to_string();
+        let about = self.about_in.read(cx).value().trim().replace("\r\n", "\n");
+        if !(1..=40).contains(&name.chars().count()) {
+            return self.tell("歌单名要在 1 到 40 字之间", cx);
+        }
+        if about.chars().count() > ABOUT {
+            return self.tell(format!("简介最多 {ABOUT} 字，现在有 {} 字", about.chars().count()), cx);
+        }
+        let old = self.list.as_ref().map(|l| l.about.trim().replace("\r\n", "\n")).unwrap_or_default();
+        let (name, about) = (Some(name).filter(|n| *n != self.opened_name()), Some(about).filter(|x| *x != old));
+        if name.is_none() && about.is_none() {
+            self.dialog = None;
+            return cx.notify();
+        }
+        let id = self.open.1;
+        if !self.can_tidy() || !self.busy.insert("edit-list".into()) {
+            return;
+        }
+        let (a, n, d) = (self.api.clone(), name.clone(), about.clone());
+        let fut = async move {
+            let named = match n {
+                Some(n) => a.rename_list(id, &n).await,
+                None => Ok(()),
+            };
+            let told = match (d, &named) {
+                (Some(d), Ok(())) => a.describe_list(id, &d).await,
+                _ => Ok(()),
+            };
+            (named, told)
+        };
+        self.run(cx, fut, move |t, (named, told), cx| {
+            t.busy.remove("edit-list");
+            let done = named.is_ok();
+            if let Some(n) = name.filter(|_| done) {
+                t.own.iter_mut().filter(|c| c.id == id).for_each(|c| c.name = n.clone());
+                t.each_list(Kind::List, id, |l| l.card.name = n.clone())
+            }
+            if let Some(d) = about.filter(|_| done && told.is_ok()) {
+                t.each_list(Kind::List, id, |l| l.about = d.clone())
+            }
+            match named.and(told) {
+                Ok(()) => {
+                    if t.dialog == Some(Dialog::EditList) && t.open == (Kind::List, id) {
+                        t.dialog = None
+                    }
+                    t.tell("歌单改好了", cx)
+                }
+                Err(e) => t.fail(e, cx),
+            }
+        });
+        cx.notify()
+    }
+    fn drop_list(&mut self, cx: &mut Context<Self>) {
+        let (id, name) = (self.open.1, self.opened_name());
+        if !self.can_tidy() || !self.busy.insert("drop-list".into()) {
+            return;
+        }
+        let a = self.api.clone();
+        self.run(cx, async move { a.drop_list(id).await }, move |t, r, cx| {
+            t.busy.remove("drop-list");
+            match r {
+                Ok(()) => {
+                    t.own.retain(|c| c.id != id);
+                    if t.page == Page::List && t.open == (Kind::List, id) {
+                        t.dialog = None;
+                        t.back(cx)
+                    }
+                    t.tell(format!("删掉了《{name}》"), cx)
+                }
+                Err(e) => t.fail(e, cx),
+            }
+        });
+        cx.notify()
+    }
+    pub(super) fn editing_body(&mut self, box_: Div, title: Div, cx: &mut Context<Self>) -> Div {
+        let busy = self.busy.contains("edit-list");
+        let cut = tint(ic("drop-list", "trash", "删除这个歌单", c(LOVE))).on_click(cx.listener(|t, _, _, cx| {
+            t.dialog = Some(Dialog::DropList);
+            cx.notify()
+        }));
+        box_.child(div().flex().items_center().child(title).child(cut))
+            .child(div().flex().child(field(&self.name_in, "歌单名").bg(ca(RIVER, 0.08))))
+            .child(div().rounded(px(23.)).px(px(8.)).py(px(6.)).bg(ca(RIVER, 0.08)).child(Textarea::new(&self.about_in).appearance(false).aria_label("歌单简介")))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(12.))
+                    .child(btn("edit-no", "取消", Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| {
+                        t.dialog = None;
+                        cx.notify()
+                    })))
+                    .child(btn("edit-yes", if busy { "正在保存…" } else { "保存" }, Tone::Primary).flex_1().when(busy, |d| d.opacity(0.5)).on_click(cx.listener(|t, _, _, cx| t.save_list(cx)))),
+            )
+    }
+    pub(super) fn dropping_body(&mut self, box_: Div, title: Div, cx: &mut Context<Self>) -> Div {
+        let busy = self.busy.contains("drop-list");
+        let n = self.list.as_ref().map_or(0, |l| l.total);
+        let what = if n > 0 { format!("里面有 {n} 首歌，") } else { String::new() };
+        box_.child(title).child(sub(format!("《{}》{what}删掉后找不回来。歌曲本身不受影响。", self.opened_name()))).child(
+            div()
+                .flex()
+                .gap(px(12.))
+                .child(btn("drop-no", "留着", Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| {
+                    t.dialog = None;
+                    cx.notify()
+                })))
+                .child(btn("drop-yes", if busy { "正在删…" } else { "删除" }, Tone::Primary).flex_1().when(busy, |d| d.opacity(0.5)).on_click(cx.listener(|t, _, _, cx| t.drop_list(cx)))),
+        )
     }
 
     // —— 从歌单移除 ——

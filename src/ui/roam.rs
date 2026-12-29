@@ -9,13 +9,13 @@ use std::{cell::Cell, ops::Range, rc::Rc};
 pub const ROW: f32 = 52.;
 
 /// 该画第几行到第几行。长度都是屏幕像素；`top` 为列表开头在滚动内容里的位置
-fn window_of(offset: f32, view: f32, top: f32, row: f32, n: usize) -> Range<usize> {
+pub(super) fn window_of(offset: f32, view: f32, top: f32, row: f32, n: usize) -> Range<usize> {
     let from = -offset - top;
     let a = ((from / row).floor() - 8.).max(0.) as usize;
     let b = ((from + view) / row).ceil().max(0.) as usize + 8;
     a.min(n)..b.min(n)
 }
-fn high(s: &ScrollHandle) -> f32 {
+pub(super) fn high(s: &ScrollHandle) -> f32 {
     let h = f32::from(s.bounds().size.height);
     // 第一次画时还不知道有多高
     if h > 0. { h } else { 1200. * zoom() }
@@ -282,6 +282,17 @@ pub fn up_btn(scroll: ScrollHandle, cx: &mut Context<Shell>) -> Stateful<Div> {
         scroll.set_offset(point(gpui_kit::px(0.), gpui_kit::px(0.)));
         cx.notify()
     }))
+}
+/// 回到最新一条，用在新的在下面的聊天里；`dot` 表示下面有还没看到的
+pub fn down_btn(scroll: ScrollHandle, dot: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
+    float("to-end", "down", if dot { "有新消息，回到最新" } else { "回到最新" }).relative().when(dot, |d| d.child(div().absolute().top(px(1.)).right(px(1.)).size(px(10.)).rounded_full().bg(c(LAMP)))).on_click(cx.listener(move |_, _, _, cx| {
+        scroll.scroll_to_bottom();
+        cx.notify()
+    }))
+}
+/// 浮在列表下边正中，不挡每行右边的按钮
+pub fn afloat(b: Stateful<Div>) -> Div {
+    div().absolute().left_0().right_0().bottom(px(8.)).flex().justify_center().child(b)
 }
 
 #[cfg(test)]

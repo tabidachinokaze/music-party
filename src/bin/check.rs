@@ -281,8 +281,8 @@ async fn write_note(b: &Api) {
     say("发评论", &r, |m| format!("编号 {}，是自己的 {}", m.id, m.uid == b.me));
     let Ok(m) = r else { return };
     nap(2500).await;
-    let look = |l: &(Vec<music_party::core::model::Comment>, u64, bool)| l.0.iter().find(|x| x.id == m.id).map_or("最新里没有这条".to_string(), |x| format!("最新里有这条，赞 {}，我赞过 {}", x.likes, x.liked));
-    say("发出后", &b.comments(SONG, false, 0).await, look);
+    let look = |l: &(Vec<music_party::core::model::Comment>, u64, Option<String>)| l.0.iter().find(|x| x.id == m.id).map_or("最新里没有这条".to_string(), |x| format!("最新里有这条，赞 {}，我赞过 {}", x.likes, x.liked));
+    say("发出后", &b.comments(SONG, false, 1, "").await, look);
     for on in [true, false] {
         nap(1500).await;
         let r = b.like_comment(SONG, m.id, on).await;
@@ -291,12 +291,12 @@ async fn write_note(b: &Api) {
             break;
         }
         nap(1500).await;
-        say("核对", &b.comments(SONG, false, 0).await, look);
+        say("核对", &b.comments(SONG, false, 1, "").await, look);
     }
     nap(1500).await;
     say("删评论", &b.cut_comment(SONG, m.id).await, |_| "成功".into());
     nap(2500).await;
-    say("删除后", &b.comments(SONG, false, 0).await, look);
+    say("删除后", &b.comments(SONG, false, 1, "").await, look);
 }
 
 /// `cut`：把 `add` 留下的那首从歌单移除；`make`：新建一个仅自己可见的歌单，会留在账号里
@@ -411,7 +411,7 @@ async fn talk(b: &Api) {
         say("发图片表情", &b.say(&r.id, &r.chat_id, &format!("[{}]", s.name), Some(s)).await, |_| "成功".into());
     }
     nap(1500).await;
-    say("聊天记录", &b.talks(&r.id).await, |t| format!("{} 条，带图 {}，表情文字完整 {}", t.len(), t.iter().filter(|t| t.sticker.is_some()).count(), t.iter().any(|t| t.text == "晚上好 🎵")));
+    say("聊天记录", &b.talks(&r.id, "").await.map(|t| t.0), |t| format!("{} 条，带图 {}，表情文字完整 {}", t.len(), t.iter().filter(|t| t.sticker.is_some()).count(), t.iter().any(|t| t.text == "晚上好 🎵")));
     say("成员推歌", &b.picks_by(&r.id, b.me, "").await, |(l, more)| format!("{} 首，待播 {}，还有更多 {}", l.len(), l.iter().filter(|p| p.1).count(), more.is_some()));
     say("退房", &b.leave_room(&r.id).await, |_| "成功".into());
 }
@@ -582,7 +582,7 @@ async fn changes(b: &Api, id: &str, now: Option<Timeline>) -> Res<()> {
     say("推歌", &b.operate(id, Op::Push, 1971144922, 0).await, |m| m.clone());
     // 与界面相同：提前取待播第一首；快放完时再核对一次
     let ahead = async |cur: &Timeline| -> Res<u64> {
-        let q = b.queue(id).await?;
+        let q = b.queue(id, 0).await?.0;
         let Some(p) = q.iter().find(|p| p.biz_id != cur.biz_id) else { return Ok(0) };
         let from = Instant::now();
         let _ = b.fetch(p.song_id, "standard").await;
@@ -636,7 +636,7 @@ async fn steps(b: &Api, id: &str, chat: &str, now: Option<Timeline>) -> Res<()> 
     println!("     房间时间线再次读取，与推算相差 {} 毫秒，同一首 {}", again.position(t) as i64 - one.position(t) as i64, again.biz_id == one.biz_id);
     say("推歌", &b.operate(id, Op::Push, 442760, 0).await, |m| m.clone());
     nap(800).await;
-    let q = b.queue(id).await?;
+    let q = b.queue(id, 0).await?.0;
     println!("{} 待播里有推的歌，共 {} 首", if q.iter().any(|p| p.song_id == 442760) { "PASS" } else { "FAIL" }, q.len());
     say("聊天", &b.say(id, chat, "测试", None).await, |_| "已发送".into());
     let from = Instant::now();
@@ -739,7 +739,7 @@ fn main() {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
             return add_one(&Api::new(Some(b))).await;
         }
-        if has("cut") || has("make") || has("recent") || has("private") || has("notes") || has("note-write") || has("star-write") {
+        if has("cut") || has("make") || has("recent") || has("private") || has("notes") || has("floor") || has("note-write") || has("star-write") {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
             let b = Api::new(Some(b));
             if has("recent") {
@@ -752,16 +752,40 @@ fn main() {
             if has("note-write") {
                 return write_note(&b).await;
             }
+            if has("floor") {
+                // 只读：楼中楼、搜索建议，以及“最新”是不是真按时间
+                let hot = b.comments(442682, true, 1, "").await;
+                let top = hot.as_ref().ok().and_then(|h| h.0.iter().max_by_key(|m| m.replies)).cloned().unwrap_or_default();
+                println!("     回复最多的一条有 {} 条", top.replies);
+                nap(700).await;
+                let mut from = -1;
+                for _ in 0..2 {
+                    let r = b.replies(442682, top.id, from).await;
+                    say("回复", &r, |(l, next)| format!("{} 条，时间 {}，回复这层的 {}，下一页 {}", l.len(), l.iter().map(|m| m.when.clone()).take(4).collect::<Vec<_>>().join(" / "), l.iter().filter(|m| m.quote_id == top.id).count(), next.is_some()));
+                    nap(700).await;
+                    let Some(n) = r.ok().and_then(|r| r.1) else { break };
+                    from = n
+                }
+                say("最新", &b.comments(442682, false, 1, "").await, |l| l.0.iter().map(|m| m.when.clone()).take(5).collect::<Vec<_>>().join(" / "));
+                nap(700).await;
+                for w in ["初星", "zhou"] {
+                    say("建议", &b.suggest(w).await, |l| format!("{} 个", l.len()));
+                    nap(700).await
+                }
+                return;
+            }
             if has("notes") {
                 // 只读：热门和最新各两页
                 for hot in [true, false] {
                     let ids = std::cell::RefCell::new(std::collections::HashSet::new());
-                    for from in [0, 20] {
-                        let r = b.comments(442682, hot, from).await;
+                    let mut from = String::new();
+                    for page in [1, 2] {
+                        let r = b.comments(442682, hot, page, &from).await;
+                        from = r.as_ref().ok().and_then(|r| r.2.clone()).unwrap_or_default();
                         say(if hot { "热门评论" } else { "最新评论" }, &r, |(l, n, more)| {
                             let new = l.iter().filter(|m| ids.borrow_mut().insert(m.id)).count();
                             let has = |f: fn(&music_party::core::model::Comment) -> bool| l.iter().filter(|m| f(m)).count();
-                            format!("取到 {}，没重复的 {new}，共 {n}，还有 {more}；有头像 {}，有时间 {}，有引用 {}", l.len(), has(|m| !m.avatar.is_empty()), has(|m| !m.when.is_empty()), has(|m| m.quote.is_some()))
+                            format!("取到 {}，没重复的 {new}，共 {n}，还有 {}；有头像 {}，有时间 {}，有引用 {}", l.len(), more.is_some(), has(|m| !m.avatar.is_empty()), has(|m| !m.when.is_empty()), has(|m| m.quote.is_some()))
                         });
                         nap(600).await;
                     }
@@ -844,7 +868,7 @@ fn main() {
         gap().await;
         let id = 442682;
         say("歌词", &a.lyric(1971144922).await, |l| format!("{} 行，有译文 {}", l.len(), l.iter().filter(|l| !l.tr.is_empty()).count()));
-        say("评论", &a.comments(id, true, 0).await, |c| c.0.len().to_string());
+        say("评论", &a.comments(id, true, 1, "").await, |c| c.0.len().to_string());
         say("相似", &a.similar(id).await, |c| c.len().to_string());
         gap().await;
         source(&a, id).await;
@@ -865,14 +889,14 @@ fn main() {
             say("心跳", &api.heartbeat(&room.id).await, |h| format!("{:?}", h.as_ref().map(|h| h.1)));
             say("推歌", &api.operate(&room.id, Op::Push, 442760, 0).await, |m| m.clone());
             gap().await;
-            let q = api.queue(&room.id).await;
+            let q = api.queue(&room.id, 0).await.map(|q| q.0);
             say("待播", &q, |q| q.len().to_string());
             if let Some(p) = q.ok().and_then(|q| q.into_iter().find(|p| p.song_id == 442760)) {
                 say("撤回", &api.operate(&room.id, Op::Remove, p.song_id, p.biz_id).await, |_| "成功".into());
             }
             gap().await;
             say("成员", &api.members(&room.id).await, |m| m.len().to_string());
-            say("聊天记录", &api.talks(&room.id).await, |t| t.len().to_string());
+            say("聊天记录", &api.talks(&room.id, "").await.map(|t| t.0), |t| t.len().to_string());
             say("退房", &api.leave_room(&room.id).await, |_| "成功".into());
             gap().await;
             say("已离开", &api.room().await, |r| r.is_none().to_string());

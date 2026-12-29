@@ -1,15 +1,16 @@
 //! 播放：独立线程持有声卡。没有声卡时照常运行，只是没有声音。
-use rodio::{Decoder, DeviceSinkBuilder, Player};
+//! 换耳机、拔音箱时跟着系统的默认设备走，从断开的地方接着放。
+use rodio::{CpalError, CpalErrorKind, Decoder, DeviceSinkBuilder, MixerDeviceSink, Player};
 use std::{
     fs::File,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
         mpsc::{Receiver, RecvTimeoutError, Sender, channel},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 enum Cmd {
@@ -18,6 +19,9 @@ enum Cmd {
     Seek(u64),
     Volume(f32),
     Stop,
+    /// 假装声音设备断开了
+    #[cfg(test)]
+    Cut,
 }
 
 #[derive(Default)]
@@ -26,6 +30,8 @@ struct Shared {
     /// 自然播完的次数，界面据此切下一首
     ended: AtomicU64,
     failed: AtomicBool,
+    /// 放着放着设备没了，正等着接上
+    deaf: AtomicBool,
 }
 
 pub struct Audio {
@@ -70,11 +76,56 @@ impl Audio {
     pub fn failed(&self) -> bool {
         self.s.failed.load(Relaxed)
     }
+    /// 没有可用的声音设备，接上后会自己接着放
+    pub fn deaf(&self) -> bool {
+        self.s.deaf.load(Relaxed)
+    }
 }
 
+/// 打开的声音设备，`gone` 表示它断开了或者系统换了默认设备
+struct Out {
+    sink: MixerDeviceSink,
+    gone: Arc<AtomicBool>,
+}
+
+fn open() -> Option<Out> {
+    let gone = Arc::new(AtomicBool::new(false));
+    let g = gone.clone();
+    let heard = move |e: CpalError| {
+        // 偶尔卡一下、没拿到高优先级，声音都还在
+        if !matches!(e.kind(), CpalErrorKind::Xrun | CpalErrorKind::RealtimeDenied | CpalErrorKind::DeviceChanged) {
+            g.store(true, Relaxed)
+        }
+    };
+    let mut sink = DeviceSinkBuilder::from_default_device().and_then(|b| b.with_error_callback(heard).open_sink_or_fallback()).ok()?;
+    sink.log_on_drop(false);
+    Some(Out { sink, gone })
+}
+
+fn start(o: &Out, file: &Path, at: u64, playing: bool, vol: f32) -> Option<Player> {
+    let p = Player::connect_new(o.sink.mixer());
+    p.pause();
+    p.set_volume(vol);
+    p.append(Decoder::try_from(File::open(file).ok()?).ok()?);
+    if at > 0 {
+        let _ = p.try_seek(Duration::from_millis(at));
+    }
+    if playing {
+        p.play();
+    }
+    Some(p)
+}
+
+/// 断开后等一下再开：拔插那一刻系统会连着变几次
+const SETTLE: Duration = Duration::from_millis(400);
+const RETRY: Duration = Duration::from_secs(2);
+
 fn run(rx: Receiver<Cmd>, s: Arc<Shared>, silent: bool) {
-    let mut out = None;
+    let mut out: Option<Out> = None;
     let mut player: Option<Player> = None;
+    // 正在放的文件和放没放着，设备换了以后照着接上
+    let mut song: Option<(PathBuf, bool)> = None;
+    let mut again: Option<Instant> = None;
     let mut vol = 0.7f32;
     loop {
         // 放着歌时进度记得细一些，逐字歌词才走得匀
@@ -83,30 +134,24 @@ fn run(rx: Receiver<Cmd>, s: Arc<Shared>, silent: bool) {
             Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {}
             Ok(Cmd::Load(file, at, playing)) => {
-                player = None;
+                (player, song, again) = (None, None, None);
+                s.deaf.store(false, Relaxed);
                 if silent {
                     continue;
                 }
-                if out.is_none() {
-                    out = DeviceSinkBuilder::open_default_sink().ok();
+                if out.as_ref().is_none_or(|o| o.gone.load(Relaxed)) {
+                    // 先放掉旧的再开新的
+                    drop(out.take());
+                    out = open()
                 }
-                let made = out.as_ref().and_then(|o| {
-                    let p = Player::connect_new(o.mixer());
-                    p.pause();
-                    p.set_volume(vol);
-                    p.append(Decoder::try_from(File::open(&file).ok()?).ok()?);
-                    if at > 0 {
-                        let _ = p.try_seek(Duration::from_millis(at));
-                    }
-                    if playing {
-                        p.play();
-                    }
-                    Some(p)
-                });
-                s.failed.store(made.is_none(), Relaxed);
-                player = made;
+                player = out.as_ref().and_then(|o| start(o, &file, at, playing, vol));
+                s.failed.store(player.is_none(), Relaxed);
+                song = player.is_some().then_some((file, playing))
             }
             Ok(Cmd::Pause(yes)) => {
+                if let Some(x) = &mut song {
+                    x.1 = !yes
+                }
                 if let Some(p) = &player {
                     if yes { p.pause() } else { p.play() }
                 }
@@ -124,17 +169,41 @@ fn run(rx: Receiver<Cmd>, s: Arc<Shared>, silent: bool) {
                 }
             }
             Ok(Cmd::Stop) => {
-                player = None;
+                (player, song, again) = (None, None, None);
+                s.deaf.store(false, Relaxed);
                 s.pos.store(0, Relaxed)
             }
+            #[cfg(test)]
+            Ok(Cmd::Cut) => if let Some(o) = &out {
+                o.gone.store(true, Relaxed)
+            },
         }
         if let Some(p) = &player {
             if p.empty() {
-                player = None;
+                (player, song) = (None, None);
                 s.ended.fetch_add(1, Relaxed);
             } else {
                 s.pos.store(p.get_pos().as_millis() as u64, Relaxed);
             }
+        }
+        if out.as_ref().is_some_and(|o| o.gone.load(Relaxed)) {
+            // 进度留在 pos 里
+            player = None;
+            out = None;
+            again = song.is_some().then(|| Instant::now() + SETTLE)
+        }
+        if again.is_some_and(|t| Instant::now() >= t) {
+            again = None;
+            out = open();
+            match (&out, &song) {
+                (Some(o), Some((file, playing))) => {
+                    player = start(o, file, s.pos.load(Relaxed), *playing, vol);
+                    s.failed.store(player.is_none(), Relaxed)
+                }
+                (None, Some(_)) => again = Some(Instant::now() + RETRY),
+                _ => {}
+            }
+            s.deaf.store(again.is_some(), Relaxed)
         }
     }
 }
@@ -173,8 +242,20 @@ mod tests {
         let p = a.position();
         wait(400);
         assert_eq!(a.position(), p, "暂停后仍在走");
-        a.seek(2500);
+        // 设备断开后重新打开，停在原处；放着的接着放
+        a.tx.send(Cmd::Cut).unwrap();
+        wait(1200);
+        assert!(!a.failed() && !a.deaf(), "没有重新打开设备");
+        assert!(a.position().abs_diff(p) < 80, "接上后进度变了：{p} → {}", a.position());
         a.pause(false);
+        wait(400);
+        a.tx.send(Cmd::Cut).unwrap();
+        wait(150);
+        let p = a.position();
+        wait(1200);
+        assert!((p + 200..p + 1200).contains(&a.position()), "没有接着放：{p} → {}", a.position());
+        assert_eq!(a.ended(), 0);
+        a.seek(2500);
         wait(1300);
         assert_eq!(a.ended(), 1, "没有播完，停在 {}", a.position());
         let _ = std::fs::remove_file(file);

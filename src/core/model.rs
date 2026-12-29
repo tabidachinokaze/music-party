@@ -217,9 +217,12 @@ pub struct Comment {
     pub when: String,
     /// 被回复的那条：谁、说了什么
     pub quote: Option<(String, String)>,
+    pub quote_id: u64,
     pub text: String,
     pub likes: u64,
     pub liked: bool,
+    /// 下面有几条回复
+    pub replies: u64,
 }
 
 impl Comment {
@@ -235,9 +238,11 @@ impl Comment {
             avatar: text(&c["user"]["avatarUrl"]),
             when: [text(&c["timeStr"]), text(&c["ipLocation"]["location"])].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("，"),
             quote: Some((text(&q["user"]["nickname"]), text(&q["content"]))).filter(|q| !q.1.is_empty()),
+            quote_id: num(&q["beRepliedCommentId"]),
             text: text(&c["content"]),
             likes: num(&c["likedCount"]),
             liked: c["liked"].as_bool().unwrap_or(false),
+            replies: num(&c["showFloorComment"]["replyCount"]).max(num(&c["replyCount"])),
         }
     }
 }

@@ -12,6 +12,7 @@ mod icons;
 pub mod look;
 mod mini;
 mod pages;
+mod past;
 mod profile;
 mod room_view;
 pub mod shell;
