@@ -1,4 +1,4 @@
-//! 接口自检。默认只读；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
+//! 接口自检。`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
 use music_party::core::{account, api::*};
 use std::time::Duration;
 
@@ -10,6 +10,20 @@ fn say<T>(name: &str, r: &Res<T>, f: impl Fn(&T) -> String) -> bool {
     r.is_ok()
 }
 
+/// 取音源、下载、解码一首歌
+async fn source(a: &Api, id: u64) {
+    let url = a.song_url(id, "standard").await;
+    if !say("音源", &url, |_| "有".into()) {
+        return;
+    }
+    let f = audio(id, "standard", url.unwrap()).await;
+    say("音频下载", &f, |p| format!("{} 字节", std::fs::metadata(p).map_or(0, |m| m.len())));
+    if let Ok(p) = f {
+        let ok = std::fs::File::open(p).ok().and_then(|f| rodio::Decoder::try_from(f).ok()).map(|d| d.take(44100).count());
+        println!("{} 音频解码 {ok:?}", if ok == Some(44100) { "PASS" } else { "FAIL" });
+    }
+}
+
 fn main() {
     let write = std::env::args().any(|a| a == "write");
     runtime().block_on(async {
@@ -18,6 +32,9 @@ fn main() {
         println!("账号 {} 个", accounts.len());
         let Some((_, first)) = accounts.first() else { return };
         let a = Api::new(Some(first));
+        if std::env::args().any(|a| a == "url") {
+            return source(&a, 442682).await;
+        }
         say("账号", &a.account().await, |x| format!("uid 一致 {}", x.0 == a.me));
         gap().await;
         let daily = a.daily().await;
@@ -45,15 +62,7 @@ fn main() {
         say("评论", &a.comments(id).await, |c| c.len().to_string());
         say("相似", &a.similar(id).await, |c| c.len().to_string());
         gap().await;
-        let url = a.song_url(id, "standard").await;
-        if say("音源", &url, |_| "有".into()) {
-            let f = audio(id, "standard", url.unwrap()).await;
-            say("音频下载", &f, |p| format!("{} 字节", std::fs::metadata(p).map_or(0, |m| m.len())));
-            if let Ok(p) = f {
-                let ok = std::fs::File::open(p).ok().and_then(|f| rodio::Decoder::try_from(f).ok()).map(|d| d.take(44100).count());
-                println!("{} 音频解码 {ok:?}", if ok == Some(44100) { "PASS" } else { "FAIL" });
-            }
-        }
+        source(&a, id).await;
         for (slot, acc) in &accounts {
             gap().await;
             let api = Api::new(Some(acc));
