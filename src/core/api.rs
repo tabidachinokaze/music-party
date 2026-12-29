@@ -361,6 +361,11 @@ impl Api {
             Err(e) => Err(e),
         }
     }
+    /// 歌单是否仅自己可见，自检用
+    pub async fn is_private(&self, list: u64) -> Res<bool> {
+        let v = self.call("/api/v6/playlist/detail", json!({"id": list, "n": 0, "s": 0})).await?;
+        v["playlist"]["privacy"].as_u64().map(|p| p == 10).ok_or(Error::Unknown("没有取到可见范围".into()))
+    }
     /// 网易云记下的最近播放，只含官方客户端放过的
     pub async fn recent(&self) -> Res<Vec<Heard>> {
         let v = self.call_by(CryptoType::Weapi, "/api/play-record/song/list", json!({"limit": 100})).await?;
