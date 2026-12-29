@@ -11,6 +11,7 @@ const ENOUGH: Duration = Duration::from_secs(10);
 #[derive(Default)]
 pub struct Tally {
     song: u64,
+    name: String,
     total: u64,
     heard: Duration,
     /// 上次看时放到哪里
@@ -47,7 +48,8 @@ impl Shell {
         let Some((song, total)) = self.now().map(|s| (s.id, s.ms)) else { return };
         if self.tally.song != song {
             self.end_count(cx);
-            (self.tally.song, self.tally.total) = (song, total)
+            (self.tally.song, self.tally.total) = (song, total);
+            self.tally.name = self.now().map(|s| s.name.clone()).unwrap_or_default()
         }
         self.tally.hear(self.audio.position(), Instant::now());
         if self.tally.heard >= ENOUGH && !self.tally.begun {
@@ -64,7 +66,10 @@ impl Shell {
             return;
         }
         let (a, id, secs, done) = (self.api.clone(), one.song, one.heard.as_secs(), one.done());
-        self.run(cx, async move { a.report_play(id, secs, done).await }, |t, r, _| t.report_bad = r.err().map(|e| e.to_string()))
+        self.run(cx, async move { a.report_play(id, secs, done).await }, move |t, r, _| match r {
+            Ok(()) => (t.report_bad, t.report_ok) = (None, Some((one.name, secs))),
+            Err(e) => t.report_bad = Some(e.to_string()),
+        })
     }
 
     pub(super) fn report_setting(&mut self, cx: &mut Context<Self>) -> Div {
@@ -73,6 +78,7 @@ impl Shell {
             Some(why) if on => format!("最近一次没有报上去：{why}"),
             _ => "只对当前账号有效，听满 10 秒才报。听过的歌会进网易云的最近播放和听歌排行，也会影响推荐。".into(),
         };
+        let last = self.report_ok.as_ref().filter(|_| on).map(|(name, secs)| sub(format!("最近一次报了 {secs} 秒：《{name}》")).max_w(px(320.)).truncate());
         let label = "把听歌时长报给网易云";
         div()
             .child(
@@ -91,11 +97,12 @@ impl Shell {
                         let me = t.api.me;
                         if t.reporting() { t.report.retain(|u| *u != me) } else { t.report.push(me) }
                         // 从打开那一刻起才算；关掉时没报的就不报了
-                        (t.tally, t.report_bad) = Default::default();
+                        (t.tally, t.report_bad, t.report_ok) = Default::default();
                         cx.notify()
                     })),
             )
             .child(sub(note).max_w(px(320.)))
+            .children(last)
     }
 }
 

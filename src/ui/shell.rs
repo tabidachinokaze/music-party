@@ -236,6 +236,8 @@ pub struct Shell {
     /// 打开了上报听歌时长的账号
     pub(super) report: Vec<u64>,
     pub(super) report_bad: Option<String>,
+    /// 最近报上去的歌名和秒数
+    pub(super) report_ok: Option<(String, u64)>,
     pub(super) tally: super::tally::Tally,
     pub theme: u8,
     pub zoom: u32,
@@ -531,6 +533,7 @@ impl Shell {
             notify: prefs.notify,
             report: prefs.report.clone(),
             report_bad: None,
+            report_ok: None,
             tally: Default::default(),
             theme: prefs.theme,
             zoom: prefs.zoom,
@@ -2176,7 +2179,7 @@ impl Shell {
     /// 放下当前账号的一切：停声音、出房间、清掉显示的内容
     pub(super) fn clear_account(&mut self, cx: &mut Context<Self>) {
         self.end_count(cx);
-        self.report_bad = None;
+        (self.report_bad, self.report_ok) = Default::default();
         self.abandon_entry();
         self.entry.cancelled();
         (self.notice, self.notice_on, self.news_at) = (None, false, None);

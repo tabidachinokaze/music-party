@@ -7,7 +7,7 @@ use super::{
     model::*,
     room::{self, Member, Pick, Room, Sticker, Talk, Timeline},
 };
-use ncm_api_rs::{ApiClient, CryptoType, RequestOption};
+use ncm_api_rs::{util::cookie, ApiClient, CryptoType, RequestOption};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -148,6 +148,8 @@ fn demo(_: &str) -> Value {
 pub struct Api {
     pub offline: bool,
     client: Arc<ApiClient>,
+    /// 上报听歌专用的登录信息，和 ncm-api-rs 的 scrobble 一样用 Mac 标识
+    log_cookie: Option<String>,
     pub me: u64,
     #[cfg(any(test, feature = "shot"))]
     demo_room: Arc<std::sync::Mutex<Value>>,
@@ -237,6 +239,11 @@ impl Api {
         Self {
             offline: false,
             client: Arc::new(ApiClient::new(acc.map(Account::cookie_header))),
+            log_cookie: acc.map(|a| {
+                let mut c = cookie::cookie_to_json(&a.cookie_header());
+                c.insert("os".into(), "osx".into());
+                cookie::cookie_obj_to_string(&c)
+            }),
             me: acc.map_or(0, Account::uid_num),
             #[cfg(any(test, feature = "shot"))]
             demo_room: Default::default(),
@@ -284,9 +291,9 @@ impl Api {
         self.request(crypto, uri, data, None).await
     }
     async fn request(&self, crypto: CryptoType, uri: &str, data: Value, permit: Option<Permit>) -> Res<Value> {
-        self.request_at(None, crypto, uri, data, permit).await
+        self.request_with(RequestOption { crypto, ..Default::default() }, uri, data, permit).await
     }
-    async fn request_at(&self, domain: Option<&str>, crypto: CryptoType, uri: &str, data: Value, permit: Option<Permit>) -> Res<Value> {
+    async fn request_with(&self, opt: RequestOption, uri: &str, data: Value, permit: Option<Permit>) -> Res<Value> {
         let dispatch = move || {
             if permit.is_none_or(|p| p.send()) { Ok(()) } else { Err(Error::Denied("操作已取消".into())) }
         };
@@ -294,7 +301,7 @@ impl Api {
             dispatch()?;
             return Self::judge(self.offline_call(uri, &data));
         }
-        let opt = RequestOption { crypto, timeout: Some(REQUEST_TIMEOUT_MS), domain: domain.map(String::from), ..Default::default() };
+        let opt = RequestOption { timeout: Some(REQUEST_TIMEOUT_MS), ..opt };
         let (client, uri) = (self.client.clone(), uri.to_owned());
         let r = runtime()
             .spawn(async move {
@@ -734,7 +741,8 @@ impl Api {
 
     async fn log(&self, one: Value) -> Res<()> {
         let logs = json!({"logs": json!([one]).to_string()});
-        self.request_at(Some("https://clientlog.music.163.com"), CryptoType::Eapi, "/api/feedback/weblog", logs, None).await.map(drop)
+        let opt = RequestOption { crypto: CryptoType::Eapi, domain: Some("https://clientlog.music.163.com".into()), cookie: self.log_cookie.clone(), ..Default::default() };
+        self.request_with(opt, "/api/feedback/weblog", logs, None).await.map(drop)
     }
     /// 开始听一首歌，进网易云的最近播放
     pub async fn report_start(&self, id: u64) -> Res<()> {
