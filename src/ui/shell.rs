@@ -76,6 +76,8 @@ pub enum Dialog {
     Invite,
     ScanInvite,
     Leave,
+    /// 漫游前先退出一起听
+    LeaveToDrift,
     ChangeRoom,
     Risk,
     Add,
@@ -231,6 +233,10 @@ pub struct Shell {
     pub at_off: bool,
     pub person: Option<Person>,
     pub notify: bool,
+    /// 打开了上报听歌时长的账号
+    pub(super) report: Vec<u64>,
+    pub(super) report_bad: Option<String>,
+    pub(super) tally: super::tally::Tally,
     pub theme: u8,
     pub zoom: u32,
     pub wall: Wall,
@@ -523,6 +529,9 @@ impl Shell {
             at_off: false,
             person: None,
             notify: prefs.notify,
+            report: prefs.report.clone(),
+            report_bad: None,
+            tally: Default::default(),
             theme: prefs.theme,
             zoom: prefs.zoom,
             wall: Wall::default(),
@@ -683,6 +692,7 @@ impl Shell {
                         }
                         "ask" => t.want(t.daily.clone(), 2, cx),
                         "invite" => t.dialog = Some(Dialog::Invite),
+                        "leave-drift" => t.dialog = Some(Dialog::LeaveToDrift),
                         "leave" => t.dialog = Some(Dialog::Leave),
                         "risk" => t.dialog = Some(Dialog::Risk),
                         "norisk" => t.risk_never = true,
@@ -1024,7 +1034,7 @@ impl Shell {
             Some(a) if std::env::var_os("MP_ACCOUNT").is_none() => a.uid.clone(),
             _ => self.prefs.uid.clone(),
         };
-        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, tray: self.tray, told: self.prefs.told, notify: self.notify, theme: self.theme, zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
+        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, tray: self.tray, told: self.prefs.told, notify: self.notify, report: self.report.clone(), theme: self.theme, zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
         if p != self.prefs {
             memo::save_prefs(&p);
             self.prefs = p
@@ -1154,6 +1164,7 @@ impl Shell {
             self.save(cx)
         }
         self.settle(cx);
+        self.count_time(cx);
         let ended = self.audio.ended();
         if ended != self.ended {
             self.ended = ended;
@@ -1228,6 +1239,7 @@ impl Shell {
 
     /// 换歌后调用：取歌词；需要出声时取音源
     fn sync_song(&mut self, cx: &mut Context<Self>) {
+        self.end_count(cx);
         self.seq += 1;
         self.hush();
         let Some(song) = self.now().cloned() else {
@@ -1362,7 +1374,6 @@ impl Shell {
     }
     /// `rest` 为同一个歌单里还没取到的歌，放起来后在后台补上
     pub fn want_all(&mut self, songs: Vec<Song>, at: usize, rest: Vec<u64>, cx: &mut Context<Self>) {
-        self.drift.ask = false;
         let tail = self.tail_of(songs.first().map(|s| s.id), songs.len());
         if self.room.is_some() && self.mode == Mode::Room {
             self.ask_tail = tail;
@@ -1528,6 +1539,7 @@ impl Shell {
         self.talks.clear();
         self.lit.clear();
         (self.talked, self.person) = (None, None);
+        self.end_drift();
         // 自己没在放歌就转到房间
         if self.mode == Mode::Solo && !self.playing {
             self.resume_at = self.position();
@@ -1838,9 +1850,10 @@ impl Shell {
         }
         // 正在听房间才转成自己的队列；自己在听别的就不动
         let hear = self.mode == Mode::Room;
+        let then_drift = self.dialog == Some(Dialog::LeaveToDrift);
         let now = self.room.as_ref().and_then(|r| r.now.as_ref()).filter(|_| hear).map(|n| (n.song_id, n.biz_id));
         let a = self.api.clone();
-        self.run(cx, async move { a.leave_with_songs(&id, now).await }, |t, r, cx| {
+        self.run(cx, async move { a.leave_with_songs(&id, now).await }, move |t, r, cx| {
             t.busy.remove("leave");
             match r {
                 Ok(songs) => {
@@ -1858,6 +1871,10 @@ impl Shell {
                         kept = true
                     }
                     t.drop_room(cx);
+                    if then_drift {
+                        t.tell("已离开房间，正在取漫游的歌", cx);
+                        return t.start_drift(cx);
+                    }
                     t.tell(if kept { "已离开房间，接着放你自己的队列" } else { "已离开房间" }, cx)
                 }
                 Err(e) => t.fail(e, cx),
@@ -2158,6 +2175,8 @@ impl Shell {
     }
     /// 放下当前账号的一切：停声音、出房间、清掉显示的内容
     pub(super) fn clear_account(&mut self, cx: &mut Context<Self>) {
+        self.end_count(cx);
+        self.report_bad = None;
         self.abandon_entry();
         self.entry.cancelled();
         (self.notice, self.notice_on, self.news_at) = (None, false, None);

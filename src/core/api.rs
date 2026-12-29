@@ -284,6 +284,9 @@ impl Api {
         self.request(crypto, uri, data, None).await
     }
     async fn request(&self, crypto: CryptoType, uri: &str, data: Value, permit: Option<Permit>) -> Res<Value> {
+        self.request_at(None, crypto, uri, data, permit).await
+    }
+    async fn request_at(&self, domain: Option<&str>, crypto: CryptoType, uri: &str, data: Value, permit: Option<Permit>) -> Res<Value> {
         let dispatch = move || {
             if permit.is_none_or(|p| p.send()) { Ok(()) } else { Err(Error::Denied("操作已取消".into())) }
         };
@@ -291,7 +294,7 @@ impl Api {
             dispatch()?;
             return Self::judge(self.offline_call(uri, &data));
         }
-        let opt = RequestOption { crypto, timeout: Some(REQUEST_TIMEOUT_MS), ..Default::default() };
+        let opt = RequestOption { crypto, timeout: Some(REQUEST_TIMEOUT_MS), domain: domain.map(String::from), ..Default::default() };
         let (client, uri) = (self.client.clone(), uri.to_owned());
         let r = runtime()
             .spawn(async move {
@@ -722,6 +725,21 @@ impl Api {
         self.call_by(CryptoType::Weapi, "/api/radio/trash/add", json!({"songId": id, "alg": "RT", "time": at})).await.map(drop)
     }
 
+    // —— 上报听歌 ——
+
+    async fn log(&self, one: Value) -> Res<()> {
+        let logs = json!({"logs": json!([one]).to_string()});
+        self.request_at(Some("https://clientlog.music.163.com"), CryptoType::Eapi, "/api/feedback/weblog", logs, None).await.map(drop)
+    }
+    /// 开始听一首歌，进网易云的最近播放
+    pub async fn report_start(&self, id: u64) -> Res<()> {
+        self.log(json!({"action": "startplay", "json": {"id": id.to_string(), "type": "song", "mainsite": "1", "mainsiteWeb": "1", "content": "id="}})).await
+    }
+    /// 听完或中途换掉，`secs` 为真正听了几秒
+    pub async fn report_play(&self, id: u64, secs: u64, done: bool) -> Res<()> {
+        self.log(play_log(id, secs, done)).await
+    }
+
     // —— 私信 ——
     pub async fn chats(&self) -> Res<Vec<Chat>> {
         let v = self.call("/api/msg/private/users", json!({"offset": 0, "limit": 30, "total": "true"})).await?;
@@ -1141,9 +1159,23 @@ impl Qr {
     }
 }
 
+fn play_log(id: u64, secs: u64, done: bool) -> Value {
+    json!({"action": "play", "json": {
+        "id": id.to_string(), "type": "song", "time": secs, "end": if done { "playend" } else { "interrupt" },
+        "download": 0, "wifi": 0, "source": "list", "sourceId": "", "mainsite": "1", "mainsiteWeb": "1", "content": "id="
+    }})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn play_log_tells_the_truth() {
+        let (cut, full) = (play_log(4101, 37, false), play_log(4101, 193, true));
+        assert_eq!((&cut["json"]["time"], &cut["json"]["end"]), (&json!(37), &json!("interrupt")));
+        assert_eq!((&full["json"]["id"], &full["json"]["end"]), (&json!("4101"), &json!("playend")));
+    }
 
     #[test]
     fn join_requires_correct_snapshot_and_token() {

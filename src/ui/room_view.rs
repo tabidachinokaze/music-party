@@ -693,6 +693,17 @@ impl Shell {
                         .child(btn("change-yes", if busy { "正在换房…" } else { "离开并匹配" }, Tone::Primary).flex_1()
                             .when(!busy, |d| d.on_click(cx.listener(|t, _, _, cx| t.change_room(cx))))))
             }
+            Dialog::LeaveToDrift => {
+                let busy = self.busy.contains("leave");
+                let mine = self.room.as_ref().map_or(0, |r| r.upcoming().filter(|p| p.by_uid == self.api.me).count());
+                let line = if mine > 0 { format!("你推的 {mine} 首歌还在排队。") } else { String::new() };
+                box_.child(title("退出一起听，开始漫游？"))
+                    .child(sub(format!("漫游是一个人听的，不能和一起听同时开着。{line}退出后，房间里的其他人照常听。")))
+                    .child(div().flex().gap(px(12.))
+                        .child(btn("drift-no", "留在房间", Tone::Soft).flex_1().when(!busy, |d| d.on_click(cx.listener(Self::close_dialog))))
+                        .child(btn("drift-yes", if busy { "正在退出…" } else { "退出并漫游" }, Tone::Primary).flex_1()
+                            .when(!busy, |d| d.on_click(cx.listener(|t, _, _, cx| t.leave_room(cx))))))
+            }
             Dialog::Leave => {
                 let mine = self.room.as_ref().map_or(0, |r| r.upcoming().filter(|p| p.by_uid == self.api.me).count());
                 let away = self.mode == Mode::Solo;

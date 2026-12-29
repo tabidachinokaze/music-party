@@ -16,4 +16,5 @@ mod room_view;
 pub mod shell;
 mod singer;
 mod talk;
+mod tally;
 mod widgets;

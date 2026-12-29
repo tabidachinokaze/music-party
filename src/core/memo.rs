@@ -18,6 +18,8 @@ pub struct Prefs {
     pub told: bool,
     /// 有新私信或被 @ 时提醒
     pub notify: bool,
+    /// 哪些账号打开了“把听歌时长报给网易云”，默认都不报
+    pub report: Vec<u64>,
     /// 0 浅色，1 深色，2 跟随系统
     pub theme: u8,
     /// 界面缩放，百分比
@@ -31,7 +33,7 @@ pub struct Prefs {
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, tray: true, told: false, notify: true, theme: 0, zoom: 100, blur: 1, veil: 1, recent: vec![], uid: String::new() }
+        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, tray: true, told: false, notify: true, report: vec![], theme: 0, zoom: 100, blur: 1, veil: 1, recent: vec![], uid: String::new() }
     }
 }
 
@@ -128,6 +130,7 @@ mod tests {
     fn old_or_partial_files_still_load() {
         let p: Prefs = serde_json::from_str(r#"{"volume": 30, "unknown": 1}"#).unwrap();
         assert_eq!((p.volume, p.tray, p.level.as_str()), (30., true, "exhigh"));
+        assert!(p.report.is_empty(), "上报要自己打开");
         let song = Song { id: 7, name: "歌".into(), ms: 9, ..Default::default() };
         let k = Kept { songs: vec![song], idx: 0, drift: true };
         assert_eq!(serde_json::from_slice::<Kept>(&serde_json::to_vec(&k).unwrap()).unwrap(), k);

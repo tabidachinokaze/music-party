@@ -468,9 +468,7 @@ impl Shell {
                 })))
                 .child(btn("ask-yes", "自己听", Tone::Primary).when(fit.phone(), |b| b.flex_1()).on_click(cx.listener(|t, _, _, cx| {
                     if let Some((s, i, rest)) = t.ask.take() {
-                        let drift = t.drift.ask;
                         t.play_list(s, i, cx);
-                        t.drift.on = drift;
                         (t.follow, t.tail) = (rest, t.ask_tail.take())
                     }
                 }))),
@@ -754,7 +752,7 @@ impl Shell {
                     t.notify = !t.notify;
                     cx.notify()
                 })),
-        );
+        ).child(self.report_setting(cx));
         let look = self.look_settings(cx);
         body("settings", fit, 20.)
             .child(self.back_link(cx))

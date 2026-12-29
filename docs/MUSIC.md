@@ -121,6 +121,18 @@
 | 约束 | 会写入账号，影响以后的推荐。 |
 | 关联 | [私人漫游](#roam) |
 
+<a id="report"></a>
+
+### 上报听歌
+
+`POST https://clientlog.music.163.com/eapi/feedback/weblog` · 需登录 · 请求核对，未在真实账号上试过
+
+| 项目 | 说明 |
+| --- | --- |
+| 请求 | `logs: JSON<object[]>`，每条含 `action` 和 `json`。`startplay` 带歌曲 `id`、`type: song`；`play` 另带 `time`（听了几秒）和 `end`（`playend` 放完，`interrupt` 中途换掉）。加密前路径为 `/api/feedback/weblog`。 |
+| 约束 | 会写入账号。据 ncm-api-rs 说明，`startplay` 进最近播放，`play` 涨听歌排行。 |
+| 异常 | 返回 200 只说明收到，不等于已计入。结果不明时不要重发，会重复计数。 |
+
 ## 数据缺失的含义
 
 | 条件 | 含义 |

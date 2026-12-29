@@ -11,8 +11,6 @@ const PAST: usize = 60;
 #[derive(Default)]
 pub struct Drift {
     pub on: bool,
-    /// 人在房间里，正等着回答要不要自己听
-    pub ask: bool,
     pub busy: bool,
     /// 后面没歌了，取到就接着放
     waiting: bool,
@@ -53,6 +51,14 @@ impl Shell {
             }
             return self.go(Page::Player, cx);
         }
+        // 漫游和一起听只能选一个：先退房
+        if self.room.is_some() {
+            self.dialog = Some(Dialog::LeaveToDrift);
+            return cx.notify();
+        }
+        if self.entry.busy() || self.busy.contains("create") {
+            return self.tell("正在进房间，取消后才能漫游", cx);
+        }
         if self.drift.busy {
             return;
         }
@@ -63,8 +69,8 @@ impl Shell {
                 return;
             }
             t.drift.busy = false;
-            // 等的时候自己点了别的歌，以后点的为准
-            if t.mode == Mode::Solo && t.seq != seq {
+            // 等的时候自己点了别的歌，或进了房间，以后来的为准
+            if t.seq != seq || t.room.is_some() || t.entry.busy() || t.busy.contains("create") {
                 return;
             }
             let songs: Vec<_> = match r {
@@ -74,11 +80,18 @@ impl Shell {
             if songs.is_empty() {
                 return t.tell("这次没有取到歌，稍后再试", cx);
             }
-            t.want(songs, 0, cx);
-            (t.tail, t.ask_tail) = (None, None);
-            if t.ask.is_some() { t.drift.ask = true } else { t.drift.on = true }
+            t.play_list(songs, 0, cx);
+            t.drift.on = true
         });
         cx.notify()
+    }
+
+    /// 进了房间，漫游就结束；已放过和待放的留在自己的队列里
+    pub(super) fn end_drift(&mut self) {
+        if self.drift.waiting {
+            (self.playing, self.loading) = (false, false)
+        }
+        self.drift.reset(false)
     }
 
     /// 后面不到两首时再取几首
@@ -172,7 +185,6 @@ impl Shell {
             }
         };
         let (title, note) = match &song {
-            Some(s) if led => (s.name.clone(), s.artist.clone()),
             Some(s) => (s.name.clone(), format!("私人漫游，{}", s.artist)),
             None if led => ("一直放下去".into(), "不用选歌，按你的口味推荐。".into()),
             None => ("私人漫游".into(), "不用选歌，按你的口味一直放下去。".into()),
