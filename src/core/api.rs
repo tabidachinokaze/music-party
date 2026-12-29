@@ -309,6 +309,18 @@ impl Api {
         let url = text(&d["url"]);
         if url.is_empty() { Err(Error::Denied("这首歌当前账号没有可用音源".into())) } else { Ok(url) }
     }
+    /// 取一首歌的音频文件。已有缓存时不联网；同一首同时只下载一次，后来的等前一个。
+    pub async fn fetch(&self, id: u64, level: &str) -> Res<PathBuf> {
+        type Locks = std::sync::Mutex<BTreeMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>;
+        static LOCKS: OnceLock<Locks> = OnceLock::new();
+        let path = cache_path("audio", &audio_key(id, level));
+        let one = LOCKS.get_or_init(Default::default).lock().unwrap().entry(path.clone()).or_default().clone();
+        let _hold = one.lock().await;
+        if path.exists() {
+            return Ok(path);
+        }
+        audio(id, level, self.song_url(id, level).await?).await
+    }
     pub async fn comments(&self, id: u64) -> Res<Vec<Comment>> {
         let v = self.call(&format!("/api/v1/resource/comments/R_SO_4_{id}"), json!({"rid": id, "limit": 20, "offset": 0, "beforeTime": 0})).await?;
         let hot = Comment::many(&v["hotComments"]);
@@ -461,7 +473,10 @@ pub async fn cover(url: String, px: u32) -> Res<PathBuf> {
 }
 
 pub async fn audio(id: u64, level: &str, url: String) -> Res<PathBuf> {
-    cached("audio", format!("{id}-{level}"), url).await
+    cached("audio", audio_key(id, level), url).await
+}
+fn audio_key(id: u64, level: &str) -> String {
+    format!("{id}-{level}")
 }
 
 // —— 扫码登录 ——

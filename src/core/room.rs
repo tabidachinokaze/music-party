@@ -197,7 +197,7 @@ pub struct Pace {
 impl Pace {
     /// 切歌成功后的首次查看
     pub const AFTER_SKIP: Duration = Duration::from_millis(500);
-    const AGAIN: Duration = Duration::from_millis(1500);
+    const AGAIN: Duration = Duration::from_millis(800);
 
     pub fn skipped(&mut self) {
         self.hurry = 4
@@ -219,7 +219,7 @@ impl Pace {
             return every.min(Self::AGAIN);
         }
         match left {
-            Some(ms) if ms > 0 => every.min(Duration::from_millis(ms + 300)),
+            Some(ms) if ms > 0 => every.min(Duration::from_millis(ms + 600)),
             _ => every,
         }
     }
@@ -264,12 +264,12 @@ mod tests {
 
     #[test]
     fn pace_hurries_only_around_changes() {
-        let (now, every, soon) = (Instant::now(), Duration::from_secs(10), Duration::from_millis(1500));
+        let (now, every, soon) = (Instant::now(), Duration::from_secs(10), Duration::from_millis(800));
         let mut p = Pace::default();
         // 没有时间线、还早：按服务端间隔
         assert_eq!(p.next(every, None, false, now), every);
-        // 还剩 4 秒：放完后 0.3 秒查
-        assert_eq!(p.next(every, Some(&t(1, 1, 6_000, now)), false, now), Duration::from_millis(4_300));
+        // 还剩 4 秒：放完后 0.6 秒查
+        assert_eq!(p.next(every, Some(&t(1, 1, 6_000, now)), false, now), Duration::from_millis(4_600));
         // 放完没换：加急 5 次后恢复
         let end = t(1, 1, 10_000, now);
         let w: Vec<_> = (0..7).map(|_| p.next(every, Some(&end), false, now)).collect();
@@ -280,7 +280,7 @@ mod tests {
         assert_eq!(p.next(every, Some(&t(3, 3, 0, now)), true, now), every);
         // 服务端间隔更短时用它的
         p.skipped();
-        assert_eq!(p.next(Duration::from_secs(1), None, false, now), Duration::from_secs(1));
+        assert_eq!(p.next(Duration::from_millis(500), None, false, now), Duration::from_millis(500));
     }
 
     #[test]

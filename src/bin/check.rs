@@ -70,7 +70,18 @@ async fn follow(b: &Api, audio: &Audio, t: &Timeline) -> Res<()> {
 /// 与界面相同的查看节奏：先切歌，再等这首自然放完
 async fn changes(b: &Api, id: &str, now: Option<Timeline>) -> Res<()> {
     let mut cur = now.ok_or(Error::Unknown("没有时间线".into()))?;
-    say("推歌", &b.operate(id, Op::Push, 442760, 0).await, |m| m.clone());
+    say("推歌", &b.operate(id, Op::Push, 1971144922, 0).await, |m| m.clone());
+    // 与界面相同：提前取待播第一首；快放完时再核对一次
+    let ahead = async |cur: &Timeline| -> Res<u64> {
+        let q = b.queue(id).await?;
+        let Some(p) = q.iter().find(|p| p.biz_id != cur.biz_id) else { return Ok(0) };
+        let from = Instant::now();
+        let _ = b.fetch(p.song_id, "standard").await;
+        println!("     预加载待播第一首用了 {} 毫秒", from.elapsed().as_millis());
+        Ok(p.song_id)
+    };
+    let mut guess = ahead(&cur).await?;
+    let mut checked = false;
     if !say("切歌", &b.operate(id, Op::Skip, cur.song_id, cur.biz_id).await, |m| m.clone()) {
         return Ok(());
     }
@@ -85,13 +96,20 @@ async fn changes(b: &Api, id: &str, now: Option<Timeline>) -> Res<()> {
         let (at, changed) = (Instant::now(), tl.biz_id != cur.biz_id);
         if changed {
             println!("PASS {name}后读到新歌：查了 {beats} 次，新歌此时已放 {} 毫秒，服务端间隔 {} 秒，新歌长 {} 秒", tl.position(at), every.as_secs(), tl.total_ms / 1000);
+            let t0 = Instant::now();
+            let got = b.fetch(tl.song_id, "standard").await;
+            println!("{} 预加载{}，读到新歌后取文件用了 {} 毫秒", if got.is_ok() && guess == tl.song_id { "PASS" } else { "FAIL" }, if guess == tl.song_id { "猜对" } else { "没猜对" }, t0.elapsed().as_millis());
             if name == "自然放完" {
                 return Ok(());
             }
             (name, from, beats) = ("自然放完", at, 0);
         }
         cur = tl;
-        wait = pace.next(every, Some(&cur), changed, at);
+        if changed || (!checked && cur.total_ms > 0 && cur.position(at) + 35_000 > cur.total_ms) {
+            checked = !changed;
+            guess = ahead(&cur).await?
+        }
+        wait = pace.next(every, Some(&cur), changed, Instant::now());
     }
     println!("FAIL {name}：7 分钟内没有换歌");
     Ok(())

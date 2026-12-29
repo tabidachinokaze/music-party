@@ -132,6 +132,14 @@ pub struct Shell {
     pub queue: Vec<Song>,
     pub idx: usize,
     pub repeat: Repeat,
+    /// 随机播放的下一首由它决定，换歌时重掷；先定好才能预加载
+    dice: u32,
+    /// 已经提前取过的歌与音质，失败也不重取
+    ahead: Option<(u64, &'static str)>,
+    /// 提前取好的房间下一首资料
+    ahead_song: Option<Song>,
+    /// 这条推荐快放完时已核对过待播
+    checked_for: u64,
     pub lines: Vec<Line>,
     lines_for: u64,
     pub comments: Vec<Comment>,
@@ -270,6 +278,10 @@ impl Shell {
             queue: vec![],
             idx: 0,
             repeat: Repeat::All,
+            dice: rand::random(),
+            ahead: None,
+            ahead_song: None,
+            checked_for: 0,
             lines: vec![],
             lines_for: 0,
             comments: vec![],
@@ -557,6 +569,9 @@ impl Shell {
                 self.audio.seek(at)
             }
         }
+        if n % 4 == 0 {
+            self.preload(cx)
+        }
         // 没有房间时低频查看：在官方客户端加入后自动接管
         if n % 60 == 0 && self.page == Page::Room && self.room.is_none() && self.acc.is_some() {
             self.find_room(cx)
@@ -623,11 +638,7 @@ impl Shell {
         }
         self.loading = true;
         let (a, seq, level) = (self.api.clone(), self.seq, self.level);
-        let fut = async move {
-            let url = a.song_url(song.id, level).await?;
-            api::audio(song.id, level, url).await
-        };
-        self.run(cx, fut, move |t, r, cx| {
+        self.run(cx, async move { a.fetch(song.id, level).await }, move |t, r, cx| {
             if t.seq != seq {
                 return;
             }
@@ -644,6 +655,57 @@ impl Shell {
                     }
                     t.fail(e, cx)
                 }
+            }
+        });
+    }
+
+    fn next_idx(&self) -> Option<usize> {
+        let n = self.queue.len();
+        match self.repeat {
+            _ if n == 0 => None,
+            Repeat::Shuffle if n > 1 => Some((self.idx + 1 + self.dice as usize % (n - 1)) % n),
+            _ => Some((self.idx + 1) % n),
+        }
+    }
+
+    /// 当前这首放稳后，提前取好下一首。只取一首；待播变化时换成新的第一首。
+    fn preload(&mut self, cx: &mut Context<Self>) {
+        if self.api.offline || !self.playing || self.loading || self.position() < 5000 {
+            return;
+        }
+        let in_room = self.mode == Mode::Room;
+        // 快放完时核对一次待播，别人可能刚推歌或顶歌
+        if let Some((id, biz)) = self.room.as_ref().filter(|_| in_room).and_then(|r| {
+            let t = r.now.as_ref()?;
+            (t.total_ms > 0 && t.position(Instant::now()) + 15_000 > t.total_ms && t.biz_id != self.checked_for).then(|| (r.id.clone(), t.biz_id))
+        }) {
+            self.checked_for = biz;
+            let (a, epoch) = (self.api.clone(), self.epoch);
+            self.run(cx, async move { a.queue(&id).await }, move |t, q, _| {
+                if let (true, Ok(q), Some(r)) = (t.epoch == epoch, q, &mut t.room) {
+                    r.queue = q
+                }
+            });
+        }
+        let next = if in_room {
+            self.room.as_ref().and_then(|r| r.upcoming().next()).map(|p| p.song_id)
+        } else if self.repeat == Repeat::One {
+            None
+        } else {
+            self.next_idx().and_then(|i| self.queue.get(i)).map(|s| s.id)
+        };
+        let Some(id) = next.filter(|i| self.ahead != Some((*i, self.level)) && self.now().map(|s| s.id) != Some(*i)) else { return };
+        self.ahead = Some((id, self.level));
+        let (a, level) = (self.api.clone(), self.level);
+        let fut = async move {
+            let song = if in_room { a.songs(&[id]).await.ok().and_then(|s| s.into_iter().next()) } else { None };
+            // 失败不提示，真正放到时再取
+            let _ = a.fetch(id, level).await;
+            song
+        };
+        self.run(cx, fut, move |t, s, _| {
+            if s.is_some() {
+                t.ahead_song = s
             }
         });
     }
@@ -688,20 +750,14 @@ impl Shell {
     pub fn play_at(&mut self, i: usize, cx: &mut Context<Self>) {
         self.mode = Mode::Solo;
         self.idx = i;
+        self.dice = rand::random();
         self.playing = true;
         self.sync_song(cx);
         cx.notify()
     }
     pub fn step(&mut self, by: isize, cx: &mut Context<Self>) {
-        let n = self.queue.len();
-        if n == 0 {
-            return;
-        }
-        let i = if self.repeat == Repeat::Shuffle && n > 1 {
-            (self.idx + 1 + rand::random::<u32>() as usize % (n - 1)) % n
-        } else {
-            (self.idx as isize + by).rem_euclid(n as isize) as usize
-        };
+        let Some(next) = self.next_idx() else { return };
+        let i = if by > 0 || self.repeat == Repeat::Shuffle { next } else { (self.idx + self.queue.len() - 1) % self.queue.len() };
         self.play_at(i, cx)
     }
     pub fn to_room(&mut self, cx: &mut Context<Self>) {
@@ -846,6 +902,14 @@ impl Shell {
 
     fn pull_song(&mut self, tl: Option<Timeline>, cx: &mut Context<Self>) {
         let Some(tl) = tl else { return };
+        // 已提前取好资料：直接换歌
+        if let Some(s) = self.ahead_song.take_if(|s| s.id == tl.song_id) {
+            self.room_song = Some(s);
+            if self.mode == Mode::Room {
+                self.sync_song(cx)
+            }
+            return;
+        }
         let (a, epoch) = (self.api.clone(), self.epoch);
         self.run(cx, async move { a.songs(&[tl.song_id]).await }, move |t, r, cx| {
             let still = t.epoch == epoch && t.room.as_ref().and_then(|r| r.now.as_ref()).is_some_and(|n| n.biz_id == tl.biz_id);
