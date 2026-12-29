@@ -215,11 +215,12 @@ pub fn txt(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful
     let label = label.into();
     div().id(id).role(Role::Button).aria_label(label.clone()).flex().flex_none().items_center().gap(px(4.)).h(px(44.)).text_color(c(LINK)).font_weight(FontWeight::MEDIUM).whitespace_nowrap().cursor_pointer().hover(|s| s.underline()).child(label)
 }
-pub fn tab(id: impl Into<ElementId>, label: &'static str, on: bool, size: f32) -> Stateful<Div> {
+pub fn tab(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool, size: f32) -> Stateful<Div> {
+    let label = label.into();
     div()
         .id(id)
         .role(Role::Tab)
-        .aria_label(label)
+        .aria_label(label.clone())
         .aria_selected(on)
         .relative()
         .flex()

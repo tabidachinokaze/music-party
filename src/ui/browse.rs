@@ -50,14 +50,14 @@ impl Hits {
 /// 离开列表页或主页时留下的样子，返回时照原样接上
 pub struct Seen {
     open: (Kind, u64),
-    list: Option<Playlist>,
+    pub(super) list: Option<Playlist>,
     shown: usize,
     scroll: ScrollHandle,
     pub(super) who: Who,
 }
 impl Seen {
-    pub(super) fn list_of(&mut self, id: u64) -> Option<&mut Playlist> {
-        self.list.as_mut().filter(|_| self.open == (Kind::List, id))
+    pub(super) fn is(&self, id: u64) -> bool {
+        self.open == (Kind::List, id)
     }
 }
 
@@ -95,7 +95,8 @@ impl Shell {
             (self.list_busy, self.finding, self.more_off) = (false, false, false);
             if self.page != Page::List {
                 self.need_love(cx);
-                self.need_crowd(cx)
+                self.need_crowd(cx);
+                self.show_rank(cx)
             } else if self.list.is_none() {
                 self.fetch_list(cx)
             }
@@ -138,7 +139,8 @@ impl Shell {
             match r {
                 Ok(p) if here => {
                     (t.list, t.list_busy) = (Some(p), false);
-                    t.keep_love(true)
+                    t.keep_love(true);
+                    t.ask_fav(cx)
                 }
                 // 还在主页，只是换了标签
                 Ok(p) if Self::holds(t.page) && t.open == open => (t.list, t.list_busy) = (Some(p), false),
@@ -192,6 +194,99 @@ impl Shell {
         cx.notify()
     }
 
+    /// 专辑的收藏状态要另外查一次；查不到就不显示收藏按钮
+    fn ask_fav(&mut self, cx: &mut Context<Self>) {
+        let (kind, id) = self.open;
+        if kind != Kind::Album {
+            return;
+        }
+        let a = self.api.clone();
+        self.run(cx, async move { a.is_fav(kind, id).await }, move |t, r, _| if let Ok(on) = r { t.each_list(kind, id, |l| l.fav = Some(on)) })
+    }
+    /// 打开着的和留在返回路上的同一个歌单、专辑、歌手
+    fn each_list(&mut self, kind: Kind, id: u64, mut f: impl FnMut(&mut Playlist)) {
+        let open = (kind, id);
+        let here = self.list.as_mut().filter(|_| self.open == open);
+        here.into_iter().chain(self.seen.iter_mut().filter(|s| s.open == open).filter_map(|s| s.list.as_mut())).for_each(&mut f)
+    }
+    /// 收藏直接生效，取消先确认
+    pub(super) fn star(&mut self, cx: &mut Context<Self>) {
+        let Some((card, on, by)) = self.list.as_ref().and_then(|l| Some((l.card.clone(), l.fav?, l.by.iter().map(|b| b.0.clone()).collect::<Vec<_>>().join(" / ")))) else { return };
+        let kind = self.open.0;
+        // 收藏列表里的小字：歌单写首数，专辑写歌手
+        let note = match kind {
+            Kind::List => card.note.clone(),
+            Kind::Album => by,
+            Kind::Artist => "歌手".into(),
+        };
+        let card = Card { note, ..card };
+        if on {
+            (self.unstar, self.dialog) = (Some((kind, card)), Some(Dialog::Unstar));
+            return cx.notify();
+        }
+        self.set_star(kind, card, true, cx)
+    }
+    pub(super) fn set_star(&mut self, kind: Kind, card: Card, on: bool, cx: &mut Context<Self>) {
+        if !self.busy.insert("star".into()) {
+            return;
+        }
+        let (a, id) = (self.api.clone(), card.id);
+        self.run(cx, async move { a.set_fav(kind, id, on).await }, move |t, r, cx| {
+            t.busy.remove("star");
+            if let Err(e) = r {
+                return t.fail(e, cx);
+            }
+            t.each_list(kind, id, |l| l.fav = Some(on));
+            // 没看过的那一类还没取，到时自然是新的
+            let shelf = match kind {
+                Kind::List => Some(&mut t.saved),
+                Kind::Album => t.albums.as_mut(),
+                Kind::Artist => t.stars.as_mut(),
+            };
+            if let Some(l) = shelf {
+                l.retain(|c| c.id != id);
+                if on { l.insert(0, card) }
+            }
+            t.tell(if on { "已收藏" } else { "已取消收藏" }, cx)
+        });
+        cx.notify()
+    }
+    pub(super) fn unstar_body(&mut self, box_: Div, title: impl Fn(&str) -> Div, cx: &mut Context<Self>) -> Div {
+        let Some((kind, card)) = self.unstar.clone() else { return box_ };
+        let what = match kind {
+            Kind::List => "歌单",
+            Kind::Album => "专辑",
+            Kind::Artist => "歌手",
+        };
+        box_.child(title("取消收藏？")).child(sub(format!("“{}”会从你收藏的{what}里移除。", card.name))).child(
+            div()
+                .flex()
+                .gap(px(12.))
+                .child(btn("unstar-no", "留着", Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| {
+                    t.dialog = None;
+                    cx.notify()
+                })))
+                .child(btn("unstar-yes", "取消收藏", Tone::Primary).flex_1().on_click(cx.listener(move |t, _, _, cx| {
+                    (t.dialog, t.unstar) = (None, None);
+                    t.set_star(kind, card.clone(), false, cx)
+                }))),
+        )
+    }
+
+    /// 收藏的歌手，第一次看时才取
+    pub fn load_stars(&mut self, cx: &mut Context<Self>) {
+        if self.stars.is_some() || !self.busy.insert("stars".into()) {
+            return;
+        }
+        let a = self.api.clone();
+        self.run(cx, async move { a.my_artists().await }, |t, r, cx| {
+            t.busy.remove("stars");
+            match r {
+                Ok(l) => t.stars = Some(l),
+                Err(e) => t.fail(e, cx),
+            }
+        })
+    }
     /// 收藏的专辑，第一次看时才取
     pub fn load_albums(&mut self, cx: &mut Context<Self>) {
         if self.albums.is_some() || !self.busy.insert("albums".into()) {

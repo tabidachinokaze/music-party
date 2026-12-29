@@ -298,14 +298,14 @@ impl Api {
         // 首屏只取前 300 首，避免超大歌单一次请求过多
         let songs = self.songs(&ids[..ids.len().min(300)]).await?;
         let card = Card { id, name: text(&p["name"]), note: format!("{} 首", ids.len()), cover: text(&p["coverImgUrl"]) };
-        Ok(Playlist { card, owner: text(&p["creator"]["nickname"]), owner_id: num(&p["creator"]["userId"]), about: text(&p["description"]), rest: ids.iter().skip(300).copied().collect(), total: ids.len(), songs: songs.into(), ..Default::default() })
+        Ok(Playlist { card, owner: text(&p["creator"]["nickname"]), owner_id: num(&p["creator"]["userId"]), about: text(&p["description"]), rest: ids.iter().skip(300).copied().collect(), total: ids.len(), songs: songs.into(), fav: p["subscribed"].as_bool().filter(|_| num(&p["creator"]["userId"]) != self.me), ..Default::default() })
     }
     pub async fn artist(&self, id: u64) -> Res<Playlist> {
         let v = self.call(&format!("/api/v1/artist/{id}"), json!({})).await?;
         let a = &v["artist"];
         let songs = Song::many(&v["hotSongs"], &Value::Null);
         let card = Card { id, name: text(&a["name"]), note: format!("{} 首歌", num(&a["musicSize"])), cover: text(&a["picUrl"]) };
-        Ok(Playlist { card, owner: "歌手".into(), total: songs.len(), songs: songs.into(), ..Default::default() })
+        Ok(Playlist { card, owner: "歌手".into(), total: songs.len(), songs: songs.into(), fav: a["followed"].as_bool(), ..Default::default() })
     }
     pub async fn album(&self, id: u64) -> Res<Playlist> {
         let v = self.call(&format!("/api/v1/album/{id}"), json!({})).await?;
@@ -412,7 +412,7 @@ impl Api {
         if who.uid == 0 {
             return Err(Error::Denied("没有找到这个用户".into()));
         }
-        Ok(Profile { who, level: num(&v["level"]), heard: num(&v["listenSongs"]), follows: num(&p["follows"]), fans: num(&p["followeds"]) })
+        Ok(Profile { who, level: num(&v["level"]), heard: num(&v["listenSongs"]), follows: num(&p["follows"]), fans: num(&p["followeds"]), open_rank: uid == self.me || v["peopleCanSeeMyPlayRecord"].as_bool() == Some(true) })
     }
     /// 别人公开的歌单，最多取 5 页
     pub async fn shelf(&self, uid: u64) -> Res<Shelf> {
@@ -429,6 +429,48 @@ impl Api {
             }
         }
         Ok(Shelf::parse(&Value::Array(all), uid))
+    }
+    /// 听歌排行，最多 100 首，以及各听了几次。看别人的时网易云不给次数，都是 0
+    pub async fn rank(&self, uid: u64, week: bool) -> Res<Vec<(Song, u64)>> {
+        let (kind, key) = if week { (1, "weekData") } else { (0, "allData") };
+        let v = self.call_by(CryptoType::Weapi, "/api/v1/play/record", json!({"uid": uid, "type": kind})).await?;
+        Ok(v[key].as_array().map(|l| l.iter().map(|x| (Song::parse(&x["song"], None), num(&x["playCount"]))).filter(|x| x.0.id != 0).collect()).unwrap_or_default())
+    }
+    /// 收藏的歌手，最多取 10 页
+    pub async fn my_artists(&self) -> Res<Vec<Card>> {
+        let mut out = vec![];
+        for i in 0..10 {
+            let v = self.call_by(CryptoType::Weapi, "/api/artist/sublist", json!({"limit": 100, "offset": i * 100, "total": true})).await?;
+            let l = Card::many(&v["data"], |_| "歌手".into());
+            let end = l.is_empty() || v["hasMore"].as_bool() != Some(true);
+            out.extend(l);
+            if end {
+                break;
+            }
+        }
+        Ok(out)
+    }
+    /// 我收藏了没有
+    pub async fn is_fav(&self, kind: Kind, id: u64) -> Res<bool> {
+        let yes = match kind {
+            Kind::List => self.call("/api/v6/playlist/detail", json!({"id": id, "n": 0, "s": 0})).await?["playlist"]["subscribed"].as_bool(),
+            Kind::Artist => self.call(&format!("/api/v1/artist/{id}"), json!({})).await?["artist"]["followed"].as_bool(),
+            Kind::Album => self.call("/api/album/detail/dynamic", json!({"id": id})).await?["isSub"].as_bool(),
+        };
+        yes.ok_or(Error::Unknown("没有取到收藏状态".into()))
+    }
+    /// 收藏或取消收藏。收藏歌单时官方客户端会带 checkToken，这里不冒充，被拒绝就如实说明。
+    /// 没得到明确结果时查一次，不重发
+    pub async fn set_fav(&self, kind: Kind, id: u64, on: bool) -> Res<()> {
+        let r = match kind {
+            Kind::List => self.call(if on { "/api/playlist/subscribe" } else { "/api/playlist/unsubscribe" }, json!({"id": id})).await,
+            Kind::Artist => self.call_by(CryptoType::Weapi, if on { "/api/artist/sub" } else { "/api/artist/unsub" }, json!({"artistId": id, "artistIds": format!("[{id}]")})).await,
+            Kind::Album => self.call_by(CryptoType::Weapi, if on { "/api/album/sub" } else { "/api/album/unsub" }, json!({"id": id})).await,
+        };
+        match r {
+            Err(e @ Error::Unknown(_)) => if self.is_fav(kind, id).await? == on { Ok(()) } else { Err(e) },
+            r => r.map(drop),
+        }
     }
     /// 关注的人或粉丝的一页，以及下一页从哪里取。关注按个数翻页；粉丝不认个数，要在 lasttime 里给上一页最后一位的关注时间
     pub async fn crowd(&self, uid: u64, fans: bool, at: u64) -> Res<(Vec<Friend>, Option<u64>)> {
@@ -929,6 +971,17 @@ mod tests {
             assert_eq!(a.crowd(1102, false, 0).await.map(|c| (c.0.len(), c.1)).unwrap(), (4, None));
             assert_eq!(a.crowd(1102, true, 0).await.map(|c| (c.0.len(), c.1)).unwrap(), (3, Some(1_700_000_000_000)));
             assert_eq!(a.follow(1102, false).await, Ok(()));
+            assert!(p.open_rank && !a.profile(1104).await.unwrap().open_rank && a.profile(1101).await.unwrap().open_rank);
+            assert_eq!(a.rank(1101, true).await.unwrap().iter().map(|r| (r.0.id, r.1)).take(2).collect::<Vec<_>>(), [(4104, 37), (4101, 21)]);
+            assert_eq!(a.my_artists().await.unwrap().len(), 2);
+            assert_eq!(a.is_fav(Kind::Album, 1).await, Ok(false));
+            for k in [Kind::List, Kind::Artist, Kind::Album] {
+                assert_eq!(a.set_fav(k, 1, true).await, Ok(()));
+                assert_eq!(a.set_fav(k, 1, false).await, Ok(()));
+            }
+            // 自己建的歌单不能收藏；别人的能看到收藏状态
+            assert_eq!(a.playlist(9001).await.unwrap().fav, None);
+            assert_eq!(Api { me: 7, ..Api::demo() }.playlist(9001).await.unwrap().fav, Some(false));
             assert_eq!(a.search("南", 4, 0).await.unwrap().people.len(), 3);
             assert_eq!(a.playlist(9001).await.unwrap().owner_id, 1101);
         });

@@ -345,7 +345,10 @@ impl Shell {
                 rows = rows.child(self.tidy_row(i, &l.songs[i], cx))
             }
         } else {
-            rows = rows.child(self.tracks("song", &l.songs, see.clone(), self.open.0 == Kind::Album, fit, cx));
+            rows = match self.plays() {
+                Some(n) => rows.child(self.ranked(&l.songs, &n, see.clone(), fit, cx)),
+                None => rows.child(self.tracks("song", &l.songs, see.clone(), self.open.0 == Kind::Album, fit, cx)),
+            };
         }
         rows = rows.child(gap(after));
         if !l.rest.is_empty() {
@@ -379,7 +382,9 @@ impl Shell {
         let rows = self.song_rows(&l, fit, cx);
         let picking = self.sel.is_some();
         let (songs, rest) = (l.songs.clone(), l.rest.clone());
-        let acts = div().flex().flex_col().gap(px(4.)).child(btn("play-all", "播放全部", Tone::Primary).on_click(cx.listener(move |t, _, _, cx| t.want_all((*songs).clone(), 0, rest.clone(), cx)))).when(self.room.is_some(), |d| {
+        let acts = div().flex().flex_col().gap(px(4.)).child(div().flex().items_center().gap(px(8.)).child(btn("play-all", "播放全部", Tone::Primary).flex_1().on_click(cx.listener(move |t, _, _, cx| t.want_all((*songs).clone(), 0, rest.clone(), cx)))).children(l.fav.map(|on| {
+            tint(ic("star", if on { "star*" } else { "star" }, if on { "取消收藏" } else { "收藏" }, c(if on { 0x8A4A12 } else { INK }))).when(self.busy.contains("star"), |d| d.opacity(0.45)).on_click(cx.listener(|t, _, _, cx| t.star(cx)))
+        }))).when(self.room.is_some(), |d| {
             d.child(txt("choose", if picking { "取消挑选" } else { "挑几首推到房间" }).on_click(cx.listener(|t, _, _, cx| {
                 t.sel = if t.sel.is_some() { None } else { Some(BTreeSet::new()) };
                 t.tidy = None;

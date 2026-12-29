@@ -1,4 +1,4 @@
-//! 接口自检。`people` 只读，b 看 a 的主页、关注和粉丝翻页、搜用户；`cut` 从 b 号歌单移除 `add` 加的那首；`make` 给 b 号新建一个仅自己可见的歌单（会留下）；`notes` 只读，看评论翻页；`private` 只读，看 `make` 建的歌单是否仅自己可见；`recent` 只读 b 号的最近播放；`add` 往 b 号歌最少的自建歌单真加一首歌（会改动歌单，不会移除）；`find` 只读检查搜索翻页、专辑和加歌单前的核对；`hello` 让 a 给 b 发一句，`unread` 看 b 的未读，配合界面测提醒；`dm` 让 b 接收私信通知、a 发一句，量多久收到，再清未读；`talk` 用 b 号私密房测表情、@ 和成员推歌记录，测完退房；`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
+//! 接口自检。`shelves` 只读，b 看听歌排行、收藏的歌手、各类收藏状态，以及和 a 都喜欢几首；`people` 只读，b 看 a 的主页、关注和粉丝翻页、搜用户；`cut` 从 b 号歌单移除 `add` 加的那首；`make` 给 b 号新建一个仅自己可见的歌单（会留下）；`notes` 只读，看评论翻页；`private` 只读，看 `make` 建的歌单是否仅自己可见；`recent` 只读 b 号的最近播放；`add` 往 b 号歌最少的自建歌单真加一首歌（会改动歌单，不会移除）；`find` 只读检查搜索翻页、专辑和加歌单前的核对；`hello` 让 a 给 b 发一句，`unread` 看 b 的未读，配合界面测提醒；`dm` 让 b 接收私信通知、a 发一句，量多久收到，再清未读；`talk` 用 b 号私密房测表情、@ 和成员推歌记录，测完退房；`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
 use music_party::core::{account, api::*, audio::Audio, live::{Live, feed, watch}, notice, room::{Invite, Pace, Timeline}};
 use std::time::{Duration, Instant};
 
@@ -143,6 +143,42 @@ async fn people(b: &Api, a: u64) {
         say("搜用户", &b.search("钢琴", 4, from).await, |h| format!("{} 人，没重复的 {}，共 {}", h.people.len(), h.people.iter().filter(|f| seen.borrow_mut().insert(f.uid)).count(), h.total));
         nap(500).await;
     }
+}
+
+/// 只读：听歌排行、收藏状态、和 a 都喜欢几首
+async fn shelves(b: &Api, a: u64) {
+    use music_party::core::model::Kind;
+    for (label, uid) in [("自己", b.me), ("a 号", a)] {
+        for week in [true, false] {
+            let name = format!("{label}的排行（{}）", if week { "一周" } else { "全部" });
+            say(&name, &b.rank(uid, week).await, |l| format!("{} 首，有次数的 {}，从多到少 {}", l.len(), l.iter().filter(|x| x.1 > 0).count(), l.windows(2).all(|w| w[0].1 >= w[1].1)));
+            nap(500).await;
+        }
+        say(&format!("{label}的排行可见"), &b.profile(uid).await, |p| p.open_rank.to_string());
+        nap(500).await;
+    }
+    // 已收藏的应当都是 true，推荐歌单通常是 false
+    let (artists, albums, lists) = (b.my_artists().await, b.my_albums().await, b.my_playlists().await);
+    say("收藏的歌手", &artists, |l| format!("{} 位", l.len()));
+    say("收藏的专辑", &albums, |l| format!("{} 张", l.len()));
+    let pick = [(Kind::Artist, artists.ok()), (Kind::Album, albums.ok()), (Kind::List, lists.ok().map(|l| l.1))];
+    for (kind, l) in pick {
+        let Some(c) = l.and_then(|l| l.into_iter().next()) else { println!("跳过 {kind:?}，没有收藏过"); continue };
+        nap(500).await;
+        say(&format!("已收藏的 {kind:?}"), &b.is_fav(kind, c.id).await, |on| on.to_string());
+    }
+    nap(500).await;
+    for (kind, id) in [(Kind::Artist, 3701), (Kind::Album, 34720827)] {
+        say(&format!("没收藏的 {kind:?}"), &b.is_fav(kind, id).await, |on| on.to_string());
+        nap(500).await;
+    }
+    let (likes, shelf) = (b.likes().await, b.shelf(a).await);
+    let (Ok(likes), Ok(Some(love))) = (likes, shelf.map(|s| s.love)) else { return println!("FAIL 没有取到两边喜欢的音乐") };
+    nap(500).await;
+    say("a 喜欢的音乐", &b.playlist(love.id).await, |l| {
+        let all: Vec<u64> = l.songs.iter().map(|s| s.id).chain(l.rest.iter().copied()).collect();
+        format!("共 {}，编号 {}，我喜欢 {} 首，都喜欢 {}", l.total, all.len(), likes.len(), all.iter().filter(|i| likes.contains(i)).count())
+    });
 }
 
 /// 会改动账号，所有人可见，要先经用户同意：发一条评论，给它点赞再取消，然后删掉。任何一步失败都不重试，发出去了就一定尝试删除
@@ -547,6 +583,11 @@ fn main() {
             let find = |k: &str| accounts.iter().find(|a| a.0 == k).map(|(_, a)| Api::new(Some(a)));
             let (Some(a), Some(b)) = (find("a"), find("b")) else { return println!("需要两个账号") };
             return people(&b, a.me).await;
+        }
+        if has("shelves") {
+            let find = |k: &str| accounts.iter().find(|a| a.0 == k).map(|(_, a)| Api::new(Some(a)));
+            let (Some(a), Some(b)) = (find("a"), find("b")) else { return println!("需要两个账号") };
+            return shelves(&b, a.me).await;
         }
         if has("add") {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };

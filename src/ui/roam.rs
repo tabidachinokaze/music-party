@@ -111,12 +111,14 @@ impl Shell {
             return;
         }
         self.more_off = false;
+        // 期间可能换成了只看都喜欢的，靠还没取的那一段来认
         let (a, open, n) = (self.api.clone(), self.open, ids.len());
-        self.run(cx, async move { a.songs(&ids).await }, move |t, r, cx| {
+        let ask = ids.clone();
+        self.run(cx, async move { a.songs(&ask).await }, move |t, r, cx| {
             t.busy.remove("more");
             match r {
                 Ok(s) => {
-                    let Some(l) = t.list.as_mut().filter(|l| l.card.id == open.1 && t.open == open) else { return t.finding = false };
+                    let Some(l) = t.list.as_mut().filter(|l| l.card.id == open.1 && t.open == open && l.rest.starts_with(&ids)) else { return t.finding = false };
                     std::sync::Arc::make_mut(&mut l.songs).extend(s);
                     l.rest.drain(..n.min(l.rest.len()));
                     if t.finding {

@@ -161,6 +161,8 @@ pub struct Profile {
     pub heard: u64,
     pub follows: u64,
     pub fans: u64,
+    /// 听歌排行能不能看
+    pub open_rank: bool,
 }
 
 /// 一个人公开的歌单
@@ -201,6 +203,8 @@ pub struct Playlist {
     pub rest: Vec<u64>,
     pub total: usize,
     pub songs: Arc<Vec<Song>>,
+    /// 我收藏了没有；不知道或不能收藏时没有
+    pub fav: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -709,7 +709,8 @@
     {
      "id": 4110
     }
-   ]
+   ],
+   "subscribed": false
   },
   "code": 200
  },
@@ -718,7 +719,8 @@
    "id": 5101,
    "name": "纸飞机",
    "musicSize": 38,
-   "picUrl": ""
+   "picUrl": "",
+   "followed": false
   },
   "hotSongs": [
    {
@@ -2513,7 +2515,8 @@
    "mutual": false,
    "follows": 4,
    "followeds": 3
-  }
+  },
+  "peopleCanSeeMyPlayRecord": true
  },
  "/api/v1/user/detail/1104": {
   "code": 200,
@@ -2528,7 +2531,8 @@
    "mutual": false,
    "follows": 4,
    "followeds": 3
-  }
+  },
+  "peopleCanSeeMyPlayRecord": false
  },
  "/api/v1/user/detail/": {
   "code": 200,
@@ -2543,7 +2547,8 @@
    "mutual": true,
    "follows": 4,
    "followeds": 3
-  }
+  },
+  "peopleCanSeeMyPlayRecord": true
  },
  "/api/user/playlist/other": {
   "code": 200,
@@ -2668,6 +2673,333 @@
   "code": 200
  },
  "/api/user/delfollow/": {
+  "code": 200
+ },
+ "/api/v1/play/record": {
+  "code": 200,
+  "weekData": [
+   {
+    "playCount": 37,
+    "score": 100,
+    "song": {
+     "id": 4104,
+     "name": "海盐与旧信",
+     "ar": [
+      {
+       "id": 5104,
+       "name": "岛屿来信"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "退潮以前",
+      "picUrl": ""
+     },
+     "dt": 205000,
+     "privilege": {
+      "id": 4104,
+      "st": 0,
+      "pl": 320000
+     }
+    }
+   },
+   {
+    "playCount": 21,
+    "score": 99,
+    "song": {
+     "id": 4101,
+     "name": "桥边的灯",
+     "ar": [
+      {
+       "id": 5101,
+       "name": "纸飞机"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "末班站台",
+      "picUrl": ""
+     },
+     "dt": 193000,
+     "privilege": {
+      "id": 4101,
+      "st": 0,
+      "pl": 320000
+     }
+    }
+   },
+   {
+    "playCount": 9,
+    "score": 98,
+    "song": {
+     "id": 4106,
+     "name": "林中小憩",
+     "ar": [
+      {
+       "id": 5106,
+       "name": "林间电台"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "天亮以前",
+      "picUrl": ""
+     },
+     "dt": 310000,
+     "privilege": {
+      "id": 4106,
+      "st": 0,
+      "pl": 320000
+     }
+    }
+   },
+   {
+    "playCount": 3,
+    "score": 97,
+    "song": {
+     "id": 4102,
+     "name": "最后一班电车",
+     "ar": [
+      {
+       "id": 5102,
+       "name": "纸飞机"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "末班站台",
+      "picUrl": ""
+     },
+     "dt": 242000,
+     "privilege": {
+      "id": 4102,
+      "st": 0,
+      "pl": 320000
+     }
+    }
+   }
+  ],
+  "allData": [
+   {
+    "playCount": 1298,
+    "score": 100,
+    "song": {
+     "id": 4101,
+     "name": "桥边的灯",
+     "ar": [
+      {
+       "id": 5101,
+       "name": "纸飞机"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "末班站台",
+      "picUrl": ""
+     },
+     "dt": 193000,
+     "privilege": {
+      "id": 4101,
+      "st": 0,
+      "pl": 320000
+     }
+    }
+   },
+   {
+    "playCount": 181,
+    "score": 99,
+    "song": {
+     "id": 4103,
+     "name": "慢慢天亮",
+     "ar": [
+      {
+       "id": 5103,
+       "name": "林间电台"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "天亮以前",
+      "picUrl": ""
+     },
+     "dt": 221000,
+     "privilege": {
+      "id": 4103,
+      "st": 0,
+      "pl": 320000
+     }
+    }
+   },
+   {
+    "playCount": 157,
+    "score": 98,
+    "song": {
+     "id": 4104,
+     "name": "海盐与旧信",
+     "ar": [
+      {
+       "id": 5104,
+       "name": "岛屿来信"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "退潮以前",
+      "picUrl": ""
+     },
+     "dt": 205000,
+     "privilege": {
+      "id": 4104,
+      "st": 0,
+      "pl": 320000
+     }
+    }
+   },
+   {
+    "playCount": 136,
+    "score": 97,
+    "song": {
+     "id": 4105,
+     "name": "雨停之后",
+     "ar": [
+      {
+       "id": 5105,
+       "name": "白噪音小队"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "伞下四分钟",
+      "picUrl": ""
+     },
+     "dt": 240000,
+     "privilege": {
+      "id": 4105,
+      "st": 0,
+      "pl": 320000
+     }
+    }
+   },
+   {
+    "playCount": 134,
+    "score": 96,
+    "song": {
+     "id": 4106,
+     "name": "林中小憩",
+     "ar": [
+      {
+       "id": 5106,
+       "name": "林间电台"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "天亮以前",
+      "picUrl": ""
+     },
+     "dt": 310000,
+     "privilege": {
+      "id": 4106,
+      "st": 0,
+      "pl": 320000
+     }
+    }
+   },
+   {
+    "playCount": 90,
+    "score": 95,
+    "song": {
+     "id": 4107,
+     "name": "退潮以前",
+     "ar": [
+      {
+       "id": 5107,
+       "name": "岛屿来信"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "退潮以前",
+      "picUrl": ""
+     },
+     "dt": 178000,
+     "privilege": {
+      "id": 4107,
+      "st": 0,
+      "pl": 320000
+     }
+    }
+   },
+   {
+    "playCount": 32,
+    "score": 94,
+    "song": {
+     "id": 4109,
+     "name": "天亮以前，在很长很长的站台上等一班不会来的电车",
+     "ar": [
+      {
+       "id": 5109,
+       "name": "林间电台"
+      },
+      {
+       "id": 5109,
+       "name": "纸飞机"
+      },
+      {
+       "id": 5109,
+       "name": "白噪音小队与朋友们"
+      }
+     ],
+     "al": {
+      "id": 1,
+      "name": "天亮以前（十周年纪念现场版）",
+      "picUrl": ""
+     },
+     "dt": 381000,
+     "privilege": {
+      "id": 4109,
+      "st": 0,
+      "pl": 320000
+     }
+    }
+   }
+  ]
+ },
+ "/api/artist/sublist": {
+  "code": 200,
+  "hasMore": false,
+  "count": 2,
+  "data": [
+   {
+    "id": 5101,
+    "name": "纸飞机"
+   },
+   {
+    "id": 5103,
+    "name": "林间电台"
+   }
+  ]
+ },
+ "/api/album/detail/dynamic": {
+  "code": 200,
+  "isSub": false
+ },
+ "/api/playlist/subscribe": {
+  "code": 200
+ },
+ "/api/playlist/unsubscribe": {
+  "code": 200
+ },
+ "/api/artist/sub": {
+  "code": 200
+ },
+ "/api/artist/unsub": {
+  "code": 200
+ },
+ "/api/album/sub": {
+  "code": 200
+ },
+ "/api/album/unsub": {
   "code": 200
  }
 }

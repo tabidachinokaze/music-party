@@ -78,6 +78,7 @@ pub enum Dialog {
     Logout,
     Unlike,
     Unfollow,
+    Unstar,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Repeat {
@@ -120,6 +121,10 @@ pub struct Shell {
     /// 等确认取消关注的人
     pub unfollow: Option<(u64, String)>,
     pub albums: Option<Vec<Card>>,
+    /// 收藏的歌手
+    pub stars: Option<Vec<Card>>,
+    /// 等确认取消收藏的
+    pub unstar: Option<(Kind, Card)>,
     pub likes: HashSet<u64>,
     pub hot: Vec<String>,
     pub recent: Vec<String>,
@@ -409,6 +414,8 @@ impl Shell {
             booted: false,
             unfollow: None,
             albums: None,
+            stars: None,
+            unstar: None,
             likes: HashSet::new(),
             hot: vec![],
             recent: prefs.recent.clone(),
@@ -585,6 +592,7 @@ impl Shell {
                         "library" => t.go(Page::Library, cx),
                         "user" => t.open_user(1102, "南桥", "", cx),
                         "hidden" => t.open_user(1104, "十七", "", cx),
+                        "artist" => t.open_list(5101, Kind::Artist, cx),
                         "made" => t.who.view = View::Made,
                         "hit-user" => {
                             t.found.tab = 4;
@@ -2015,7 +2023,7 @@ impl Shell {
         self.avatar.clear();
         self.trail.clear();
         self.seen.clear();
-        (self.albums, self.adding, self.dialog) = Default::default();
+        (self.albums, self.adding, self.dialog, self.stars, self.unstar) = Default::default();
         (self.tidy, self.anchor, self.wiped, self.heard) = Default::default();
         (self.ups, self.menu) = (0, None);
         (self.follow, self.unlike, self.notes, self.extra_for) = Default::default();
