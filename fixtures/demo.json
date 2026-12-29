@@ -1618,6 +1618,51 @@
     },
     "time": 1700000220000,
     "msg": "{\"msg\": \"来听歌 https://st.music.163.com/listen-together/multishare/index.html?roomId=room_demo&inviterUid=1102&isFLT=false\"}"
+   },
+   {
+    "id": 7,
+    "fromUser": {
+     "userId": 1102,
+     "nickname": "南桥",
+     "avatarUrl": ""
+    },
+    "toUser": {
+     "userId": 1101,
+     "nickname": "北岸",
+     "avatarUrl": ""
+    },
+    "time": 1700000240000,
+    "msg": "{\"msgType\": 1, \"body\": \"{\\\"url\\\": \\\"https://p1.music.126.net/demo/photo.png\\\", \\\"width\\\": 1200, \\\"height\\\": 800, \\\"name\\\": \\\"桥.png\\\", \\\"emojiId\\\": 0, \\\"emojiGroupId\\\": \\\"0\\\"}\"}"
+   },
+   {
+    "id": 8,
+    "fromUser": {
+     "userId": 1102,
+     "nickname": "南桥",
+     "avatarUrl": ""
+    },
+    "toUser": {
+     "userId": 1101,
+     "nickname": "北岸",
+     "avatarUrl": ""
+    },
+    "time": 1700000260000,
+    "msg": "{\"msgType\": 4, \"body\": \"{\\\"voiceUrl\\\": \\\"https://ymusic.nos-hz.163yun.com/demo/v.wav\\\", \\\"duration\\\": 7}\"}"
+   },
+   {
+    "id": 9,
+    "fromUser": {
+     "userId": 1101,
+     "nickname": "北岸",
+     "avatarUrl": ""
+    },
+    "toUser": {
+     "userId": 1102,
+     "nickname": "南桥",
+     "avatarUrl": ""
+    },
+    "time": 1700000280000,
+    "msg": "{\"msgType\": 4, \"body\": \"{\\\"voiceUrl\\\": \\\"https://ymusic.nos-hz.163yun.com/demo/v2.wav\\\", \\\"duration\\\": 23}\"}"
    }
   ],
   "code": 200
@@ -2183,7 +2228,13 @@
  "/api/social/emoji/groups": {
   "code": 200,
   "data": {
-   "emojiGroups": []
+   "emojiGroups": [
+    {
+     "id": "-1",
+     "name": "自定义表情",
+     "edit": true
+    }
+   ]
   }
  },
  "/api/v1/album/": {
@@ -3628,5 +3679,124 @@
    ]
   },
   "code": 200
+ },
+ "/api/social/emoji/groups/detail/page": {
+  "code": 200,
+  "data": {
+   "emojis": [
+    {
+     "emojiId": "9223372036854775801",
+     "emojiGroupId": "-1",
+     "emojiName": "灯",
+     "emojiImgUrl": "https://p1.music.126.net/demo/s0.png",
+     "width": 160,
+     "height": 160,
+     "format": "png",
+     "enable": true
+    },
+    {
+     "emojiId": "9223372036854775802",
+     "emojiGroupId": "-1",
+     "emojiName": "伞",
+     "emojiImgUrl": "https://p1.music.126.net/demo/s1.png",
+     "width": 160,
+     "height": 160,
+     "format": "png",
+     "enable": true
+    },
+    {
+     "emojiId": "9223372036854775803",
+     "emojiGroupId": "-1",
+     "emojiName": "船",
+     "emojiImgUrl": "https://p1.music.126.net/demo/s2.png",
+     "width": 160,
+     "height": 160,
+     "format": "png",
+     "enable": true
+    },
+    {
+     "emojiId": "9223372036854775804",
+     "emojiGroupId": "-1",
+     "emojiName": "猫",
+     "emojiImgUrl": "https://p1.music.126.net/demo/s3.png",
+     "width": 160,
+     "height": 160,
+     "format": "png",
+     "enable": true
+    },
+    {
+     "emojiId": "9223372036854775805",
+     "emojiGroupId": "-1",
+     "emojiName": "雨",
+     "emojiImgUrl": "https://p1.music.126.net/demo/s4.png",
+     "width": 160,
+     "height": 160,
+     "format": "png",
+     "enable": true
+    }
+   ],
+   "page": {
+    "more": false,
+    "cursor": null
+   }
+  }
+ },
+ "/api/social/emoji/collect": {
+  "code": 200,
+  "data": {
+   "result": true
+  }
+ },
+ "/api/social/emoji/cancel": {
+  "code": 200,
+  "data": {
+   "result": true
+  }
+ },
+ "/api/social/emoji/upload": {
+  "code": 200,
+  "data": {
+   "emojiMap": [
+    {
+     "emojiId": "9223372036854775810",
+     "emojiGroupId": "-1",
+     "emojiName": "灯",
+     "emojiImgUrl": "https://p1.music.126.net/demo/s0.png",
+     "width": 160,
+     "height": 160,
+     "format": "png",
+     "enable": true
+    }
+   ]
+  }
+ },
+ "/api/nos/token/alloc": {
+  "code": 200,
+  "result": {
+   "bucket": "yyimgs",
+   "objectKey": "demo/bridge.png",
+   "docId": "9100000000000000123",
+   "token": "demo",
+   "channel": 1
+  }
+ },
+ "/api/nos/token/whalealloc": {
+  "code": 200,
+  "data": {
+   "bucket": "ymusic",
+   "objectKey": "demo/voice.wav",
+   "docId": "6201",
+   "token": "demo",
+   "channel": 1
+  }
+ },
+ "/api/communication/send/msg": {
+  "code": 200,
+  "data": {
+   "msgBody": {
+    "msgId": "9201",
+    "status": 1
+   }
+  }
  }
 }

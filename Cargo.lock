@@ -4723,6 +4723,7 @@ dependencies = [
  "futures-util",
  "gpui-kit",
  "image",
+ "md-5",
  "ncm-api-rs",
  "num-bigint 0.4.8",
  "qrcode",

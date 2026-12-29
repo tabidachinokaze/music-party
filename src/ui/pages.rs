@@ -1,7 +1,7 @@
 //! 其余页面与总渲染。
 use super::{browse::TABS, ease::{End, LYRIC}, handy::Origin, look, roam::gap, room_view::bubble, shell::*, widgets::*};
 use super::widgets::px;
-use crate::core::model::{Kind, Playlist, Song, clock};
+use crate::core::model::{Kind, Media, Playlist, Song, clock};
 use gpui_kit::component::slider::Slider;
 use gpui_kit::{prelude::*, *};
 use std::{collections::BTreeSet, sync::Arc};
@@ -658,7 +658,12 @@ impl Shell {
                 let item = div().flex().flex_none().flex_col().gap(px(4.)).map(|d| if m.mine { d.items_end() } else { d.items_start() });
                 let card = m.shared.as_ref().map(|s| self.shared_card(i, s, cx));
                 let room = if m.mine { None } else { self.invite_line(i, &m.text, cx) };
-                list = list.child(item.children(card).when(!m.text.is_empty(), |d| d.child(bubble(m.text.clone(), m.mine))).children(room));
+                let media = match &m.media {
+                    Some(Media::Pic(s)) => Some(self.chat_pic(("dm-pic", i), s, cx)),
+                    Some(Media::Voice { url, secs }) => Some(self.voice_bubble(i, m.id, url, *secs, m.mine, cx)),
+                    None => None,
+                };
+                list = list.child(item.children(card).children(media).when(!m.text.is_empty(), |d| d.child(bubble(m.text.clone(), m.mine))).children(room));
             }
             let latest = (super::past::below(&self.dm_scroll) > 240. * look::zoom()).then(|| super::roam::afloat(super::roam::down_btn(self.dm_scroll.clone(), false, cx)));
             let faces = if self.smiling { Some(self.faces(false, cx).when(!phone, |d| d.max_w(px(380.)))) } else { None };
@@ -680,9 +685,9 @@ impl Shell {
                 head = head.child(btn("dm-inv", if sent { "已邀请" } else { "邀请来听" }, Tone::Plain).when(sent, |d| d.opacity(0.5)).on_click(cx.listener(move |t, _, _, cx| t.invite(&q, cx))));
             }
             out = out.child(
-                div().flex_1().min_w_0().h_full().flex().flex_col().gap(px(10.)).child(head).child(div().relative().flex_1().min_h_0().child(list).children(latest)).children(faces).child(
-                    div().flex().flex_none().items_center().gap(px(8.)).child(self.smile(cx).size(px(46.))).child(field(&self.dm.clone(), "私信内容")).child(ic("dm-send", "push", "发送", wt(1.)).size(px(46.)).bg(solid()).hover(|s| s.bg(solid_over())).on_click(cx.listener(|t, _, w, cx| t.send_dm(w, cx)))),
-                ),
+                div().flex_1().min_w_0().h_full().flex().flex_col().gap(px(10.)).child(head).child(self.pic_drop(div().relative().flex_1().min_h_0().child(list).children(latest), false, cx)).children(faces).children(self.draft_bar(false, cx)).child(if let Some(bar) = self.take_bar(cx) { bar } else {
+                    div().flex().flex_none().items_center().gap(px(8.)).child(div().flex().flex_none().child(self.smile(cx).size(px(46.))).child(self.pic_btn(false, cx).size(px(46.)))).child(self.say_field(&self.dm, "私信内容", false, cx)).child(self.mic_btn(cx)).child(ic("dm-send", "push", "发送", wt(1.)).size(px(46.)).bg(solid()).hover(|s| s.bg(solid_over())).on_click(cx.listener(|t, _, w, cx| t.send_dm(w, cx))))
+                }),
             );
         } else if !phone {
             out = out.child(div().flex_1().h_full().flex().items_center().justify_center().child(sub("选一个人，看看聊了什么")));

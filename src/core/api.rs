@@ -19,7 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const MULTI: &str = "/api/listen/together/multi/";
+pub(super) const MULTI: &str = "/api/listen/together/multi/";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Error {
@@ -321,7 +321,7 @@ impl Api {
         demo(uri)
     }
 
-    async fn call(&self, uri: &str, data: Value) -> Res<Value> {
+    pub(super) async fn call(&self, uri: &str, data: Value) -> Res<Value> {
         self.call_by(CryptoType::Eapi, uri, data).await
     }
     async fn call_by(&self, crypto: CryptoType, uri: &str, data: Value) -> Res<Value> {
@@ -874,7 +874,10 @@ impl Api {
                 l.iter()
                     .map(|m| {
                         let (shared, text) = Shared::parse(&m["msg"]).map_or_else(|| (None, message_text(&m["msg"])), |(s, t)| (Some(s), t));
-                        Message { id: num(&m["id"]), mine: num(&m["fromUser"]["userId"]) == self.me, text, time: num(&m["time"]), shared }
+                        let media = Media::parse(&m["msg"]).filter(|_| shared.is_none());
+                        // 有图有声时，不再写“[图片]”
+                        let text = if media.is_some() { said(&m["msg"]) } else { text };
+                        Message { media, id: num(&m["id"]), mine: num(&m["fromUser"]["userId"]) == self.me, text, time: num(&m["time"]), shared }
                     })
                     .collect()
             })
@@ -1036,10 +1039,6 @@ impl Api {
         Ok((room::picks(&s["songLists"]).into_iter().zip(waits).collect(), more.then_some(next)))
     }
     /// 能在房间里发的表情分组
-    pub async fn sticker_groups(&self) -> Res<Vec<String>> {
-        let v = self.call("/api/social/emoji/groups", json!({"resourceType": 3})).await?;
-        Ok(v["data"]["emojiGroups"].as_array().map(|l| l.iter().map(|g| text(&g["id"])).filter(|s| !s.is_empty()).collect()).unwrap_or_default())
-    }
     pub async fn stickers(&self, group: &str, cursor: &str) -> Res<(Vec<Sticker>, Option<String>)> {
         let v = self.call("/api/social/emoji/groups/detail/page", json!({"emojiGroupId": group, "cursor": cursor, "size": 10})).await?;
         let d = &v["data"];
@@ -1168,7 +1167,7 @@ fn cache_path(kind: &str, key: &str) -> PathBuf {
 
 /// 清理缓存：超出上限时从最久未写入的开始删
 pub fn trim_cache() {
-    for (kind, limit) in [("audio", 1u64 << 30), ("cover", 200 << 20)] {
+    for (kind, limit) in [("audio", 1u64 << 30), ("cover", 200 << 20), ("voice", 50 << 20)] {
         let Ok(dir) = std::fs::read_dir(super::account::data_dir().join("cache").join(kind)) else { continue };
         let mut files: Vec<_> = dir.flatten().filter_map(|e| e.metadata().ok().map(|m| (m.modified().ok(), m.len(), e.path()))).collect();
         let mut total: u64 = files.iter().map(|f| f.1).sum();
@@ -1182,6 +1181,17 @@ pub fn trim_cache() {
             }
         }
     }
+}
+
+/// 不超过 `w`×`h` 的图片，保持比例；为 0 取原图
+pub async fn photo(url: String, w: u32, h: u32) -> Res<PathBuf> {
+    let u = url.split('?').next().unwrap_or(&url);
+    let u = if w == 0 { u.to_owned() } else { format!("{u}?param={w}y{h}") };
+    cached("cover", u.clone(), u).await
+}
+/// 私信里的语音
+pub async fn voice(url: String) -> Res<PathBuf> {
+    cached("voice", url.clone(), url).await
 }
 
 async fn cached(kind: &'static str, key: String, url: String) -> Res<PathBuf> {
@@ -1368,7 +1378,7 @@ mod tests {
             assert_eq!(a.talks("room_demo", "").await.unwrap().0.len(), 6);
             let (l, more) = a.picks_by("room_demo", 1102, "").await.unwrap();
             assert_eq!((l.len(), l[0].1, l[1].1, more.as_deref()), (4, true, false, Some("x")));
-            assert_eq!(a.history(1102).await.unwrap().iter().filter(|m| m.mine).count(), 1);
+            assert_eq!(a.history(1102).await.unwrap().iter().filter(|m| m.mine).count(), 2);
             assert_eq!(a.operate("room_demo", Op::Push, 1, 0).await, Ok(String::new()));
             assert!(matches!(a.song_url(1, "exhigh").await, Err(Error::Denied(_))));
         });

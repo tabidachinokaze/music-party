@@ -88,6 +88,8 @@ pub enum Dialog {
     Unlike,
     Unfollow,
     Unstar,
+    /// 聊天里的大图
+    Pic,
 }
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub enum Lobby {
@@ -233,6 +235,8 @@ pub struct Shell {
     pub smiling: bool,
     pub sticky: bool,
     pub stickers: Stickers,
+    /// 待发的图片、录音、正在听的语音
+    pub media: super::media::Kit,
     /// @ 候选选中第几个；按 Esc 收起后，改了内容才再出现
     pub at_pick: usize,
     pub at_off: bool,
@@ -297,6 +301,8 @@ pub struct Shell {
     pace: Pace,
     pub mode: Mode,
     pub playing: bool,
+    /// 已经同步过红心的那次播放
+    hearted: u64,
     pub loading: bool,
     pub queue: Vec<Song>,
     pub idx: usize,
@@ -444,7 +450,7 @@ impl Shell {
             }),
             cx.subscribe(&vol, |t, _, e: &SliderEvent, _| {
                 if let SliderEvent::Change(v) = e {
-                    t.audio.volume(v.start() / 100.);
+                    t.audio.volume(v.start() / 100. * t.soften());
                     t.mini.keep()
                 }
             }),
@@ -550,6 +556,7 @@ impl Shell {
             seed_in,
             smiling: false,
             sticky: false,
+            media: Default::default(),
             stickers: Stickers::default(),
             at_pick: 0,
             at_off: false,
@@ -600,6 +607,7 @@ impl Shell {
             pace: Pace::default(),
             mode: Mode::Room,
             playing: false,
+            hearted: 0,
             loading: false,
             queue: vec![],
             idx: 0,
@@ -752,7 +760,15 @@ impl Shell {
                         "wall" => t.use_wall(std::env::var_os("MP_WALL").unwrap_or_default().into(), false, cx),
                         "blur0" => t.wall_blur = 0,
                         "veil0" => t.wall_veil = 0,
-                        "sticky" => t.sticky = true,
+                        "sticky" => {
+                            (t.smiling, t.sticky) = (true, true);
+                            let room = t.page == Page::Room;
+                            t.need_stickers(room, cx)
+                        }
+                        #[cfg(feature = "shot")]
+                        "pics" => t.demo_pics(false, cx),
+                        #[cfg(feature = "shot")]
+                        "draft" => t.demo_pics(true, cx),
                         "seeds" => {
                             t.seeds = Some(t.daily.iter().rev().cloned().collect());
                             t.seed = t.daily.last().cloned()
@@ -1245,6 +1261,7 @@ impl Shell {
         }
         self.settle(cx);
         self.count_time(cx);
+        self.voice_tick(cx);
         let ended = self.audio.ended();
         if ended != self.ended {
             self.ended = ended;
@@ -1555,6 +1572,15 @@ impl Shell {
         }
         self.set_like(song.clone(), cx)
     }
+    /// 给房间正在放的歌点了红心，同步成房间动态。不成也不打扰，红心已经点上了
+    fn heart_in_room(&mut self, song: u64, cx: &mut Context<Self>) {
+        let now = self.room.as_ref().filter(|_| self.mode == Mode::Room).and_then(|r| r.now.as_ref().filter(|n| n.song_id == song).map(|n| (r.id.clone(), n.biz_id)));
+        // 同一次播放只说一遍，反复点不刷屏
+        let Some((id, biz)) = now.filter(|n| self.hearted != n.1) else { return };
+        self.hearted = biz;
+        let a = self.api.clone();
+        self.run(cx, async move { a.tell_heart(&id, song, biz).await }, |t, r, cx| if r.is_ok() && t.room.is_some() { t.refresh_talk(cx) })
+    }
     pub(super) fn set_like(&mut self, song: Song, cx: &mut Context<Self>) {
         let id = song.id;
         let key = format!("like{id}");
@@ -1570,6 +1596,7 @@ impl Shell {
                     // 主页里的歌和首数跟着变
                     t.love_changed(&song, on);
                     if on {
+                        t.heart_in_room(id, cx);
                         t.likes.insert(id);
                     } else {
                         t.likes.remove(&id);
@@ -2150,6 +2177,10 @@ impl Shell {
     pub fn send_room(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, chat)) = self.room.as_ref().map(|r| (r.id.clone(), r.chat_id.clone())) else { return };
         self.say.update(cx, |s, cx| s.focus(window, cx));
+        if self.has_draft(true) {
+            self.send_draft(true, cx);
+            if self.say.read(cx).value().trim().is_empty() { return }
+        }
         let Some(msg) = Self::take(&self.say, window, cx, 100) else { return self.tell("消息要在 1 到 100 字之间", cx) };
         let (a, back, win) = (self.api.clone(), msg.clone(), window.window_handle());
         self.run(cx, async move { a.say(&id, &chat, &msg, None).await }, move |t, r, cx| {
@@ -2187,7 +2218,7 @@ impl Shell {
         self.load_history(cx);
         cx.notify()
     }
-    fn load_history(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn load_history(&mut self, cx: &mut Context<Self>) {
         let Some(uid) = self.peer.as_ref().map(|p| p.uid) else { return };
         let a = self.api.clone();
         self.load(cx, async move { a.history(uid).await }, move |t, h, cx| {
@@ -2201,6 +2232,10 @@ impl Shell {
     pub fn send_dm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(uid) = self.peer.as_ref().map(|p| p.uid) else { return };
         self.dm.update(cx, |s, cx| s.focus(window, cx));
+        if self.has_draft(false) {
+            self.send_draft(false, cx);
+            if self.dm.read(cx).value().trim().is_empty() { return }
+        }
         let Some(msg) = Self::take(&self.dm, window, cx, 500) else { return self.tell("消息要在 1 到 500 字之间", cx) };
         let (a, back, win) = (self.api.clone(), msg.clone(), window.window_handle());
         self.run(cx, async move { a.send_private(uid, &msg).await }, move |t, r, cx| {
@@ -2283,6 +2318,9 @@ impl Shell {
         (self.open_room, self.lobby, self.invite_in) = Default::default();
         self.join_until = Instant::now();
         (self.seeds, self.seed_at, self.seed_busy, self.stickers) = Default::default();
+        self.hush_voice(cx);
+        self.drop_take(cx);
+        self.media = Default::default();
         (self.chats_known, self.told_at) = (false, None);
         self.likes.clear();
         (self.who, self.me_info, self.love, self.unfollow, self.booted) = Default::default();

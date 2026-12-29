@@ -100,6 +100,8 @@ impl Shell {
             None if self.notes.to.is_some() => self.notes.to = None,
             None if self.note_of.is_some() => return self.close_notes(cx),
             None if self.drawer => self.drawer = false,
+            None if self.recording() => return self.drop_take(cx),
+            None if self.tidying() => self.stop_tidying(),
             None if self.smiling => self.smiling = false,
             None if self.on_songs() && self.sel.is_some() => self.sel = None,
             None if self.page == Page::List && self.tidy.is_some() => self.tidy = None,

@@ -274,6 +274,29 @@ async fn write_star(b: &Api) {
     }
 }
 
+/// 只读：两处的表情分组，以及最近的私信里认出多少图片和语音（不打开对话，不打印内容）
+async fn media(b: &Api) {
+    use music_party::core::model::Media;
+    for room in [true, false] {
+        let g = b.sticker_groups(room).await;
+        say(if room { "房间表情分组" } else { "私信表情分组" }, &g, |g| format!("{} 个，能改的 {}", g.len(), g.iter().filter(|g| g.1).count()));
+        for (id, own) in g.into_iter().flatten().take(3) {
+            nap(600).await;
+            say("分组内容", &b.stickers(&id, "").await, |(l, more)| format!("{} 个，自己的 {own}，带编号 {}，还有更多 {}", l.len(), l.iter().filter(|s| s.id != "0").count(), more.is_some()));
+        }
+        nap(600).await;
+    }
+    let chats = b.chats().await;
+    say("私信", &chats, |c| format!("{} 个对话", c.len()));
+    for c in chats.into_iter().flatten().take(6) {
+        nap(700).await;
+        say("记录", &b.history(c.uid).await, |h| {
+            let n = |f: fn(&Media) -> bool| h.iter().filter_map(|m| m.media.as_ref()).filter(|m| f(m)).count();
+            format!("{} 条，图片 {}，语音 {}，认不出 {}", h.len(), n(|m| matches!(m, Media::Pic(_))), n(|m| matches!(m, Media::Voice { .. })), h.iter().filter(|m| m.text.starts_with("[暂不支持")).count())
+        });
+    }
+}
+
 /// 会改动账号，要先经用户同意：建一个仅自己可见的歌单，改名、写简介、清空简介，最后删掉。
 /// 只动自己刚建的那个；哪步失败都不重试，但一定尝试删除
 async fn edit_list(b: &Api) {
@@ -427,7 +450,7 @@ async fn dm(a: &Api, b: &Api) {
 }
 
 async fn talk(b: &Api) {
-    let groups = b.sticker_groups().await;
+    let groups = b.sticker_groups(true).await.map(|g| g.into_iter().map(|g| g.0).collect::<Vec<_>>());
     say("表情分组", &groups, |g| g.len().to_string());
     let mut first = None;
     for g in groups.iter().flatten().take(4) {
@@ -774,7 +797,7 @@ fn main() {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
             return add_one(&Api::new(Some(b))).await;
         }
-        if has("cut") || has("make") || has("recent") || has("private") || has("notes") || has("floor") || has("edit-list") || has("note-write") || has("star-write") {
+        if has("cut") || has("make") || has("recent") || has("private") || has("notes") || has("floor") || has("edit-list") || has("media") || has("note-write") || has("star-write") {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
             let b = Api::new(Some(b));
             if has("recent") {
@@ -783,6 +806,9 @@ fn main() {
             }
             if has("star-write") {
                 return write_star(&b).await;
+            }
+            if has("media") {
+                return media(&b).await;
             }
             if has("edit-list") {
                 return edit_list(&b).await;

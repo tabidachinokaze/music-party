@@ -5,6 +5,7 @@ pub mod desk;
 pub mod live;
 pub mod lyric;
 pub mod matching;
+pub mod media;
 pub mod memo;
 pub mod model;
 pub mod notice;

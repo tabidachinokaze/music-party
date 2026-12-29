@@ -678,6 +678,7 @@ impl Shell {
             Dialog::NewList => self.making_body(box_, title("新建歌单"), cx),
             Dialog::EditList => self.editing_body(box_, title("改歌单"), cx),
             Dialog::DropList => self.dropping_body(box_, title("删除这个歌单？"), cx),
+            Dialog::Pic => self.pic_body(box_, fit, cx),
             Dialog::Unlike => {
                 let name = self.unlike.as_ref().map(|s| s.name.clone()).unwrap_or_default();
                 box_.child(title("取消喜欢？")).child(sub(format!("《{name}》会从“我喜欢的”里移除。"))).child(

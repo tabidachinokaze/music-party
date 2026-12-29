@@ -264,6 +264,73 @@ pub struct Message {
     pub time: u64,
     /// 分享的歌曲、歌单、专辑、歌手
     pub shared: Option<Shared>,
+    pub media: Option<Media>,
+}
+
+/// 私信里的图片或语音
+#[derive(Clone, Debug, PartialEq)]
+pub enum Media {
+    Pic(super::room::Sticker),
+    Voice { url: String, secs: u64 },
+}
+/// 内层可能又包成了一段 JSON 文字
+fn inner(v: &Value) -> Value {
+    match v {
+        Value::String(s) => serde_json::from_str(s).unwrap_or(Value::Null),
+        v => v.clone(),
+    }
+}
+/// 随消息写的话，没有就是空的
+pub fn said(raw: &Value) -> String {
+    let v = inner(raw);
+    Some(text(&v["msg"])).filter(|s| !s.is_empty()).unwrap_or_else(|| text(&v["text"]["textBody"]))
+}
+/// 只接受网易云自己的图片、音频服务器
+pub fn asset(url: &str) -> Option<String> {
+    let url = url.replacen("http://", "https://", 1);
+    let host = url.strip_prefix("https://")?.split(['/', '?', '#']).next()?;
+    [".music.126.net", ".127.net", ".163yun.com", ".music.163.com"].iter().any(|d| host.ends_with(d)).then_some(url)
+}
+impl Media {
+    /// 新旧两种消息的字段放在不同地方，逐个找
+    pub fn parse(raw: &Value) -> Option<Self> {
+        let env = inner(raw);
+        let nested = inner(&env["msgBody"]);
+        let root = if env["msgType"].is_null() && !nested["msgType"].is_null() { nested } else { env };
+        let body = inner(if root["body"].is_null() { &root["msgBody"] } else { &root["body"] });
+        let kind = num(&root["msgType"]);
+        let get = |k: &str| inner(if body[k].is_null() { &root[k] } else { &body[k] });
+        if let Some(s) = super::room::Sticker::parse(&get("emoji")) {
+            return Some(Self::Pic(s));
+        }
+        let first = |v: &Value, keys: &[&str]| keys.iter().find_map(|k| asset(&text(&v[*k])));
+        let sound = |v: &Value| {
+            let url = first(v, &["voiceUrl", "url"]).or_else(|| first(&v["playUrlInfo"], &["url"]))?;
+            // 语音按秒记，个别地方是毫秒
+            let secs = match num(&v["duration"]) { n if n > 600 => n.div_ceil(1000), n => n };
+            Some(Self::Voice { url, secs })
+        };
+        let picture = |v: &Value| {
+            let mut v = if v.is_string() { serde_json::json!({"url": v}) } else { v.clone() };
+            let url = first(&v, &["url", "originUrl", "originalUrl", "picUrl", "imgUrl", "emojiImgUrl"])?;
+            if !v.is_object() { return None }
+            v["emojiImgUrl"] = url.into();
+            if v["emojiName"].is_null() { v["emojiName"] = v["name"].clone() }
+            super::room::Sticker::parse(&v).map(Self::Pic)
+        };
+        for k in ["voice", "audio"] {
+            if let Some(m) = sound(&get(k)) { return Some(m) }
+        }
+        if body["voiceUrl"].is_string() || kind == 4 { return sound(&body) }
+        for k in ["pics", "pictures", "images"] {
+            if let Some(m) = picture(&get(k)[0]) { return Some(m) }
+        }
+        for k in ["picInfo", "picture", "image"] {
+            let v = if root[k].is_string() { root[k].clone() } else { get(k) };
+            if let Some(m) = picture(&v) { return Some(m) }
+        }
+        if kind == 1 { picture(&body) } else { None }
+    }
 }
 
 /// 私信里分享的东西，可以点开；`kind` 为空表示一首歌
@@ -319,6 +386,13 @@ pub fn message_text(raw: &Value) -> String {
             return format!("[{label}] {name}");
         }
     }
+    if t.is_empty() {
+        match Media::parse(raw) {
+            Some(Media::Pic(_)) => return "[图片]".into(),
+            Some(Media::Voice { .. }) => return "[语音]".into(),
+            None => {}
+        }
+    }
     if !t.is_empty() { t } else if let Value::String(s) = v { s.clone() } else { "[暂不支持显示的消息]".into() }
 }
 
@@ -331,6 +405,25 @@ pub fn clock(ms: u64) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn pictures_and_voices() {
+        let wrap = |kind: u8, body: Value| json!({"msgType": kind, "body": body.to_string(), "text": {"textBody": ""}}).to_string();
+        let pic = json!(wrap(1, json!({"url": "http://p1.music.126.net/a.png", "width": 800, "height": 400, "name": "桥.png", "emojiId": 0, "emojiGroupId": "0"})));
+        let Some(Media::Pic(s)) = Media::parse(&pic) else { panic!() };
+        assert_eq!((s.id.as_str(), s.name.as_str(), s.url.as_str(), s.w, s.h), ("0", "桥.png", "https://p1.music.126.net/a.png", 800, 400));
+        assert_eq!((message_text(&pic).as_str(), said(&pic).as_str()), ("[图片]", ""));
+        let v = json!({"msgBody": {"msgType": 4, "body": {"voiceUrl": "https://ymusic.nos-hz.163yun.com/v.wav", "duration": 7}}});
+        assert_eq!(Media::parse(&v), Some(Media::Voice { url: "https://ymusic.nos-hz.163yun.com/v.wav".into(), secs: 7 }));
+        assert_eq!(message_text(&v), "[语音]");
+        // 旧消息里的图片带着文字；别处的地址不取
+        let old = json!({"msg": "看", "picInfo": {"picUrl": "https://p2.music.126.net/b.jpg"}});
+        assert!(matches!(Media::parse(&old), Some(Media::Pic(_))));
+        assert_eq!(said(&old), "看");
+        assert_eq!(Media::parse(&json!({"msgType": 1, "body": {"url": "https://example.com/a.png"}})), None);
+        assert_eq!(Media::parse(&json!({"msg": "你好", "type": 6})), None);
+        assert_eq!(asset("https://evil.com/.127.net"), None);
+    }
 
     #[test]
     fn song_flags() {

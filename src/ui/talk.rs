@@ -20,6 +20,16 @@ pub struct Stickers {
     pub busy: bool,
     asked: bool,
     bad: bool,
+    /// 取的是房间的还是私信的
+    room: bool,
+    seq: u64,
+    /// 自己的分组，里面的可以删
+    own: Vec<String>,
+}
+impl Stickers {
+    pub(super) fn mine(&self, s: &Sticker) -> bool {
+        s.id != "0" && self.own.contains(&s.group)
+    }
 }
 
 /// 正在看谁推的歌
@@ -46,18 +56,39 @@ impl Shell {
         })
     }
 
+    /// 打开图片表情时取；房间和私信的分组不通用，换了地方重取
+    pub(super) fn need_stickers(&mut self, room: bool, cx: &mut Context<Self>) {
+        if self.stickers.asked && self.stickers.room == room {
+            return;
+        }
+        self.stickers = Stickers { room, seq: self.stickers.seq + 1, ..Default::default() };
+        self.stop_tidying();
+        self.more_stickers(cx)
+    }
+    /// 增删之后从头取一遍
+    pub(super) fn renew_stickers(&mut self, cx: &mut Context<Self>) {
+        if self.stickers.asked {
+            self.stickers.asked = false;
+            let room = self.stickers.room;
+            self.need_stickers(room, cx)
+        }
+    }
     fn more_stickers(&mut self, cx: &mut Context<Self>) {
         if self.stickers.busy {
             return;
         }
-        let a = self.api.clone();
+        let (a, seq, room) = (self.api.clone(), self.stickers.seq, self.stickers.room);
         if !self.stickers.asked {
             (self.stickers.asked, self.stickers.busy) = (true, true);
-            return self.run(cx, async move { a.sticker_groups().await }, |t, r, cx| {
+            return self.run(cx, async move { a.sticker_groups(room).await }, move |t, r, cx| {
+                if t.stickers.seq != seq {
+                    return;
+                }
                 t.stickers.busy = false;
                 match r {
                     Ok(g) => {
-                        t.stickers.todo = g.into_iter().rev().map(|g| (g, String::new())).collect();
+                        t.stickers.own = g.iter().filter(|g| g.1).map(|g| g.0.clone()).collect();
+                        t.stickers.todo = g.into_iter().rev().map(|g| (g.0, String::new())).collect();
                         t.more_stickers(cx)
                     }
                     Err(e) => {
@@ -69,12 +100,16 @@ impl Shell {
         }
         let Some((group, cursor)) = self.stickers.todo.pop() else { return };
         (self.stickers.busy, self.stickers.bad) = (true, false);
-        self.run(cx, async move { (a.stickers(&group, &cursor).await, group, cursor) }, |t, (r, group, cursor), cx| {
+        self.run(cx, async move { (a.stickers(&group, &cursor).await, group, cursor) }, move |t, (r, group, cursor), cx| {
+            if t.stickers.seq != seq {
+                return;
+            }
             t.stickers.busy = false;
             match r {
                 Ok((l, more)) => {
                     let had = t.stickers.list.len();
-                    t.stickers.list.extend(l);
+                    // 有的条目不带分组，用所在的组补上
+                    t.stickers.list.extend(l.into_iter().map(|s| if s.group == "0" { Sticker { group: group.clone(), ..s } } else { s }));
                     t.stickers.todo.extend(more.map(|c| (group, c)));
                     // 空分组接着取下一组；至少凑满一屏
                     if t.stickers.list.len() == had || t.stickers.list.len() < 20 {
@@ -95,6 +130,11 @@ impl Shell {
         let on = self.smiling;
         tint(ic("smile", "smile", if on { "收起表情" } else { "表情" }, c(if on { RIVER } else { INK }))).when(on, |d| d.bg(ca(RIVER, 0.16))).on_click(cx.listener(|t, _, _, cx| {
             t.smiling = !t.smiling;
+            t.stop_tidying();
+            if t.smiling && t.sticky {
+                let room = t.page == Page::Room;
+                t.need_stickers(room, cx)
+            }
             // 面板占了位置，仍要看得到最新一条
             if t.at_chat_end() {
                 t.chat_scroll.scroll_to_bottom()
@@ -104,22 +144,21 @@ impl Shell {
         }))
     }
 
-    /// 表情面板，占用输入框上方的位置。图片表情只能在房间里发。
+    /// 表情面板，占用输入框上方的位置。房间和私信都能发图片表情。
     pub fn faces(&mut self, room: bool, cx: &mut Context<Self>) -> Div {
-        let mine = room && self.sticky;
+        let mine = self.sticky;
+        let tidy = self.tidying();
         let mut body = div().id("faces").flex_1().min_h_0().overflow_y_scroll();
         if mine {
-            let mut g = div().grid().grid_cols(4).gap(px(6.));
+            let mut g = div().grid().grid_cols(4).gap(px(6.)).when(!tidy, |g| g.child(self.add_sticker_tile(cx)));
             for (i, s) in self.stickers.list.clone().into_iter().enumerate() {
                 let art = self.sticker_img(&s, 60., cx);
-                g = g.child(div().id(("sticker", i)).role(Role::Button).aria_label(format!("发送{}", s.name)).h(px(68.)).flex().items_center().justify_center().rounded(px(12.)).cursor_pointer().hover(|s| s.bg(ca(RIVER, 0.11))).child(art).on_click(cx.listener(move |t, _, _, cx| t.send_sticker(s.clone(), cx))));
+                let (on, own) = (self.picked(&s), self.stickers.mine(&s));
+                g = g.child(div().id(("sticker", i)).role(Role::Button).aria_label(if tidy { format!("选中{}", s.name) } else { format!("发送{}", s.name) }).relative().h(px(68.)).flex().items_center().justify_center().rounded(px(12.)).cursor_pointer().hover(|s| s.bg(ca(RIVER, 0.11))).when(tidy && !own, |d| d.opacity(0.35)).child(div().relative().child(art).when(tidy && own, |d| d.child(div().absolute().top(px(4.)).right(px(4.)).child(check(on))))).on_click(cx.listener(move |t, _, _, cx| if t.tidying() { t.pick_sticker(&s, cx) } else { t.send_sticker(s.clone(), room, cx) })));
             }
             body = body.child(g);
             let end = End::of(self.stickers.busy, self.stickers.bad, !self.stickers.todo.is_empty());
             body = body.children(self.end("sticker-more", end, |t, cx| t.more_stickers(cx), cx));
-            if end == End::Done && self.stickers.list.is_empty() {
-                body = body.child(sub("这个账号还没有能用的图片表情"));
-            }
         } else {
             let mut g = div().grid().grid_cols(8);
             for (i, f) in FACES.split(' ').enumerate() {
@@ -130,25 +169,26 @@ impl Shell {
             }
             body = body.child(g);
         }
-        let mut out = div().flex().flex_none().flex_col().w_full().h(px(200.)).px(px(12.)).pb(px(8.)).rounded(px(18.)).bg(sf(0.6)).when(!room, |d| d.pt(px(8.)));
-        if room {
-            let mut bar = div().flex().flex_none().gap(px(24.)).px(px(6.));
+        let mut out = div().flex().flex_none().flex_col().w_full().h(px(200.)).px(px(12.)).pb(px(8.)).rounded(px(18.)).bg(sf(0.6));
+        {
+            let mut bar = div().flex().flex_none().items_center().gap(px(24.)).px(px(6.));
             for (label, k) in [("表情", false), ("图片表情", true)] {
                 bar = bar.child(tab(label, label, mine == k, 13.).on_click(cx.listener(move |t, _, _, cx| {
                     t.sticky = k;
-                    if k && !t.stickers.asked {
-                        t.more_stickers(cx)
+                    t.stop_tidying();
+                    if k {
+                        t.need_stickers(room, cx)
                     }
                     cx.notify()
                 })));
             }
-            out = out.child(bar);
+            out = out.child(bar.when(mine, |b| b.child(self.tidy_bar(cx))));
         }
         out.child(body)
     }
 
     /// 图片表情，按原比例放进边长 `side` 的框里
-    fn sticker_img(&mut self, s: &Sticker, side: f32, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn sticker_img(&mut self, s: &Sticker, side: f32, cx: &mut Context<Self>) -> AnyElement {
         let k = side / s.w.max(s.h).max(1) as f32;
         let (w, h) = (s.w as f32 * k, s.h as f32 * k);
         match self.cover(&s.url, 240, cx) {
@@ -157,20 +197,30 @@ impl Shell {
         }
     }
 
-    fn send_sticker(&mut self, s: Sticker, cx: &mut Context<Self>) {
-        let Some((id, chat)) = self.room.as_ref().map(|r| (r.id.clone(), r.chat_id.clone())) else { return };
+    fn send_sticker(&mut self, s: Sticker, room: bool, cx: &mut Context<Self>) {
+        let place = self.room.as_ref().filter(|_| room).map(|r| (r.id.clone(), r.chat_id.clone()));
+        let peer = self.peer.as_ref().filter(|_| !room).map(|p| p.uid);
+        if place.is_none() && peer.is_none() {
+            return;
+        }
         // 连点只发一次
         if !self.busy.insert("sticker".into()) {
             return;
         }
         self.smiling = false;
         let a = self.api.clone();
-        self.run(cx, async move { a.say(&id, &chat, &format!("[{}]", s.name), Some(&s)).await }, |t, r, cx| {
+        self.run(cx, async move {
+            match (place, peer) {
+                (Some((id, chat)), _) => a.say(&id, &chat, &format!("[{}]", s.name), Some(&s)).await,
+                (None, Some(uid)) => a.send_sticker(uid, &s).await,
+                _ => Ok(()),
+            }
+        }, move |t, r, cx| {
             t.busy.remove("sticker");
             if let Err(e) = r {
                 t.fail(e, cx)
             }
-            t.refresh_room(cx)
+            if room { t.refresh_room(cx) } else { t.load_history(cx) }
         });
         cx.notify()
     }
@@ -237,7 +287,7 @@ impl Shell {
                 continue;
             }
             let said = match &t.sticker {
-                Some(s) => div().child(self.sticker_img(s, 110., cx)),
+                Some(s) => div().child(self.chat_pic(("talk-pic", i), s, cx)),
                 None if !mine && mentions(&t.text, &name) => bubble(t.text.clone(), false).bg(c(LAMP)).text_color(c(LAMP_INK)),
                 None => bubble(t.text.clone(), mine),
             };
@@ -269,11 +319,12 @@ impl Shell {
                     cx.notify()
                 }
             }))
-            .child(div().relative().flex_1().min_h_0().child(list).children(latest))
+            .child(self.pic_drop(div().relative().flex_1().min_h_0().child(list).children(latest), true, cx))
             .children(at)
             .children(faces)
+            .children(self.draft_bar(true, cx))
             .child(
-                div().flex().flex_none().items_center().gap(px(8.)).child(self.smile(cx)).child(field(&self.say.clone(), "聊天内容")).child(ic("send", "push", "发送", wt(1.)).bg(solid()).hover(|s| s.bg(solid_over())).on_click(cx.listener(|t, _, w, cx| t.send_room(w, cx)))),
+                div().flex().flex_none().items_center().gap(px(8.)).child(div().flex().flex_none().child(self.smile(cx)).child(self.pic_btn(true, cx))).child(self.say_field(&self.say, "聊天内容", true, cx)).child(ic("send", "push", "发送", wt(1.)).bg(solid()).hover(|s| s.bg(solid_over())).on_click(cx.listener(|t, _, w, cx| t.send_room(w, cx)))),
             )
     }
     fn at_move(&mut self, by: isize, cx: &mut Context<Self>) {

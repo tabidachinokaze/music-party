@@ -10,6 +10,7 @@ mod notes;
 mod roam;
 mod icons;
 pub mod look;
+mod media;
 mod mini;
 mod pages;
 mod past;
