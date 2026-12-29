@@ -355,6 +355,11 @@ impl Api {
         out.sort_by_key(|m| (m.time, m.id));
         Ok(out)
     }
+    /// 清除与一个人的未读
+    pub async fn read_chat(&self, peer: u64) -> Res<()> {
+        let v = self.call("/api/communication/msg/unread/count/clean", json!({"userId": peer})).await?;
+        if v["data"].as_bool() == Some(false) { Err(Error::Denied("没能清除未读".into())) } else { Ok(()) }
+    }
     pub async fn send_private(&self, peer: u64, msg: &str) -> Res<()> {
         self.call("/api/msg/private/send", json!({"type": "text", "msg": msg, "userIds": format!("[{peer}]")})).await.map(drop)
     }
@@ -406,6 +411,47 @@ impl Api {
     pub async fn played(&self, id: &str) -> Res<Vec<Pick>> {
         let v = self.call(&format!("{MULTI}match/played/song/list"), json!({"roomId": id, "sort": 2, "page": page(40)})).await?;
         Ok(room::picks(&v["data"]["songLists"]))
+    }
+    /// 完整的已播或待播，最多 4 页共 200 首
+    async fn all_picks(&self, played: bool, id: &str) -> Res<Vec<Pick>> {
+        let (mut out, mut cursor) = (vec![], String::new());
+        let path = format!("{MULTI}match/{}/song/list", if played { "played" } else { "wait" });
+        for _ in 0..4 {
+            let v = self.call(&path, json!({"roomId": id, "sort": 2, "page": json!({"size": 50, "cursor": cursor}).to_string()})).await?;
+            out.extend(room::picks(&v["data"]["songLists"]));
+            let p = &v["data"]["page"];
+            let next = text(&p["cursor"]);
+            if p["more"].as_bool() != Some(true) || next.is_empty() || next == cursor {
+                break;
+            }
+            cursor = next
+        }
+        Ok(out)
+    }
+    /// 离开房间，并把房间的歌转成自己的队列。取不到列表不影响离开。
+    pub async fn leave_with_songs(&self, id: &str, now: Option<(u64, u64)>) -> Res<Option<(Vec<Song>, usize)>> {
+        let lists = match now {
+            Some(n) => self.all_picks(true, id).await.ok().zip(self.all_picks(false, id).await.ok()).map(|(p, w)| room::handoff(&p, &w, n)),
+            None => None,
+        };
+        match self.leave_room(id).await {
+            // 没回应时以账号当前状态为准
+            Err(Error::Unknown(m)) if !matches!(self.room().await, Ok(None)) => return Err(Error::Unknown(m)),
+            Err(e @ (Error::Login | Error::Denied(_) | Error::Risk(_))) => return Err(e),
+            _ => {}
+        }
+        let Some((ids, at)) = lists else { return Ok(None) };
+        let mut got = std::collections::HashMap::new();
+        let mut uniq = ids.clone();
+        uniq.sort();
+        uniq.dedup();
+        for part in uniq.chunks(200) {
+            let Ok(s) = self.songs(part).await else { return Ok(None) };
+            got.extend(s.into_iter().map(|s| (s.id, s)));
+        }
+        let at = ids[..at].iter().filter(|i| got.contains_key(i)).count();
+        let songs: Vec<_> = ids.iter().filter_map(|i| got.get(i).cloned()).collect();
+        Ok((!songs.is_empty()).then(|| (songs, at)))
     }
     pub async fn members(&self, id: &str) -> Res<Vec<Member>> {
         let v = self.call(&format!("{MULTI}match/room/user/list"), json!({"roomId": id})).await?;

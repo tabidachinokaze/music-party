@@ -594,7 +594,7 @@ impl Shell {
                 ),
             Dialog::Leave => {
                 let mine = self.room.as_ref().map_or(0, |r| r.upcoming().filter(|p| p.by_uid == self.api.me).count());
-                let note = if mine > 0 { format!("也可以先收起来，边逛边听。你推的 {mine} 首歌还在排队。") } else { "也可以先收起来，边逛边听。".into() };
+                let note = if mine > 0 { format!("也可以先收起来，边逛边听。你推的 {mine} 首歌还在排队。离开后，房间里的歌会转成你自己的队列接着放。") } else { "也可以先收起来，边逛边听。离开后，房间里的歌会转成你自己的队列接着放。".into() };
                 box_.child(title("要离开这间房吗？"))
                     .child(sub(note))
                     .child(

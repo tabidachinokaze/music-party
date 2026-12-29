@@ -164,6 +164,17 @@ impl Room {
     }
 }
 
+/// 离开房间时转成自己的队列：听过的、正在放的、待播的。听过的传入时最新在前。
+pub fn handoff(played: &[Pick], waiting: &[Pick], now: (u64, u64)) -> (Vec<u64>, usize) {
+    let (song, biz) = now;
+    let ahead: Vec<_> = waiting.iter().filter(|p| p.biz_id != biz).collect();
+    let mut ids: Vec<u64> = played.iter().rev().filter(|p| p.biz_id != biz && !ahead.iter().any(|a| a.biz_id == p.biz_id)).map(|p| p.song_id).collect();
+    let at = ids.len();
+    ids.push(song);
+    ids.extend(ahead.iter().map(|p| p.song_id));
+    (ids, at)
+}
+
 /// 朋友发来的多人邀请
 #[derive(Debug, Clone, PartialEq)]
 pub struct Invite {
@@ -348,6 +359,16 @@ mod tests {
         r.queue = picks(&json!([{"songInfo": {"resourceId": 1, "bizId": 7101}}, {"songInfo": {"resourceId": "1", "bizId": "7102"}}]));
         r.apply(t(1, 7101, 0, now));
         assert_eq!(r.upcoming().map(|p| p.biz_id).collect::<Vec<_>>(), [7102]);
+    }
+
+    #[test]
+    fn handoff_keeps_order_and_repeats() {
+        let p = |biz: u64, song: u64| Pick { biz_id: biz, song_id: song, ..Default::default() };
+        // 听过的里混进了当前和待播；同一首歌推两次要保留
+        let played = [p(3, 30), p(2, 10), p(1, 10), p(4, 40)];
+        let waiting = [p(3, 30), p(4, 40), p(5, 10)];
+        assert_eq!(handoff(&played, &waiting, (30, 3)), (vec![10, 10, 30, 40, 10], 2));
+        assert_eq!(handoff(&[], &[], (30, 3)), (vec![30], 0));
     }
 
     #[test]

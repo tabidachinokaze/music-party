@@ -560,7 +560,23 @@ impl Shell {
         let play = div().flex_1().min_w(px(280.)).child(hd("播放")).child(div().text_size(px(14.)).font_weight(FontWeight::MEDIUM).child("音质")).child(q).child(sub("高音质需要账号有相应权限。")).child(div().mt(px(16.)).flex().child(txt("set-tr", if self.translate { "歌词译文：显示" } else { "歌词译文：不显示" }).on_click(cx.listener(|t, _, _, cx| {
             t.translate = !t.translate;
             cx.notify()
-        }))));
+        })))).child(
+            div()
+                .id("set-tray")
+                .role(Role::CheckBox)
+                .aria_label("关窗后留在托盘继续放")
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .h(px(44.))
+                .cursor_pointer()
+                .child(check(self.tray))
+                .child("关窗后留在托盘继续放")
+                .on_click(cx.listener(|t, _, _, cx| {
+                    t.tray = !t.tray;
+                    cx.notify()
+                })),
+        );
         body("settings", fit, 20.)
             .child(top().child(h1("设置")))
             .child(div().flex().flex_none().flex_wrap().gap_x(px(72.)).gap_y(px(28.)).child(acc).child(play))

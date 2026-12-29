@@ -1,0 +1,345 @@
+//! 系统托盘与媒体键。自己的线程、自己的隐藏窗口，界面主线程不参与，避免重入。
+use std::{
+    cell::RefCell,
+    sync::mpsc::{Receiver, Sender, channel},
+    time::Duration,
+};
+use tokio::sync::mpsc::UnboundedSender;
+use windows::{
+    Foundation::{TypedEventHandler, Uri},
+    Media::*,
+    Storage::Streams::RandomAccessStreamReference,
+    Win32::{
+        Foundation::*,
+        System::{LibraryLoader::GetModuleHandleW, WinRT::*},
+        UI::{Shell::*, WindowsAndMessaging::*},
+    },
+    core::{HSTRING, PCWSTR, w},
+};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Act {
+    Toggle,
+    Play,
+    Pause,
+    Next,
+    Prev,
+    /// 房间里请求切歌，只从托盘菜单发出
+    Skip,
+    Quit,
+}
+
+/// 托盘和系统媒体面板显示的内容
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Look {
+    pub title: String,
+    pub artist: String,
+    pub cover: String,
+    pub playing: bool,
+    pub in_room: bool,
+}
+
+enum Cmd {
+    Look(Look),
+    Tell(String),
+    Hide,
+    Close,
+}
+
+const CLICK: u32 = WM_APP + 1;
+const SHOW: u32 = WM_APP + 2;
+const WAKE: u32 = WM_APP + 3;
+
+pub struct Desk {
+    tx: Sender<Cmd>,
+    hwnd: isize,
+}
+impl Desk {
+    /// main：主窗口句柄。建不成托盘时返回 None，关窗就照常退出。
+    pub fn start(main: isize, to: UnboundedSender<Act>) -> Option<Self> {
+        let (tx, rx) = channel();
+        let (up, ready) = channel();
+        std::thread::Builder::new().name("desk".into()).spawn(move || run(main, to, rx, up)).ok()?;
+        let hwnd = ready.recv_timeout(Duration::from_secs(3)).ok()?;
+        Some(Self { tx, hwnd })
+    }
+    fn send(&self, c: Cmd) {
+        let _ = self.tx.send(c);
+        unsafe {
+            let _ = PostMessageW(Some(HWND(self.hwnd as _)), WAKE, WPARAM(0), LPARAM(0));
+        }
+    }
+    pub fn look(&self, l: Look) {
+        self.send(Cmd::Look(l))
+    }
+    pub fn tell(&self, s: &str) {
+        self.send(Cmd::Tell(s.into()))
+    }
+    pub fn hide_main(&self) {
+        self.send(Cmd::Hide)
+    }
+}
+impl Drop for Desk {
+    fn drop(&mut self) {
+        self.send(Cmd::Close)
+    }
+}
+
+/// 指定账号启动的窗口各算各的
+fn class() -> HSTRING {
+    HSTRING::from(format!("music-party-tray{}", std::env::var("MP_ACCOUNT").map(|a| format!("-{a}")).unwrap_or_default()))
+}
+
+/// 已经开着一个时，把它叫到前面
+pub fn wake_running() -> bool {
+    unsafe {
+        let Ok(h) = FindWindowW(&class(), PCWSTR::null()) else { return false };
+        let _ = AllowSetForegroundWindow(u32::MAX);
+        PostMessageW(Some(h), SHOW, WPARAM(0), LPARAM(0)).is_ok()
+    }
+}
+
+struct State {
+    main: HWND,
+    to: UnboundedSender<Act>,
+    rx: Receiver<Cmd>,
+    look: Look,
+    icon: HICON,
+    media: Option<SystemMediaTransportControls>,
+    restarted: u32,
+}
+thread_local!(static STATE: RefCell<Option<State>> = const { RefCell::new(None) });
+
+fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
+    STATE.with(|s| s.try_borrow_mut().ok()?.as_mut().map(f))
+}
+
+fn run(main: isize, to: UnboundedSender<Act>, rx: Receiver<Cmd>, up: Sender<isize>) {
+    unsafe {
+        let _ = RoInitialize(RO_INIT_SINGLETHREADED);
+        let Ok(me) = GetModuleHandleW(None) else { return };
+        let name = class();
+        let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: me.into(), lpszClassName: PCWSTR(name.as_ptr()), ..Default::default() };
+        RegisterClassW(&wc);
+        let Ok(hwnd) = CreateWindowExW(WINDOW_EX_STYLE(0), &name, w!("一起听"), WS_OVERLAPPED, 0, 0, 0, 0, None, None, Some(me.into()), None) else { return };
+        let Some(icon) = draw_icon() else { return };
+        let restarted = RegisterWindowMessageW(w!("TaskbarCreated"));
+        let media = media(hwnd, to.clone()).ok();
+        STATE.with(|s| *s.borrow_mut() = Some(State { main: HWND(main as _), to, rx, look: Look::default(), icon, media, restarted }));
+        if !put_icon(hwnd, NIM_ADD, None) {
+            let _ = DestroyWindow(hwnd);
+            return;
+        }
+        let _ = up.send(hwnd.0 as isize);
+        let mut m = MSG::default();
+        while GetMessageW(&mut m, None, 0, 0).0 > 0 {
+            let _ = TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+    }
+}
+
+fn media(hwnd: HWND, to: UnboundedSender<Act>) -> windows::core::Result<SystemMediaTransportControls> {
+    let make: ISystemMediaTransportControlsInterop = windows::core::factory::<SystemMediaTransportControls, _>()?;
+    let c: SystemMediaTransportControls = unsafe { make.GetForWindow(hwnd)? };
+    c.SetIsPlayEnabled(true)?;
+    c.SetIsPauseEnabled(true)?;
+    c.ButtonPressed(&TypedEventHandler::<SystemMediaTransportControls, SystemMediaTransportControlsButtonPressedEventArgs>::new(move |_, a| {
+        if let Some(a) = a.as_ref() {
+            let act = match a.Button()? {
+                SystemMediaTransportControlsButton::Play => Act::Play,
+                SystemMediaTransportControlsButton::Pause => Act::Pause,
+                SystemMediaTransportControlsButton::Next => Act::Next,
+                SystemMediaTransportControlsButton::Previous => Act::Prev,
+                _ => return Ok(()),
+            };
+            let _ = to.send(act);
+        }
+        Ok(())
+    }))?;
+    Ok(c)
+}
+
+fn show_media(c: &SystemMediaTransportControls, l: &Look, fresh: bool) -> windows::core::Result<()> {
+    if l.title.is_empty() {
+        c.SetPlaybackStatus(MediaPlaybackStatus::Closed)?;
+        return c.SetIsEnabled(false);
+    }
+    c.SetIsEnabled(true)?;
+    // 房间里换歌要大家同意，不让媒体键误触
+    c.SetIsNextEnabled(!l.in_room)?;
+    c.SetIsPreviousEnabled(!l.in_room)?;
+    if fresh {
+        let d = c.DisplayUpdater()?;
+        d.ClearAll()?;
+        d.SetType(MediaPlaybackType::Music)?;
+        let m = d.MusicProperties()?;
+        m.SetTitle(&HSTRING::from(&l.title))?;
+        m.SetArtist(&HSTRING::from(&l.artist))?;
+        if !l.cover.is_empty() {
+            if let Ok(u) = Uri::CreateUri(&HSTRING::from(&l.cover)) {
+                d.SetThumbnail(&RandomAccessStreamReference::CreateFromUri(&u)?)?
+            }
+        }
+        d.Update()?;
+    }
+    c.SetPlaybackStatus(if l.playing { MediaPlaybackStatus::Playing } else { MediaPlaybackStatus::Paused })
+}
+
+fn put(to: &mut [u16], s: &str) {
+    let mut n = 0;
+    for ch in s.chars() {
+        let mut b = [0; 2];
+        let e = ch.encode_utf16(&mut b);
+        if n + e.len() >= to.len() {
+            break;
+        }
+        to[n..n + e.len()].copy_from_slice(e);
+        n += e.len()
+    }
+}
+
+fn put_icon(hwnd: HWND, how: NOTIFY_ICON_MESSAGE, tell: Option<&str>) -> bool {
+    let Some((icon, tip)) = with(|s| (s.icon, if s.look.title.is_empty() { "一起听".to_string() } else { format!("{}\n{}", s.look.title, s.look.artist) })) else { return false };
+    let mut d = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: 1, uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP, uCallbackMessage: CLICK, hIcon: icon, ..Default::default() };
+    put(&mut d.szTip, &tip);
+    if let Some(t) = tell {
+        d.uFlags |= NIF_INFO;
+        put(&mut d.szInfoTitle, "一起听");
+        put(&mut d.szInfo, t)
+    }
+    unsafe { Shell_NotifyIconW(how, &d).as_bool() }
+}
+
+fn show_main() {
+    if let Some(h) = with(|s| s.main) {
+        unsafe {
+            let _ = ShowWindowAsync(h, if IsIconic(h).as_bool() { SW_RESTORE } else { SW_SHOW });
+            let _ = SetForegroundWindow(h);
+        }
+    }
+}
+
+const ITEMS: [(usize, Act); 5] = [(1, Act::Toggle), (2, Act::Prev), (3, Act::Next), (4, Act::Skip), (5, Act::Quit)];
+const OPEN: usize = 9;
+
+fn menu(hwnd: HWND) {
+    let Some(l) = with(|s| s.look.clone()) else { return };
+    unsafe {
+        let Ok(m) = CreatePopupMenu() else { return };
+        let add = |id: usize, s: &str| {
+            let _ = AppendMenuW(m, MF_STRING, id, &HSTRING::from(s));
+        };
+        let line = || {
+            let _ = AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null());
+        };
+        if !l.title.is_empty() {
+            let name: String = l.title.chars().take(24).collect();
+            let _ = AppendMenuW(m, MF_STRING | MF_GRAYED, 0, &HSTRING::from(name.replace('&', "&&")));
+            add(1, match (l.playing, l.in_room) {
+                (true, true) => "暂停我的声音",
+                (false, true) => "听房间的声音",
+                (true, false) => "暂停",
+                (false, false) => "播放",
+            });
+            if l.in_room {
+                add(4, "请求切歌")
+            } else {
+                add(2, "上一首");
+                add(3, "下一首")
+            }
+            line()
+        }
+        add(OPEN, "打开窗口");
+        add(5, "退出");
+        let mut at = POINT::default();
+        let _ = GetCursorPos(&mut at);
+        // 不先置前，点别处时菜单不会消失
+        let _ = SetForegroundWindow(hwnd);
+        let _ = TrackPopupMenu(m, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, at.x, at.y, None, hwnd, None);
+        let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
+        let _ = DestroyMenu(m);
+    }
+}
+
+fn drain(hwnd: HWND) {
+    while let Some(Some(c)) = with(|s| s.rx.try_recv().ok()) {
+        match c {
+            Cmd::Look(l) => {
+                with(|s| {
+                    let fresh = (&s.look.title, &s.look.artist, &s.look.cover) != (&l.title, &l.artist, &l.cover);
+                    if let Some(m) = &s.media {
+                        let _ = show_media(m, &l, fresh);
+                    }
+                    s.look = l
+                });
+                put_icon(hwnd, NIM_MODIFY, None);
+            }
+            Cmd::Tell(t) => {
+                put_icon(hwnd, NIM_MODIFY, Some(&t));
+            }
+            Cmd::Hide => {
+                if let Some(h) = with(|s| s.main) {
+                    unsafe {
+                        let _ = ShowWindowAsync(h, SW_HIDE);
+                    }
+                }
+            }
+            Cmd::Close => unsafe {
+                let _ = DestroyWindow(hwnd);
+                return;
+            },
+        }
+    }
+}
+
+unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match msg {
+        CLICK => match lp.0 as u32 {
+            WM_LBUTTONUP => show_main(),
+            WM_RBUTTONUP => menu(hwnd),
+            _ => {}
+        },
+        SHOW => show_main(),
+        WAKE => drain(hwnd),
+        WM_COMMAND => {
+            let id = wp.0 & 0xffff;
+            if id == OPEN {
+                show_main()
+            } else if let Some((_, a)) = ITEMS.iter().find(|(i, _)| *i == id) {
+                with(|s| s.to.send(*a).ok());
+            }
+        }
+        WM_DESTROY => unsafe {
+            let d = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: 1, ..Default::default() };
+            let _ = Shell_NotifyIconW(NIM_DELETE, &d);
+            PostQuitMessage(0)
+        },
+        // 资源管理器重启后托盘会清空，重新放上去
+        m if with(|s| s.restarted) == Some(m) => {
+            put_icon(hwnd, NIM_ADD, None);
+        }
+        _ => return unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
+    }
+    LRESULT(0)
+}
+
+/// 白底、河色圆环、一点灯色，和登录页的标记一致
+fn draw_icon() -> Option<HICON> {
+    const N: usize = 32;
+    let mut px = vec![0u8; N * N * 4];
+    let cover = |d: f32| (0.5 - d).clamp(0., 1.);
+    for (i, p) in px.chunks_exact_mut(4).enumerate() {
+        let (x, y) = ((i % N) as f32 - 15.5, (i / N) as f32 - 15.5);
+        let r = x.hypot(y);
+        let mut c = [255f32; 3];
+        for (rgb, a) in [([0x1B, 0x5E, 0x78], cover((r - 12.5).abs() - 2.2)), ([0xF0, 0xA8, 0x68], cover(r - 5.6))] {
+            for k in 0..3 {
+                c[k] += (rgb[k] as f32 - c[k]) * a
+            }
+        }
+        p.copy_from_slice(&[c[2] as u8, c[1] as u8, c[0] as u8, (cover(r - 15.) * 255.) as u8]);
+    }
+    let mask = [0u8; N * N / 8];
+    unsafe { CreateIcon(None, N as i32, N as i32, 1, 32, mask.as_ptr(), px.as_ptr()).ok() }
+}

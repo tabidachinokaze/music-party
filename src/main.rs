@@ -3,6 +3,11 @@ use gpui_kit::{prelude::*, *};
 use music_party::ui::shell::Shell;
 
 fn main() {
+    // 已经开着（可能收在托盘里）就把它叫出来，不再开第二个
+    let test = std::env::var_os("MP_SILENT").is_some() || std::env::var_os("MP_DEMO").is_some();
+    if !test && music_party::core::desk::wake_running() {
+        return;
+    }
     gpui_kit::application().run(|cx: &mut App| {
         gpui_kit::init(cx);
         let river: Hsla = rgb(0x1B5E78).into();

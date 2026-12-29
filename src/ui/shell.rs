@@ -1,6 +1,8 @@
 //! 应用状态与动作。界面渲染在同目录其他文件。
 use crate::core::{
     account::{self, Account},
+    desk::{Act, Desk, Look},
+    memo::{self, Prefs},
     live::{self, Live},
     api::{self, Api, Error, Op, QrState, Res},
     audio::Audio,
@@ -164,6 +166,16 @@ pub struct Shell {
     extra_for: u64,
     pub translate: bool,
     pub level: &'static str,
+    /// 当前歌已交给播放线程；没有时从 resume_at 开始放
+    ready: bool,
+    resume_at: u64,
+    /// 关窗后留在托盘继续放
+    pub tray: bool,
+    desk: Option<Desk>,
+    shown_look: Look,
+    /// 上次写入的偏好与队列特征，变了才写
+    prefs: Prefs,
+    kept: u64,
     audio: Audio,
     ended: u64,
     seq: u64,
@@ -190,6 +202,8 @@ pub struct Shell {
     _subs: Vec<Subscription>,
 }
 
+pub const LEVELS: [&str; 3] = ["standard", "exhigh", "lossless"];
+
 /// 截图核对或自动检查时不出声、不写入
 fn quiet() -> bool {
     std::env::var_os("MP_SILENT").is_some()
@@ -200,11 +214,12 @@ impl Shell {
         let demo = cfg!(feature = "shot") && std::env::var_os("MP_DEMO").is_some();
         let accounts = if demo { vec![("a".into(), Account::new("1101".into(), "北岸".into(), Default::default())), ("b".into(), Account::new("1102".into(), "南桥".into(), Default::default()))] } else { account::list() };
         let want = std::env::var("MP_ACCOUNT").ok();
-        let acc = accounts.iter().find(|(s, _)| Some(s) == want.as_ref()).or(accounts.first()).map(|(_, a)| a.clone());
+        let prefs = if demo { Prefs::default() } else { memo::prefs() };
+        let acc = accounts.iter().find(|(s, a)| want.as_ref().map_or(a.uid == prefs.uid, |w| s == w)).or(accounts.first()).map(|(_, a)| a.clone());
         let input = |hint: &'static str, window: &mut Window, cx: &mut Context<Self>| cx.new(|cx| InputState::new(window, cx).placeholder(hint));
         let (kw, say, dm, pick) = (input("歌名、歌手，或一句歌词", window, cx), input("说点什么", window, cx), input("写点什么", window, cx), input("搜歌名或歌手", window, cx));
         let link = input("粘贴朋友发来的邀请链接", window, cx);
-        let vol = cx.new(|_| SliderState::new().min(0.).max(100.).step(1.).default_value(70.));
+        let vol = cx.new(|_| SliderState::new().min(0.).max(100.).step(1.).default_value(prefs.volume));
         let seek = cx.new(|_| SliderState::new().min(0.).max(1000.).step(1.).default_value(0.));
         let subs = vec![
             cx.subscribe_in(&kw, window, |t, s, e: &InputEvent, _, cx| {
@@ -245,7 +260,8 @@ impl Shell {
                 SliderEvent::Release(v) => {
                     t.seeking = false;
                     if let (Mode::Solo, Some(s)) = (t.mode, t.now()) {
-                        t.audio.seek((s.ms as f32 * v.start() / 1000.) as u64);
+                        let at = (s.ms as f32 * v.start() / 1000.) as u64;
+                        if t.ready { t.audio.seek(at) } else { t.resume_at = at }
                         cx.notify()
                     }
                 }
@@ -266,7 +282,7 @@ impl Shell {
             lib_saved: false,
             likes: HashSet::new(),
             hot: vec![],
-            recent: vec![],
+            recent: prefs.recent.clone(),
             found: Found::default(),
             list: None,
             list_busy: false,
@@ -311,7 +327,7 @@ impl Shell {
             loading: false,
             queue: vec![],
             idx: 0,
-            repeat: Repeat::All,
+            repeat: [Repeat::All, Repeat::One, Repeat::Shuffle].into_iter().nth(prefs.repeat as usize).unwrap_or(Repeat::All),
             dice: rand::random(),
             ahead: None,
             ahead_song: None,
@@ -321,8 +337,14 @@ impl Shell {
             comments: vec![],
             similar: vec![],
             extra_for: 0,
-            translate: false,
-            level: "exhigh",
+            translate: prefs.translate,
+            level: LEVELS.into_iter().find(|l| *l == prefs.level).unwrap_or("exhigh"),
+            ready: false,
+            resume_at: 0,
+            tray: prefs.tray,
+            desk: None,
+            shown_look: Look::default(),
+            kept: 0,
             audio: Audio::new(quiet()),
             ended: 0,
             seq: 0,
@@ -343,7 +365,14 @@ impl Shell {
             seeking: false,
             paper: HashMap::new(),
             _subs: subs,
+            prefs,
         };
+        t.audio.volume(t.prefs.volume / 100.);
+        t.restore_queue(cx);
+        // 自检时静音，但仍要能检查托盘
+        if !demo && (!quiet() || std::env::var_os("MP_STATE").is_some()) {
+            t.open_desk(window, cx)
+        }
         if !demo {
             std::thread::spawn(api::trim_cache);
         }
@@ -567,6 +596,109 @@ impl Shell {
         self.load_chats(cx);
     }
 
+    // —— 记住状态、托盘与媒体键 ——
+
+    fn hush(&mut self) {
+        self.ready = false;
+        self.audio.stop()
+    }
+
+    fn restore_queue(&mut self, cx: &mut Context<Self>) {
+        if self.api.offline || self.acc.is_none() {
+            return;
+        }
+        let k = memo::queue(self.api.me);
+        if !k.songs.is_empty() {
+            (self.queue, self.idx, self.mode, self.resume_at) = (k.songs, k.idx, Mode::Solo, 0);
+            self.sync_song(cx)
+        }
+        self.kept = self.queue_mark()
+    }
+    fn queue_mark(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::hash::DefaultHasher::new();
+        (self.api.me, self.idx).hash(&mut h);
+        self.queue.iter().for_each(|s| s.id.hash(&mut h));
+        h.finish()
+    }
+    /// 有变化才写
+    pub fn save(&mut self, cx: &mut Context<Self>) {
+        if self.api.offline {
+            return;
+        }
+        let uid = match &self.acc {
+            // 用环境变量指定账号打开时，不改变平时默认的账号
+            Some(a) if std::env::var_os("MP_ACCOUNT").is_none() => a.uid.clone(),
+            _ => self.prefs.uid.clone(),
+        };
+        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, tray: self.tray, told: self.prefs.told, recent: self.recent.iter().take(20).cloned().collect(), uid };
+        if p != self.prefs {
+            memo::save_prefs(&p);
+            self.prefs = p
+        }
+        let mark = self.queue_mark();
+        if self.acc.is_some() && mark != self.kept {
+            self.kept = mark;
+            memo::save_queue(self.api.me, &self.queue, self.idx)
+        }
+    }
+
+    fn open_desk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let Ok(RawWindowHandle::Win32(h)) = HasWindowHandle::window_handle(window).map(|h| h.as_raw()) else { return };
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        self.desk = Desk::start(h.hwnd.get(), tx);
+        cx.spawn(async move |this, cx| {
+            while let Some(a) = rx.recv().await {
+                if this.update(cx, |t, cx| t.on_act(a, cx)).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+        let me = cx.weak_entity();
+        window.on_window_should_close(cx, move |_, cx| me.update(cx, |t, cx| t.closing(cx)).unwrap_or(true));
+    }
+    /// 返回是否真的关闭
+    fn closing(&mut self, cx: &mut Context<Self>) -> bool {
+        let stay = self.tray && self.desk.is_some();
+        if let (true, Some(d)) = (stay, &self.desk) {
+            d.hide_main();
+            if !self.prefs.told {
+                d.tell("还在这里继续放歌。点图标打开窗口，右键可以退出。");
+                self.prefs.told = true;
+                memo::save_prefs(&self.prefs)
+            }
+        }
+        self.save(cx);
+        !stay
+    }
+    fn on_act(&mut self, a: Act, cx: &mut Context<Self>) {
+        match a {
+            Act::Toggle => self.toggle(cx),
+            Act::Play if !self.playing => self.toggle(cx),
+            Act::Pause if self.playing => self.toggle(cx),
+            Act::Next if self.mode == Mode::Solo => self.step(1, cx),
+            Act::Prev if self.mode == Mode::Solo => self.step(-1, cx),
+            Act::Skip if self.mode == Mode::Room => self.on_current(Op::Skip, cx),
+            Act::Quit => {
+                self.save(cx);
+                self.desk = None;
+                cx.quit()
+            }
+            _ => {}
+        }
+    }
+    fn show_look(&mut self) {
+        let Some(d) = &self.desk else { return };
+        let s = self.now().cloned().unwrap_or_default();
+        let l = Look { title: s.name, artist: s.artist, cover: s.cover, playing: self.playing, in_room: self.mode == Mode::Room };
+        if l != self.shown_look {
+            d.look(l.clone());
+            self.shown_look = l
+        }
+    }
+
     fn ticker(&self, window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
             let mut n = 0u32;
@@ -588,6 +720,10 @@ impl Shell {
             self.dialog = Some(Dialog::Risk);
             cx.notify()
         }
+        self.show_look();
+        if n % 20 == 0 {
+            self.save(cx)
+        }
         let ended = self.audio.ended();
         if ended != self.ended {
             self.ended = ended;
@@ -597,7 +733,7 @@ impl Shell {
         }
         if self.audio.failed() && self.playing {
             self.playing = false;
-            self.audio.stop();
+            self.hush();
             self.tell("没能播放这首歌，请检查声音设备", cx);
         }
         // 与房间差得明显才纠正，避免频繁跳动
@@ -637,7 +773,8 @@ impl Shell {
     pub fn position(&self) -> u64 {
         match self.mode {
             Mode::Room => self.room.as_ref().and_then(|r| r.now.as_ref()).map_or(0, |n| n.position(Instant::now())),
-            Mode::Solo => self.audio.position(),
+            Mode::Solo if self.ready => self.audio.position(),
+            Mode::Solo => self.resume_at,
         }
     }
     pub fn line(&self) -> Option<usize> {
@@ -647,7 +784,7 @@ impl Shell {
     /// 换歌后调用：取歌词；需要出声时取音源
     fn sync_song(&mut self, cx: &mut Context<Self>) {
         self.seq += 1;
-        self.audio.stop();
+        self.hush();
         let Some(song) = self.now().cloned() else {
             self.lines.clear();
             self.lines_for = 0;
@@ -673,7 +810,7 @@ impl Shell {
 
     fn fetch_audio(&mut self, song: Song, cx: &mut Context<Self>) {
         if self.api.offline {
-            return self.audio.seek(44_000);
+            return self.resume_at = 44_000;
         }
         self.loading = true;
         let (a, seq, level) = (self.api.clone(), self.seq, self.level);
@@ -684,7 +821,8 @@ impl Shell {
             t.loading = false;
             match r {
                 Ok(file) => {
-                    let at = if t.mode == Mode::Room { t.position() } else { 0 };
+                    let at = if t.mode == Mode::Room { t.position() } else { std::mem::take(&mut t.resume_at) };
+                    t.ready = true;
                     t.audio.load(file, at, t.playing)
                 }
                 Err(e) => {
@@ -754,13 +892,14 @@ impl Shell {
         self.playing = !self.playing;
         if self.mode == Mode::Room {
             // 房间一直在走，恢复时重新对准进度
-            self.audio.stop();
+            self.hush();
             self.seq += 1;
             self.loading = false;
             if self.playing {
                 self.fetch_audio(song, cx)
             }
-        } else if self.playing && self.audio.position() == 0 && !self.loading {
+        } else if self.playing && !self.ready {
+            // 正在取的那次作废，避免同时放两遍
             self.seq += 1;
             self.fetch_audio(song, cx)
         } else {
@@ -789,6 +928,7 @@ impl Shell {
     pub fn play_at(&mut self, i: usize, cx: &mut Context<Self>) {
         self.mode = Mode::Solo;
         self.idx = i;
+        self.resume_at = 0;
         self.dice = rand::random();
         self.playing = true;
         self.sync_song(cx);
@@ -801,6 +941,8 @@ impl Shell {
     }
     pub fn to_room(&mut self, cx: &mut Context<Self>) {
         if self.mode == Mode::Solo {
+            // 记住自己听到哪儿，离开房间后还能接上
+            self.resume_at = self.position();
             self.mode = Mode::Room;
             self.sync_song(cx);
         }
@@ -862,6 +1004,13 @@ impl Shell {
     fn enter(&mut self, r: Room, cx: &mut Context<Self>) {
         self.epoch += 1;
         self.talks.clear();
+        // 自己没在放歌就转到房间
+        if self.mode == Mode::Solo && !self.playing {
+            self.resume_at = self.position();
+            self.mode = Mode::Room;
+            self.seq += 1;
+            self.hush()
+        }
         let tl = r.now.clone();
         self.room = Some(r);
         self.room_song = None;
@@ -991,6 +1140,9 @@ impl Shell {
         self.drawer = false;
         if self.mode == Mode::Room {
             self.playing = false;
+            if !self.queue.is_empty() {
+                self.mode = Mode::Solo
+            }
             self.sync_song(cx)
         }
         cx.notify()
@@ -1128,23 +1280,25 @@ impl Shell {
         if !self.busy.insert("leave".into()) {
             return;
         }
+        // 正在听房间才转成自己的队列；自己在听别的就不动
+        let hear = self.mode == Mode::Room;
+        let now = self.room.as_ref().and_then(|r| r.now.as_ref()).filter(|_| hear).map(|n| (n.song_id, n.biz_id));
         let a = self.api.clone();
-        let fut = async move {
-            match a.leave_room(&id).await {
-                // 没回应时以账号当前状态为准
-                Err(Error::Unknown(m)) => match a.room().await {
-                    Ok(None) => Ok(()),
-                    _ => Err(Error::Unknown(m)),
-                },
-                r => r,
-            }
-        };
-        self.run(cx, fut, |t, r, cx| {
+        self.run(cx, async move { a.leave_with_songs(&id, now).await }, |t, r, cx| {
             t.busy.remove("leave");
             match r {
-                Ok(()) => {
+                Ok(songs) => {
+                    let mut kept = false;
+                    if let (Mode::Room, Some((songs, at)), Some(cur)) = (t.mode, songs, t.room_song.clone()) {
+                        t.resume_at = t.position();
+                        t.queue = songs;
+                        // 离开途中可能刚好换了歌，以正在放的为准
+                        t.idx = if t.queue.get(at).is_some_and(|s| s.id == cur.id) { at } else { t.queue.iter().rposition(|s| s.id == cur.id).unwrap_or_else(|| { t.queue.insert(at, cur); at }) };
+                        t.mode = Mode::Solo;
+                        kept = true
+                    }
                     t.drop_room(cx);
-                    t.tell("已离开房间", cx)
+                    t.tell(if kept { "已离开房间，接着放你自己的队列" } else { "已离开房间" }, cx)
                 }
                 Err(e) => t.fail(e, cx),
             }
@@ -1315,8 +1469,12 @@ impl Shell {
 
     pub fn load_chats(&mut self, cx: &mut Context<Self>) {
         let a = self.api.clone();
-        self.run(cx, async move { a.chats().await }, |t, r, _| {
+        self.run(cx, async move { a.chats().await }, |t, r, cx| {
             if let Ok(c) = r { t.chats = c }
+            // 正开着的这个人又来了消息
+            if t.page == Page::Messages && t.peer.as_ref().is_some_and(|p| t.chats.iter().any(|c| c.uid == p.uid && c.unread > 0)) {
+                t.load_history(cx)
+            }
         })
     }
     pub fn open_chat(&mut self, c: Chat, cx: &mut Context<Self>) {
@@ -1328,10 +1486,11 @@ impl Shell {
     fn load_history(&mut self, cx: &mut Context<Self>) {
         let Some(uid) = self.peer.as_ref().map(|p| p.uid) else { return };
         let a = self.api.clone();
-        self.load(cx, async move { a.history(uid).await }, move |t, h, _| {
+        self.load(cx, async move { a.history(uid).await }, move |t, h, cx| {
             if t.peer.as_ref().is_some_and(|p| p.uid == uid) {
                 t.history = h;
-                t.dm_scroll.scroll_to_bottom()
+                t.dm_scroll.scroll_to_bottom();
+                t.mark_read(uid, cx)
             }
         })
     }
@@ -1439,14 +1598,31 @@ impl Shell {
 
     // —— 账号 ——
 
+    /// 内容真的显示出来后才清未读
+    fn mark_read(&mut self, uid: u64, cx: &mut Context<Self>) {
+        if !self.chats.iter().any(|c| c.uid == uid && c.unread > 0) || !self.busy.insert(format!("read{uid}")) {
+            return;
+        }
+        let a = self.api.clone();
+        self.run(cx, async move { a.read_chat(uid).await }, move |t, r, _| {
+            t.busy.remove(&format!("read{uid}"));
+            if let (Ok(()), Some(c)) = (r, t.chats.iter_mut().find(|c| c.uid == uid)) {
+                c.unread = 0
+            }
+        })
+    }
+
     pub fn switch(&mut self, slot: &str, cx: &mut Context<Self>) {
         let Some(acc) = self.accounts.iter().find(|(s, _)| s == slot).map(|(_, a)| a.clone()) else { return };
         if self.acc.as_ref().is_some_and(|a| a.uid == acc.uid) {
             return self.go(Page::Room, cx);
         }
+        self.save(cx);
+        self.queue.clear();
         self.drop_room(cx);
         self.playing = false;
-        self.audio.stop();
+        self.seq += 1;
+        self.hush();
         self.api = if self.api.offline { Api::demo() } else { Api::new(Some(&acc)) };
         self.acc = Some(acc);
         (self.queue, self.idx, self.mode, self.room_checked) = (vec![], 0, Mode::Room, false);
@@ -1459,6 +1635,7 @@ impl Shell {
         self.avatar.clear();
         self.trail.clear();
         self.page = Page::Room;
+        self.restore_queue(cx);
         self.boot(cx);
         cx.notify()
     }

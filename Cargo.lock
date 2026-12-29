@@ -4724,6 +4724,7 @@ dependencies = [
  "ncm-api-rs",
  "qrcode",
  "rand 0.10.5",
+ "raw-window-handle",
  "reqwest 0.13.5",
  "rodio",
  "rustls",
@@ -4731,6 +4732,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-tungstenite",
+ "windows 0.62.2",
 ]
 
 [[package]]

@@ -1,4 +1,4 @@
-//! 接口自检。`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
+//! 接口自检。`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
 use music_party::core::{account, api::*, audio::Audio, live::{Live, feed, watch}, room::{Invite, Pace, Timeline}};
 use std::time::{Duration, Instant};
 
@@ -47,6 +47,34 @@ async fn hold(b: &Api, open: bool) {
             say("已离开", &b.room().await, |r| r.is_none().to_string());
         }
     }
+}
+
+async fn kept(a: &Api, b: &Api) {
+    let unread = async || b.chats().await.map(|c| c.iter().find(|c| c.uid == a.me).map_or(0, |c| c.unread));
+    say("清未读前", &unread().await, |n| n.to_string());
+    if !say("a 发给 b", &a.send_private(b.me, "晚上好").await, |_| "成功".into()) {
+        return;
+    }
+    nap(1500).await;
+    say("b 的未读", &unread().await, |n| n.to_string());
+    say("b 清未读", &b.read_chat(a.me).await, |_| "成功".into());
+    nap(800).await;
+    say("清未读后", &unread().await, |n| n.to_string());
+
+    if !matches!(b.room().await, Ok(None)) {
+        return println!("STOP b 已在房间或查不到状态");
+    }
+    let Ok(r) = b.create_room(442682, true).await else { return println!("FAIL 开房") };
+    say("推歌", &b.operate(&r.id, Op::Push, 442760, 0).await, |m| m.clone());
+    nap(800).await;
+    let now = r.now.as_ref().map(|n| (n.song_id, n.biz_id)).unwrap_or_default();
+    say("切歌", &b.operate(&r.id, Op::Skip, now.0, now.1).await, |m| m.clone());
+    nap(1500).await;
+    let now = b.room().await.ok().flatten().and_then(|r| r.now).map(|n| (n.song_id, n.biz_id));
+    println!("正在放 {:?}", now.map(|n| n.0));
+    say("离开并转队列", &b.leave_with_songs(&r.id, now).await, |s| s.as_ref().map_or("没有列表".into(), |(s, i)| format!("第 {} 首正在放，共 {}：{}", i + 1, s.len(), s.iter().map(|s| s.id.to_string()).collect::<Vec<_>>().join(" "))));
+    nap(800).await;
+    say("已离开", &b.room().await, |r| r.is_none().to_string());
 }
 
 /// 只列字段名与数字，不显示文字内容
@@ -298,6 +326,11 @@ fn main() {
         if has("open") || has("close") {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
             return hold(&Api::new(Some(b)), has("open")).await;
+        }
+        if has("kept") {
+            let find = |k: &str| accounts.iter().find(|a| a.0 == k).map(|(_, a)| Api::new(Some(a)));
+            let (Some(a), Some(b)) = (find("a"), find("b")) else { return println!("需要两个账号") };
+            return kept(&a, &b).await;
         }
         if has("live") {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };

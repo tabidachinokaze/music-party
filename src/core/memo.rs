@@ -1,0 +1,80 @@
+//! 记住上次的状态：偏好一份，自己的队列每个账号一份。只存在本机，不含登录信息。
+use super::{account::data_dir, model::Song};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::path::PathBuf;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Prefs {
+    /// 0–100
+    pub volume: f32,
+    /// 0 顺序，1 单曲，2 随机
+    pub repeat: u8,
+    pub level: String,
+    pub translate: bool,
+    /// 关窗后留在托盘
+    pub tray: bool,
+    /// 已经提示过“还在托盘里”
+    pub told: bool,
+    pub recent: Vec<String>,
+    /// 上次使用的账号
+    pub uid: String,
+}
+impl Default for Prefs {
+    fn default() -> Self {
+        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, tray: true, told: false, recent: vec![], uid: String::new() }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Kept {
+    pub songs: Vec<Song>,
+    pub idx: usize,
+}
+
+/// MP_STATE 供自检使用，避免改动用户平时的状态
+fn dir() -> PathBuf {
+    std::env::var_os("MP_STATE").map(PathBuf::from).unwrap_or_else(data_dir)
+}
+/// 没有或损坏时用默认值
+fn read<T: DeserializeOwned + Default>(name: &str) -> T {
+    std::fs::read(dir().join(name)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+fn write<T: Serialize>(name: &str, v: &T) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir())?;
+    let (path, tmp) = (dir().join(name), dir().join(format!("{name}.tmp")));
+    std::fs::write(&tmp, serde_json::to_vec(v)?)?;
+    std::fs::rename(tmp, path)
+}
+
+pub fn prefs() -> Prefs {
+    let mut p: Prefs = read("prefs.json");
+    p.volume = p.volume.clamp(0., 100.);
+    p
+}
+pub fn save_prefs(p: &Prefs) {
+    let _ = write("prefs.json", p);
+}
+pub fn queue(uid: u64) -> Kept {
+    let mut k: Kept = read(&format!("queue-{uid}.json"));
+    k.idx = k.idx.min(k.songs.len().saturating_sub(1));
+    k
+}
+pub fn save_queue(uid: u64, songs: &[Song], idx: usize) {
+    let _ = write(&format!("queue-{uid}.json"), &Kept { songs: songs.to_vec(), idx });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_or_partial_files_still_load() {
+        let p: Prefs = serde_json::from_str(r#"{"volume": 30, "unknown": 1}"#).unwrap();
+        assert_eq!((p.volume, p.tray, p.level.as_str()), (30., true, "exhigh"));
+        let song = Song { id: 7, name: "歌".into(), ms: 9, ..Default::default() };
+        let k = Kept { songs: vec![song], idx: 0 };
+        assert_eq!(serde_json::from_slice::<Kept>(&serde_json::to_vec(&k).unwrap()).unwrap(), k);
+    }
+}

@@ -1,7 +1,9 @@
 pub mod account;
 pub mod api;
 pub mod audio;
+pub mod desk;
 pub mod live;
 pub mod lyric;
+pub mod memo;
 pub mod model;
 pub mod room;
