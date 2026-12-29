@@ -366,8 +366,9 @@ fn now_ms() -> u64 {
 fn tail(url: &str) -> &str {
     url.split('?').next().unwrap_or(url).rsplit('/').next().unwrap_or(url)
 }
+/// 计时器只能在网络线程里创建，在界面线程上创建会直接崩溃
 async fn tokio_sleep(ms: u64) {
-    let _ = runtime().spawn(tokio::time::sleep(Duration::from_millis(ms))).await;
+    let _ = runtime().spawn(async move { tokio::time::sleep(Duration::from_millis(ms)).await }).await;
 }
 fn hex(b: &[u8]) -> String {
     b.iter().map(|b| format!("{b:02x}")).collect()
@@ -473,7 +474,8 @@ impl Api {
     /// 官方客户端在这里带 checkToken，这里不带；被拒绝就把原因告诉用户
     async fn send_rich(&self, peer: u64, kind: u8, body: Value) -> Res<()> {
         let (to, since) = (peer.to_string(), now_ms());
-        let sent = ["voiceUrl", "url"].iter().map(|k| text(&body[*k])).find(|s| !s.is_empty()).unwrap_or_default();
+        // 记录里的语音只留存储键，图片只留地址
+        let sent: Vec<_> = ["nosKey", "voiceUrl", "url"].iter().map(|k| text(&body[*k])).filter(|s| !s.is_empty()).collect();
         let msg = json!({
             "scene": 1, "receiverUserIds": to, "channelId": to, "symphonyId": "", "refMsgBody": {},
             "msgBody": {
@@ -495,12 +497,15 @@ impl Api {
         if !text(&m["msgId"]).is_empty() || self.landed(peer, since, &sent).await { Ok(()) } else { Err(Error::Denied("没有收到回执，不确定有没有发出去，先看看聊天记录".into())) }
     }
     /// 刚发的这条在不在记录里
-    async fn landed(&self, peer: u64, since: u64, sent: &str) -> bool {
+    async fn landed(&self, peer: u64, since: u64, sent: &[String]) -> bool {
         for wait in [600, 1500] {
             tokio_sleep(wait).await;
             let Ok(l) = self.history(peer).await else { continue };
             // 两边的钟可能差一点
-            if l.iter().any(|m| m.mine && m.time + 60_000 > since && m.media.as_ref().is_some_and(|x| tail(match x { Media::Pic(s) => &s.url, Media::Voice { url, .. } => url }) == tail(sent))) {
+            if l.iter().any(|m| m.mine && m.time + 60_000 > since && m.media.as_ref().is_some_and(|x| {
+                let got = tail(match x { Media::Pic(s) => &s.url, Media::Voice { url, .. } => url });
+                sent.iter().any(|s| tail(s) == got)
+            })) {
                 return true;
             }
         }
@@ -617,6 +622,28 @@ mod tests {
             thread::sleep(Duration::from_millis(20))
         }
         assert!(!file.exists());
+    }
+
+    /// 界面在自己的线程上等结果，不在网络线程里；`wait` 会把两者混在一起，测不出来
+    #[test]
+    fn checks_the_log_from_the_ui_thread() {
+        use std::{pin::pin, task::{Context, Poll, Waker}};
+        fn outside<T>(f: impl Future<Output = T>) -> T {
+            assert!(tokio::runtime::Handle::try_current().is_err());
+            let (mut f, mut cx) = (pin!(f), Context::from_waker(Waker::noop()));
+            loop {
+                if let Poll::Ready(v) = f.as_mut().poll(&mut cx) {
+                    return v;
+                }
+                thread::sleep(Duration::from_millis(5))
+            }
+        }
+        let a = Api::demo();
+        let l = outside(a.history(1102)).unwrap();
+        let (mine, url) = l.iter().find_map(|m| match &m.media { Some(Media::Voice { url, .. }) if m.mine => Some((m.time, url.clone())), _ => None }).unwrap();
+        assert!(outside(a.landed(1102, mine, &["ymusic/other/key.wav".into(), url.clone()])));
+        assert!(!outside(a.landed(1102, mine, &["https://x.com/other.wav".into()])));
+        assert!(!outside(a.landed(1102, mine + 120_000, &[url])));
     }
 
     #[test]
