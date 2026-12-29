@@ -1,5 +1,5 @@
 //! 接口自检。`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
-use music_party::core::{account, api::*, audio::Audio, live::{Live, feed, watch}, room::{Pace, Timeline}};
+use music_party::core::{account, api::*, audio::Audio, live::{Live, feed, watch}, room::{Invite, Pace, Timeline}};
 use std::time::{Duration, Instant};
 
 fn say<T>(name: &str, r: &Res<T>, f: impl Fn(&T) -> String) -> bool {
@@ -34,6 +34,10 @@ async fn hold(b: &Api, open: bool) {
         (true, None) => {
             let made = b.create_room(442682, true).await;
             say("开房", &made, |r| format!("私密 {}，邀请链接 {}", r.private, r.invite_url(b.me)));
+            if let Ok(r) = &made {
+                let i = Invite::find(&r.invite_url(b.me)).expect("自己的邀请链接应能识别");
+                say("邀请预览", &b.peek(&i).await, |p| format!("可加入 {}，有邀请人 {}，歌曲《{}》，类型 {}", p.open, !p.who.is_empty(), p.song, r.kind_name()));
+            }
         }
         (true, Some(r)) => println!("b 已在房间，私密 {}，在线 {}，邀请链接 {}", r.private, r.online, r.invite_url(b.me)),
         (false, None) => println!("b 不在任何房间"),

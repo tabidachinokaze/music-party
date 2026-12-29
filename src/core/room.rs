@@ -67,6 +67,8 @@ pub struct Room {
     pub chat_id: String,
     pub owner: u64,
     pub private: bool,
+    /// 1 私密好友房，2 公开好友房，3 匹配房
+    pub kind: u64,
     pub tags: Vec<String>,
     pub online: u64,
     pub members: Vec<Member>,
@@ -92,6 +94,7 @@ impl Room {
             chat_id: text(&info["chatRoomId"]),
             owner: num(&info["creatorId"]),
             private: num(&info["roomBizType"]) == 1,
+            kind: num(&info["roomBizType"]),
             tags: snap["roomTagList"].as_array().map(|t| t.iter().map(text).collect()).unwrap_or_default(),
             online: num(&agg["onlineNums"]),
             members: agg["onlineUserInfos"].as_array().map(|m| m.iter().map(|u| Member { uid: num(&u["uid"]), name: text(&u["nickname"]), avatar: text(&u["avatar"]), ..Default::default() }).collect()).unwrap_or_default(),
@@ -148,9 +151,57 @@ impl Room {
         self.queue.iter().filter(move |p| Some(p.biz_id) != cur)
     }
 
+    pub fn kind_name(&self) -> &'static str {
+        match self.kind {
+            1 => "私密好友房",
+            2 => "公开好友房",
+            3 => "匹配房",
+            _ => "多人房间",
+        }
+    }
     pub fn invite_url(&self, me: u64) -> String {
         format!("https://st.music.163.com/listen-together/multishare/index.html?roomId={}&inviterUid={me}&isFLT=false", self.id)
     }
+}
+
+/// 朋友发来的多人邀请
+#[derive(Debug, Clone, PartialEq)]
+pub struct Invite {
+    pub room: String,
+    pub from: String,
+}
+impl Invite {
+    /// 从粘贴的文字里找官方邀请链接；只认官方地址
+    pub fn find(text: &str) -> Result<Self, &'static str> {
+        const NO: &str = "没有找到一起听的邀请链接";
+        let text = text.replace("\\&", "&").replace("&amp;", "&");
+        let rest = &text[text.find("https://").ok_or(NO)? + 8..];
+        let url = rest.split(|c: char| c.is_whitespace() || "<>\"“”)]，。".contains(c)).next().unwrap_or_default();
+        let (path, query) = url.split_once('?').ok_or(NO)?;
+        match path.trim_end_matches('/') {
+            "st.music.163.com/listen-together/multishare/index.html" => {}
+            "st.music.163.com/listen-together/share" => return Err("这是双人一起听的链接，请让朋友发多人房间的邀请"),
+            _ => return Err(NO),
+        }
+        let get = |k: &str| {
+            let mut all = query.split('&').filter_map(|p| p.split_once('=')).filter(|(n, _)| *n == k).map(|(_, v)| v);
+            all.next().filter(|_| all.next().is_none())
+        };
+        let (room, from) = get("roomId").zip(get("inviterUid")).ok_or("邀请链接不完整")?;
+        let good = !room.is_empty() && room.len() <= 128 && room.chars().all(|c| c.is_ascii_alphanumeric() || "_-".contains(c)) && !from.is_empty() && from.len() <= 24 && from.chars().all(|c| c.is_ascii_digit());
+        if good { Ok(Self { room: room.into(), from: from.into() }) } else { Err("邀请链接不完整") }
+    }
+    pub fn url(&self) -> String {
+        format!("https://st.music.163.com/listen-together/multishare/index.html?roomId={}&inviterUid={}&isFLT=false", self.room, self.from)
+    }
+}
+
+/// 邀请对应的房间概况
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Peek {
+    pub open: bool,
+    pub who: String,
+    pub song: String,
 }
 
 pub fn picks(v: &Value) -> Vec<Pick> {
@@ -297,6 +348,19 @@ mod tests {
         r.queue = picks(&json!([{"songInfo": {"resourceId": 1, "bizId": 7101}}, {"songInfo": {"resourceId": "1", "bizId": "7102"}}]));
         r.apply(t(1, 7101, 0, now));
         assert_eq!(r.upcoming().map(|p| p.biz_id).collect::<Vec<_>>(), [7102]);
+    }
+
+    #[test]
+    fn finds_invites() {
+        let url = "https://st.music.163.com/listen-together/multishare/index.html?roomId=ab_12&inviterUid=77&isFLT=false";
+        let want = Invite { room: "ab_12".into(), from: "77".into() };
+        assert_eq!(want.url(), url);
+        assert_eq!(Invite::find(&format!("来听歌：{url} 快来")).as_ref(), Ok(&want));
+        assert_eq!(Invite::find(&url.replace('&', "&amp;")).as_ref(), Ok(&want));
+        assert!(Invite::find(&url.replace("st.music.163.com", "st.music.163.com.evil.cn")).is_err());
+        assert!(Invite::find(&format!("{url}&roomId=other")).is_err());
+        assert!(Invite::find("https://st.music.163.com/listen-together/share?x=1").unwrap_err().contains("双人"));
+        assert!(Invite::find("你好").is_err());
     }
 
     #[test]

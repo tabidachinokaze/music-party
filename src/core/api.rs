@@ -373,6 +373,14 @@ impl Api {
         }
         Room::parse(&d["multiLtRoomSnapshot"], Instant::now()).ok_or(Error::Unknown("没有收到房间信息".into()))
     }
+    /// 邀请预览，只读，不会加入
+    pub async fn peek(&self, i: &room::Invite) -> Res<room::Peek> {
+        let v = self.call(&format!("{MULTI}landing/info/get"), json!({"roomId": i.room, "inviterUid": i.from})).await?;
+        let d = &v["data"];
+        let name = |k: &str| text(&d[k]["nickname"]);
+        let who = Some(name("inviter")).filter(|n| !n.is_empty()).unwrap_or_else(|| name("roomCreator"));
+        Ok(room::Peek { open: d["roomStatus"] == "AVAILABLE", who, song: text(&d["songData"]["name"]) })
+    }
     pub async fn leave_room(&self, id: &str) -> Res<()> {
         let v = self.call(&format!("{MULTI}match/exit"), json!({"roomId": id, "exitType": "NORMAL_END"})).await?;
         if v["data"]["success"].as_bool() == Some(true) { Ok(()) } else { Err(Error::Denied("没能退出房间".into())) }

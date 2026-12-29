@@ -6,7 +6,7 @@ use crate::core::{
     audio::Audio,
     lyric::{self, Line},
     model::*,
-    room::{Pace, Pick, Room, Talk, Timeline},
+    room::{Invite, Pace, Peek, Pick, Room, Talk, Timeline},
 };
 use gpui_kit::component::{
     input::{InputEvent, InputState},
@@ -110,6 +110,14 @@ pub struct Shell {
     pub side: Side,
     pub drawer: bool,
     pub seed: Option<Song>,
+    /// 开房时允许陌生人匹配进来；每次开房后恢复为不允许
+    pub open_room: bool,
+    /// 开房页正在看“进朋友的房间”
+    pub joining: bool,
+    pub link: Entity<InputState>,
+    pub invite_in: Option<Result<(Invite, Peek), String>>,
+    /// 看过有效邀请后，这段时间内查得勤一些
+    join_until: Instant,
     pub queue_all: bool,
     pub picking: bool,
     pub pick_busy: bool,
@@ -195,6 +203,7 @@ impl Shell {
         let acc = accounts.iter().find(|(s, _)| Some(s) == want.as_ref()).or(accounts.first()).map(|(_, a)| a.clone());
         let input = |hint: &'static str, window: &mut Window, cx: &mut Context<Self>| cx.new(|cx| InputState::new(window, cx).placeholder(hint));
         let (kw, say, dm, pick) = (input("歌名、歌手，或一句歌词", window, cx), input("说点什么", window, cx), input("写点什么", window, cx), input("搜歌名或歌手", window, cx));
+        let link = input("粘贴朋友发来的邀请链接", window, cx);
         let vol = cx.new(|_| SliderState::new().min(0.).max(100.).step(1.).default_value(70.));
         let seek = cx.new(|_| SliderState::new().min(0.).max(1000.).step(1.).default_value(0.));
         let subs = vec![
@@ -208,6 +217,12 @@ impl Shell {
                 if let InputEvent::PressEnter { .. } = e {
                     let w = s.read(cx).value().trim().to_string();
                     t.find_picks(w, cx)
+                }
+            }),
+            cx.subscribe(&link, |t, s, e: &InputEvent, cx| {
+                if let InputEvent::Change = e {
+                    let w = s.read(cx).value().trim().to_string();
+                    t.read_invite(w, cx)
                 }
             }),
             cx.subscribe_in(&say, window, |t, _, e: &InputEvent, w, cx| {
@@ -267,6 +282,11 @@ impl Shell {
             side: Side::Next,
             drawer: false,
             seed: None,
+            open_room: false,
+            joining: false,
+            link,
+            invite_in: None,
+            join_until: Instant::now(),
             queue_all: false,
             picking: false,
             pick_busy: false,
@@ -377,6 +397,10 @@ impl Shell {
                         "comments" => t.side = Side::Comments,
                         "pick" => t.sel = Some(t.daily.iter().take(2).map(|s| s.id).collect()),
                         "empty" => t.drop_room(cx),
+                        "open" => t.open_room = true,
+                        "join" => t.joining = true,
+                        "badlink" => t.read_invite("https://example.com".into(), cx),
+                        "link" => t.invite_in = Some(Ok((Invite { room: "room_demo".into(), from: "1102".into() }, Peek { open: true, who: "南桥".into(), song: "桥边的灯".into() }))),
                         _ => {}
                     }
                 }
@@ -587,7 +611,8 @@ impl Shell {
             self.preload(cx)
         }
         // 没有房间时低频查看：在官方客户端加入后自动接管
-        if n % 60 == 0 && self.page == Page::Room && self.room.is_none() && self.acc.is_some() {
+        let often = if self.joining && Instant::now() < self.join_until { 20 } else { 60 };
+        if n % often == 0 && self.page == Page::Room && self.room.is_none() && self.acc.is_some() {
             self.find_room(cx)
         }
         if self.mode == Mode::Solo && !self.seeking {
@@ -1037,23 +1062,52 @@ impl Shell {
         self.talks = c
     }
 
+    fn read_invite(&mut self, words: String, cx: &mut Context<Self>) {
+        self.invite_in = None;
+        cx.notify();
+        if words.is_empty() {
+            return;
+        }
+        let i = match Invite::find(&words) {
+            Ok(i) => i,
+            Err(e) => return self.invite_in = Some(Err(e.into())),
+        };
+        let (a, link) = (self.api.clone(), self.link.clone());
+        let ask = i.clone();
+        self.run(cx, async move { a.peek(&ask).await }, move |t, r, cx| {
+            // 期间改了内容就不再采用
+            if Invite::find(&link.read(cx).value()).as_ref() != Ok(&i) {
+                return;
+            }
+            t.invite_in = Some(match r {
+                Ok(p) if p.open => {
+                    t.join_until = Instant::now() + Duration::from_secs(180);
+                    Ok((i, p))
+                }
+                Ok(_) => Err("这个邀请已经失效了，请朋友重新发一个".into()),
+                Err(e) => Err(e.to_string()),
+            })
+        });
+    }
+
     pub fn create_room(&mut self, cx: &mut Context<Self>) {
         let Some(song) = self.seed.clone().or_else(|| self.daily.iter().find(|s| !s.dead).cloned()) else { return self.tell("先选第一首歌", cx) };
         if !self.busy.insert("create".into()) {
             return;
         }
-        let a = self.api.clone();
+        let (a, private) = (self.api.clone(), !self.open_room);
         // 先核对：账号可能已在别处进了房间，不能把它带离
         let fut = async move {
             match a.room().await? {
                 Some(r) => Ok((r, true)),
-                None => a.create_room(song.id, true).await.map(|r| (r, false)),
+                None => a.create_room(song.id, private).await.map(|r| (r, false)),
             }
         };
         self.run(cx, fut, |t, r, cx| {
             t.busy.remove("create");
             match r {
                 Ok((r, old)) => {
+                    t.open_room = false;
                     t.mode = Mode::Room;
                     t.playing = !old && !quiet();
                     t.enter(r, cx);
@@ -1398,6 +1452,7 @@ impl Shell {
         (self.queue, self.idx, self.mode, self.room_checked) = (vec![], 0, Mode::Room, false);
         (self.daily, self.recs, self.tops, self.own, self.saved, self.chats) = Default::default();
         (self.history, self.peer, self.list, self.seed) = Default::default();
+        (self.open_room, self.joining, self.invite_in) = Default::default();
         self.likes.clear();
         (self.loved, self.picks, self.ask, self.sel) = Default::default();
         self.busy.clear();

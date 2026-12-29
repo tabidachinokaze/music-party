@@ -204,6 +204,20 @@ pub fn pair(title: impl Into<SharedString>, note: impl Into<SharedString>) -> Di
 pub fn row(id: impl Into<ElementId>) -> Stateful<Div> {
     div().id(id).group("row").flex().flex_none().items_center().gap(px(12.)).min_h(px(52.)).py(px(4.)).px(px(6.)).mx(px(-6.)).rounded(px(14.)).hover(|s| s.bg(wt(0.4)))
 }
+/// 白底二维码；内容为空时只留白底
+pub fn qr(text: &str, side: f32) -> Div {
+    let cells = Some(text).filter(|t| !t.is_empty()).and_then(|u| qrcode::QrCode::new(u.as_bytes()).ok()).map(|q| (q.width(), q.to_colors()));
+    div().flex_none().relative().size(px(side)).p(px(18.)).rounded(px(32.)).bg(wt(1.)).children(cells.map(|(n, cells)| {
+        canvas(|_, _, _| {}, move |b, _, w, _| {
+            let s = b.size.width / n as f32;
+            for (i, _) in cells.iter().enumerate().filter(|(_, k)| **k == qrcode::Color::Dark) {
+                let at = point(b.origin.x + s * (i % n) as f32, b.origin.y + s * (i / n) as f32);
+                w.paint_quad(fill(Bounds::new(at, size(s + px(0.3), s + px(0.3))), c(0x10252E)));
+            }
+        })
+        .size_full()
+    }))
+}
 pub fn field(state: &Entity<InputState>, label: &'static str) -> Div {
     div().flex().flex_1().min_w_0().items_center().h(px(46.)).px(px(8.)).rounded_full().bg(wt(0.75)).child(Input::new(state).appearance(false).aria_label(label))
 }

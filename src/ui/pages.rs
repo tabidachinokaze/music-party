@@ -585,19 +585,8 @@ impl Shell {
                 t.login.seq += 1;
                 t.back(cx)
             }))));
-        let cells = self.login.qr.as_ref().and_then(|u| qrcode::QrCode::new(u.as_bytes()).ok()).map(|q| (q.width(), q.to_colors()));
-        let ready = cells.is_some();
-        let code = div().relative().size(px(236.)).p(px(18.)).rounded(px(32.)).bg(wt(1.)).when(self.login.note.starts_with("已扫码"), |d| d.opacity(0.4)).children(cells.map(|(n, cells)| {
-            canvas(|_, _, _| {}, move |b, _, w, _| {
-                let s = b.size.width / n as f32;
-                for (i, k) in cells.iter().enumerate().filter(|(_, k)| **k == qrcode::Color::Dark) {
-                    let _ = k;
-                    let at = point(b.origin.x + s * (i % n) as f32, b.origin.y + s * (i / n) as f32);
-                    w.paint_quad(fill(Bounds::new(at, size(s + px(0.3), s + px(0.3))), c(0x10252E)));
-                }
-            })
-            .size_full()
-        }));
+        let ready = self.login.qr.is_some();
+        let code = qr(self.login.qr.as_deref().unwrap_or_default(), 236.).when(self.login.note.starts_with("已扫码"), |d| d.opacity(0.4));
         let right = div().flex().flex_none().flex_col().items_center().gap(px(14.)).child(code).child(div().text_center().child(div().font_weight(FontWeight::BOLD).child(self.login.note.clone())).when(ready, |d| d.child(sub("二维码几分钟后会失效，会自动换新")))).child(txt("renew", "换一个二维码").on_click(cx.listener(|t, _, _, cx| t.start_login(cx))));
         div().size_full().px(px(fit.pad)).flex().items_center().justify_center().child(div().flex().items_center().gap(px(56.)).when(fit.w < 740., |d| d.flex_col().gap(px(32.))).child(words).child(right)).into_any_element()
     }

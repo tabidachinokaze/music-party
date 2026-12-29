@@ -1846,7 +1846,8 @@
   },
   "code": 200
  },
- "/api/listen/together/multi/room/create": {
+ "/api/listen/together/multi/landing/info/get": {"code": 200, "data": {"roomStatus": "AVAILABLE", "inviter": {"userId": 1102, "nickname": "南桥", "avatarUrl": ""}, "songData": {"name": "桥边的灯"}}},
+  "/api/listen/together/multi/room/create": {
   "data": {
    "success": true,
    "multiLtRoomSnapshot": {

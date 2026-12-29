@@ -18,7 +18,7 @@ impl Shell {
         let Some(room) = self.room.clone() else { return self.lobby(fit, cx) };
         let owner = room.members.iter().find(|m| m.uid == room.owner).map(|m| m.name.clone()).filter(|n| !n.is_empty());
         let title = if room.owner == self.api.me { "我的房间".to_string() } else { owner.map_or("一起听房间".into(), |n| format!("{n}的房间")) };
-        let kind = if room.private { "私密好友房" } else { "多人房间" };
+        let kind = room.kind_name();
         let tags = if room.tags.is_empty() || fit.phone() { String::new() } else { format!("，{}", room.tags.join("、")) };
         let head = div()
             .flex()
@@ -398,32 +398,92 @@ impl Shell {
             );
         }
         let busy = self.busy.contains("create");
+        let joining = self.joining;
+        let mut bar = div().flex().gap(px(24.));
+        for (label, k) in [("开一间", false), ("进朋友的房间", true)] {
+            bar = bar.child(tab(label, label, joining == k, 15.).on_click(cx.listener(move |t, _, _, cx| {
+                t.joining = k;
+                cx.notify()
+            })));
+        }
+        let ready = match &self.invite_in {
+            Some(Ok((i, _))) if joining => Some(i.url()),
+            _ => None,
+        };
+        // 两栏内容一样高，切换时标题不会上下跳
+        let mut body = div().flex().flex_col().items_start().gap(px(20.)).min_h(px(w + 146.));
+        if joining {
+            let note = match &self.invite_in {
+                None => div().child(sub("粘贴后会先看看是谁的房间、在放什么，不会直接加入。")),
+                Some(Err(e)) => div().child(sub(e.clone())),
+                Some(Ok((_, p))) => {
+                    let who = if p.who.is_empty() { "朋友" } else { &p.who };
+                    let song = if p.song.is_empty() { "房间还开着".to_string() } else { format!("正在放《{}》", p.song) };
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(16.))
+                        .child(div().child(h2(format!("{who}邀请你一起听"))).child(sub(song)))
+                        .when(fit.phone(), |d| d.child(qr(ready.as_deref().unwrap_or_default(), 200.)))
+                        .child(sub("用手机上的网易云音乐扫这个码，登录同一个账号后点加入，这里会自动接上。"))
+                        .child(sub("加入房间需要官方客户端的安全校验，这里不能代替。"))
+                }
+            };
+            body = body.child(div().flex().w_full().max_w(px(560.)).child(field(&self.link.clone(), "邀请链接"))).child(note.max_w(px(560.)));
+        } else {
+            let open = self.open_room;
+            let allow = div()
+                .id("open-room")
+                .role(Role::CheckBox)
+                .aria_label("允许陌生人匹配进来")
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .h(px(44.))
+                .cursor_pointer()
+                .child(check(open))
+                .child("允许陌生人匹配进来")
+                .on_click(cx.listener(|t, _, _, cx| {
+                    t.open_room = !t.open_room;
+                    cx.notify()
+                }));
+            body = body
+                .child(picks)
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_x(px(20.))
+                        .gap_y(px(8.))
+                        .child(btn("create", if busy { "正在开房…" } else if open { "开一间公开房" } else { "开一间私密房" }, Tone::Primary).when(busy || !self.room_checked, |d| d.opacity(0.45)).on_click(cx.listener(|t, _, _, cx| if t.room_checked { t.create_room(cx) })))
+                        .child(allow),
+                )
+                .child(sub(if open { "好友可以用邀请进来，喜欢同类歌的陌生人也可能被匹配进来。" } else { "只有拿到邀请的好友能进来。" }));
+        }
+        let hint = if joining { "把朋友发来的多人一起听邀请贴在这里。" } else { "先挑一首歌，它会是房间里的第一首。" };
         let col = div()
             .flex_1()
             .min_w_0()
             .flex()
             .flex_col()
-            .gap(px(24.))
-            .child(div().child(h1(if self.room_checked { "想和谁一起听？" } else { "正在看你在不在房间里" })).child(sub("先挑一首歌，它会是房间里的第一首。")))
-            .child(picks)
+            .gap(px(12.))
+            .child(div().child(h1(if self.room_checked { "想和谁一起听？" } else { "正在看你在不在房间里" })).child(sub(hint)))
+            .child(bar)
+            .child(body)
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_start()
-                    .gap(px(12.))
-                    .child(btn("create", if busy { "正在开房…" } else { "开一间私密房" }, Tone::Primary).when(busy || !self.room_checked, |d| d.opacity(0.45)).on_click(cx.listener(|t, _, _, cx| if t.room_checked { t.create_room(cx) })))
-                    .child(sub("只有拿到邀请的好友能进来。").max_w(px(560.)))
-                    .child(sub("要进朋友的房间，或匹配同好，请先在网易云音乐官方客户端里加入，这里会自动接上。").max_w(px(560.)))
-                    .child(txt("recheck", "我已经加入了，现在接上").on_click(cx.listener(|t, _, _, cx| {
-                        t.find_room(cx);
-                        t.tell("正在查看", cx)
-                    }))),
+                div().flex().flex_wrap().items_center().gap_x(px(16.)).child(sub("在官方客户端里加入或匹配到的房间，会自动接上。")).child(txt("recheck", "现在接上").on_click(cx.listener(|t, _, _, cx| {
+                    t.find_room(cx);
+                    t.tell("正在查看", cx)
+                }))),
             );
         let mut line = div().flex().items_center().gap(px(gap));
         if !fit.phone() {
             let s = chosen.unwrap_or_default();
-            line = line.child(div().flex_none().rounded_full().shadow(shadow(18., 40., 0.22)).child(self.cov(&s.cover, &s.name, art_w, art_w / 2., cx)));
+            line = line.child(match &ready {
+                Some(url) => div().flex_none().rounded(px(32.)).shadow(shadow(18., 40., 0.22)).child(qr(url, art_w)),
+                None => div().flex_none().rounded_full().shadow(shadow(18., 40., 0.22)).child(self.cov(&s.cover, &s.name, art_w, art_w / 2., cx)),
+            });
         }
         div().size_full().px(px(fit.pad)).pt(px(28.)).pb(px(if fit.phone() { 144. } else { 120. })).flex().flex_col().justify_center().child(line.child(col)).into_any_element()
     }
