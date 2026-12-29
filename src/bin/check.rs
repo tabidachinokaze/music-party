@@ -297,6 +297,36 @@ async fn media(b: &Api) {
     }
 }
 
+/// 只读：两号之间的语音能不能取到并解码；动图表情解开后有几帧、占多大。不出声
+async fn moving(a: &Api, b: &Api) {
+    use music_party::core::{api::{photo, voice}, media::{Pic, motion}, model::Media};
+    for m in b.history(a.me).await.into_iter().flatten() {
+        if let Some(Media::Voice { url, secs }) = m.media {
+            let ok = voice(url).await.map(|p| std::fs::File::open(p).ok().and_then(|f| rodio::Decoder::try_from(f).ok()).map(|d| d.count()));
+            say("语音", &ok, |n| format!("标着 {secs} 秒，解出 {n:?} 个采样"));
+        }
+    }
+    let mut n = 0;
+    for (id, own) in a.sticker_groups(true).await.into_iter().flatten() {
+        if !own { continue }
+        let mut at = String::new();
+        for _ in 0..4 {
+            nap(500).await;
+            let Ok((l, more)) = a.stickers(&id, &at).await else { break };
+            for s in l.into_iter().filter(|s| s.format.contains("gif")) {
+                if n == 6 { return }
+                n += 1;
+                let Ok(p) = photo(s.url.clone(), 0, 0).await else { continue };
+                let t = std::time::Instant::now();
+                let f = Pic::read(&p).ok().and_then(|p| motion(&p, 240, 24 << 20));
+                println!("PASS 动图 {:?} 帧，{} KB，解了 {:?}", f.as_ref().map(|f| f.len()), f.iter().flatten().map(|f| f.buffer().len()).sum::<usize>() / 1024, t.elapsed());
+            }
+            let Some(m) = more else { break };
+            at = m
+        }
+    }
+}
+
 /// 会改动账号，要先经用户同意：建一个仅自己可见的歌单，改名、写简介、清空简介，最后删掉。
 /// 只动自己刚建的那个；哪步失败都不重试，但一定尝试删除
 async fn edit_list(b: &Api) {
@@ -797,7 +827,7 @@ fn main() {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
             return add_one(&Api::new(Some(b))).await;
         }
-        if has("cut") || has("make") || has("recent") || has("private") || has("notes") || has("floor") || has("edit-list") || has("media") || has("note-write") || has("star-write") {
+        if has("cut") || has("make") || has("recent") || has("private") || has("notes") || has("floor") || has("edit-list") || has("media") || has("moving") || has("note-write") || has("star-write") {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
             let b = Api::new(Some(b));
             if has("recent") {
@@ -806,6 +836,10 @@ fn main() {
             }
             if has("star-write") {
                 return write_star(&b).await;
+            }
+            if has("moving") {
+                let Some((_, a)) = accounts.iter().find(|a| a.0 == "a") else { return println!("没有 a 号") };
+                return moving(&Api::new(Some(a)), &b).await;
             }
             if has("media") {
                 return media(&b).await;

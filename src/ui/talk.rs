@@ -148,13 +148,14 @@ impl Shell {
     pub fn faces(&mut self, room: bool, cx: &mut Context<Self>) -> Div {
         let mine = self.sticky;
         let tidy = self.tidying();
-        let mut body = div().id("faces").flex_1().min_h_0().overflow_y_scroll();
+        let mut body = div().id("faces").flex_1().min_h_0().overflow_y_scroll().when(mine, |d| d.track_scroll(&self.media.grid));
         if mine {
             let mut g = div().grid().grid_cols(4).gap(px(6.)).when(!tidy, |g| g.child(self.add_sticker_tile(cx)));
             for (i, s) in self.stickers.list.clone().into_iter().enumerate() {
-                let art = self.sticker_img(&s, 60., cx);
+                let live = self.row_in_sight((i + !tidy as usize) / 4);
+                let art = self.sticker_img(&s, 60., live, cx);
                 let (on, own) = (self.picked(&s), self.stickers.mine(&s));
-                g = g.child(div().id(("sticker", i)).role(Role::Button).aria_label(if tidy { format!("选中{}", s.name) } else { format!("发送{}", s.name) }).relative().h(px(68.)).flex().items_center().justify_center().rounded(px(12.)).cursor_pointer().hover(|s| s.bg(ca(RIVER, 0.11))).when(tidy && !own, |d| d.opacity(0.35)).child(div().relative().child(art).when(tidy && own, |d| d.child(div().absolute().top(px(4.)).right(px(4.)).child(check(on))))).on_click(cx.listener(move |t, _, _, cx| if t.tidying() { t.pick_sticker(&s, cx) } else { t.send_sticker(s.clone(), room, cx) })));
+                g = g.child(div().id(("sticker", i)).role(Role::Button).aria_label(if tidy { format!("选中{}", s.name) } else { format!("发送{}", s.name) }).relative().h(px(68.)).flex().items_center().justify_center().rounded(px(12.)).cursor_pointer().hover(|s| s.bg(ca(RIVER, 0.11))).when(tidy && !own, |d| d.opacity(0.35)).child(div().relative().size(px(60.)).flex().items_center().justify_center().child(art).when(tidy && own, |d| d.child(div().absolute().top(px(4.)).right(px(4.)).child(check(on))))).on_click(cx.listener(move |t, _, _, cx| if t.tidying() { t.pick_sticker(&s, cx) } else { t.send_sticker(s.clone(), room, cx) })));
             }
             body = body.child(g);
             let end = End::of(self.stickers.busy, self.stickers.bad, !self.stickers.todo.is_empty());
@@ -188,13 +189,8 @@ impl Shell {
     }
 
     /// 图片表情，按原比例放进边长 `side` 的框里
-    pub(super) fn sticker_img(&mut self, s: &Sticker, side: f32, cx: &mut Context<Self>) -> AnyElement {
-        let k = side / s.w.max(s.h).max(1) as f32;
-        let (w, h) = (s.w as f32 * k, s.h as f32 * k);
-        match self.cover(&s.url, 240, cx) {
-            Some(p) => img(p).w(px(w)).h(px(h)).flex_none().rounded(px(10.)).object_fit(ObjectFit::Contain).into_any_element(),
-            None => div().w(px(w)).h(px(h)).flex_none().rounded(px(10.)).bg(ca(RIVER, 0.08)).into_any_element(),
-        }
+    pub(super) fn sticker_img(&mut self, s: &Sticker, side: f32, live: bool, cx: &mut Context<Self>) -> AnyElement {
+        self.photo(s, (side, side), true, live, cx)
     }
 
     fn send_sticker(&mut self, s: Sticker, room: bool, cx: &mut Context<Self>) {
@@ -278,8 +274,13 @@ impl Shell {
             list = list.child(sub("还没有人说话，来打个招呼"));
         }
         list = list.child(self.talks_head(cx));
+        let mut at = 1 + self.talks.is_empty() as usize;
         for (i, t) in self.talks.clone().into_iter().enumerate() {
-            list = list.children(self.talk_mark(i));
+            let mark = self.talk_mark(i);
+            at += mark.is_some() as usize;
+            let live = Self::in_sight(&self.chat_scroll, at);
+            at += 1;
+            list = list.children(mark);
             let item = div().flex().flex_none().flex_col().gap(px(3.));
             let mine = t.uid == me;
             if t.event {
@@ -287,7 +288,7 @@ impl Shell {
                 continue;
             }
             let said = match &t.sticker {
-                Some(s) => div().child(self.chat_pic(("talk-pic", i), s, cx)),
+                Some(s) => div().child(self.chat_pic(("talk-pic", i), s, live, cx)),
                 None if !mine && mentions(&t.text, &name) => bubble(t.text.clone(), false).bg(c(LAMP)).text_color(c(LAMP_INK)),
                 None => bubble(t.text.clone(), mine),
             };

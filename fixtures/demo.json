@@ -3700,7 +3700,7 @@
      "emojiName": "伞",
      "emojiImgUrl": "https://p1.music.126.net/demo/s1.png",
      "width": 160,
-     "height": 160,
+     "height": 90,
      "format": "png",
      "enable": true
     },
@@ -3711,7 +3711,7 @@
      "emojiImgUrl": "https://p1.music.126.net/demo/s2.png",
      "width": 160,
      "height": 160,
-     "format": "png",
+     "format": "gif",
      "enable": true
     },
     {
@@ -3720,7 +3720,7 @@
      "emojiName": "猫",
      "emojiImgUrl": "https://p1.music.126.net/demo/s3.png",
      "width": 160,
-     "height": 160,
+     "height": 220,
      "format": "png",
      "enable": true
     },

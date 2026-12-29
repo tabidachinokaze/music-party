@@ -176,6 +176,8 @@ pub struct Api {
     client: Arc<ApiClient>,
     /// 上报听歌专用的登录信息，和 ncm-api-rs 的 scrobble 一样用 Mac 标识
     log_cookie: Option<String>,
+    /// 读私信记录专用：网易云按客户端版本决定给不给语音，默认的电脑版标识会整条漏掉
+    chat_cookie: Option<String>,
     pub me: u64,
     #[cfg(any(test, feature = "shot"))]
     demo_room: Arc<std::sync::Mutex<Value>>,
@@ -275,6 +277,12 @@ impl Api {
             log_cookie: acc.map(|a| {
                 let mut c = cookie::cookie_to_json(&a.cookie_header());
                 c.insert("os".into(), "osx".into());
+                cookie::cookie_obj_to_string(&c)
+            }),
+            chat_cookie: acc.map(|a| {
+                let mut c = cookie::cookie_to_json(&a.cookie_header());
+                c.insert("os".into(), "android".into());
+                c.insert("appver".into(), "9.1.80.240820200000".into());
                 cookie::cookie_obj_to_string(&c)
             }),
             me: acc.map_or(0, Account::uid_num),
@@ -867,7 +875,8 @@ impl Api {
             .unwrap_or_default())
     }
     pub async fn history(&self, peer: u64) -> Res<Vec<Message>> {
-        let v = self.call("/api/msg/private/history", json!({"userId": peer, "time": 0, "limit": 40, "total": "true"})).await?;
+        let opt = RequestOption { crypto: CryptoType::Eapi, cookie: self.chat_cookie.clone(), ..Default::default() };
+        let v = self.request_with(opt, "/api/msg/private/history", json!({"userId": peer, "time": 0, "limit": 40, "total": "true"}), None).await?;
         let mut out: Vec<_> = v["msgs"]
             .as_array()
             .map(|l| {

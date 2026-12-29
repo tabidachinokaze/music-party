@@ -1213,7 +1213,7 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(33)).await;
-                if this.update(cx, |t, cx| if t.singing() { cx.notify() } else { t.stir_mini(cx) }).is_err() {
+                if this.update(cx, |t, cx| if t.singing() || t.sounding() { cx.notify() } else { t.stir_mini(cx) }).is_err() {
                     return;
                 }
             }
@@ -2318,9 +2318,7 @@ impl Shell {
         (self.open_room, self.lobby, self.invite_in) = Default::default();
         self.join_until = Instant::now();
         (self.seeds, self.seed_at, self.seed_busy, self.stickers) = Default::default();
-        self.hush_voice(cx);
-        self.drop_take(cx);
-        self.media = Default::default();
+        self.drop_media(cx);
         (self.chats_known, self.told_at) = (false, None);
         self.likes.clear();
         (self.who, self.me_info, self.love, self.unfollow, self.booted) = Default::default();

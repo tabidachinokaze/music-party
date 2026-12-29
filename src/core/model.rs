@@ -321,6 +321,11 @@ impl Media {
         for k in ["voice", "audio"] {
             if let Some(m) = sound(&get(k)) { return Some(m) }
         }
+        // 旧记录接口里的语音只给存储位置：桶/对象
+        let old = get("msgVoiceInfo");
+        if let Some((bucket, key)) = old["nosKey"].as_str().and_then(|k| k.split_once('/')).filter(|(b, k)| b.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') && !k.is_empty() && !k.contains(['?', '#', '@']) && !k.contains("..")) {
+            return sound(&serde_json::json!({"voiceUrl": format!("https://{bucket}.nos-hz.163yun.com/{key}"), "duration": old["duration"]}));
+        }
         if body["voiceUrl"].is_string() || kind == 4 { return sound(&body) }
         for k in ["pics", "pictures", "images"] {
             if let Some(m) = picture(&get(k)[0]) { return Some(m) }
@@ -390,7 +395,11 @@ pub fn message_text(raw: &Value) -> String {
         match Media::parse(raw) {
             Some(Media::Pic(_)) => return "[图片]".into(),
             Some(Media::Voice { .. }) => return "[语音]".into(),
-            None => {}
+            None => {
+                // 活动、邀请之类的卡片，至少说清是什么
+                let title = ["title", "noticeMsg"].iter().map(|k| text(&v["generalMsg"][*k])).find(|s| !s.is_empty());
+                if let Some(t) = title { return format!("[卡片] {t}") }
+            }
         }
     }
     if !t.is_empty() { t } else if let Value::String(s) = v { s.clone() } else { "[暂不支持显示的消息]".into() }
@@ -416,6 +425,11 @@ mod tests {
         let v = json!({"msgBody": {"msgType": 4, "body": {"voiceUrl": "https://ymusic.nos-hz.163yun.com/v.wav", "duration": 7}}});
         assert_eq!(Media::parse(&v), Some(Media::Voice { url: "https://ymusic.nos-hz.163yun.com/v.wav".into(), secs: 7 }));
         assert_eq!(message_text(&v), "[语音]");
+        let old = json!({"msg": "", "type": 1018, "msgVoiceInfo": {"duration": 18, "voiceKey": "62014101234", "nosKey": "ymusic/a/b/v.wav"}});
+        assert_eq!(Media::parse(&json!(old.to_string())), Some(Media::Voice { url: "https://ymusic.nos-hz.163yun.com/a/b/v.wav".into(), secs: 18 }));
+        assert_eq!(message_text(&old), "[语音]");
+        assert_eq!(Media::parse(&json!({"msgVoiceInfo": {"nosKey": "evil.com#/v.wav"}})), None);
+        assert_eq!(message_text(&json!({"msg": "", "type": 23, "generalMsg": {"title": "加入一起听"}})), "[卡片] 加入一起听");
         // 旧消息里的图片带着文字；别处的地址不取
         let old = json!({"msg": "看", "picInfo": {"picUrl": "https://p2.music.126.net/b.jpg"}});
         assert!(matches!(Media::parse(&old), Some(Media::Pic(_))));

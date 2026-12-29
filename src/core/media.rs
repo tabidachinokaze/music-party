@@ -2,7 +2,7 @@
 //! 上传、登记、发送是三步，前一步成功不代表发出去了。
 use super::{
     api::{Api, Error, MULTI, Res, runtime},
-    model::{asset, num, text},
+    model::{Media, asset, num, text},
     room::Sticker,
 };
 use md5::{Digest, Md5};
@@ -12,7 +12,7 @@ use std::{
     io::Cursor,
     path::Path,
     sync::{
-        Arc, OnceLock,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
     },
     thread,
@@ -25,7 +25,7 @@ const PART: usize = 2 << 20;
 
 // —— 图片 ——
 
-/// 准备发出去的图片，原样上传，不重新压缩
+/// 准备发出去的图片，原样上传，不重新压缩；只有 BMP（系统截图）转成 PNG
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pic {
     pub name: String,
@@ -38,18 +38,27 @@ pub struct Pic {
 impl Pic {
     pub fn read(path: &Path) -> Result<Self, String> {
         let len = std::fs::metadata(path).map_err(|_| "读不到这个文件")?.len();
-        if len > MAX_PIC as u64 {
+        // BMP 没压缩，放宽一些
+        let bmp = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("bmp"));
+        if len > MAX_PIC as u64 * if bmp { 8 } else { 1 } {
             return Err("图片不能超过 20 MB".into());
         }
         let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         Self::new(std::fs::read(path).map_err(|_| "读不到这个文件")?, &name)
     }
     /// 按内容认格式，不看扩展名
-    pub fn new(data: Vec<u8>, name: &str) -> Result<Self, String> {
+    pub fn new(mut data: Vec<u8>, name: &str) -> Result<Self, String> {
+        // Windows 截图放在剪贴板里的是 BMP，没压缩，先转再看大小。它的透明度常常全是 0，去掉
+        if data.starts_with(b"BM") {
+            let img = image::load_from_memory_with_format(&data, image::ImageFormat::Bmp).map_err(|_| "这张图片打不开")?;
+            let mut png = Cursor::new(vec![]);
+            img.to_rgb8().write_to(&mut png, image::ImageFormat::Png).map_err(|_| "这张图片打不开")?;
+            data = png.into_inner()
+        }
         if data.len() > MAX_PIC {
             return Err("图片不能超过 20 MB".into());
         }
-        let bad = || "只能发 PNG、JPEG、GIF、WebP 图片".to_string();
+        let bad = || "只能发 PNG、JPEG、GIF、WebP、BMP 图片".to_string();
         let (kind, w, h) = if data.len() > 10 && (data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a")) {
             let n = |i: usize| u16::from_le_bytes([data[i], data[i + 1]]) as u32;
             ("gif", n(6), n(8))
@@ -78,6 +87,43 @@ impl Pic {
     }
 }
 
+/// 解开动图，每帧缩到边长 `side` 以内，合计不超过 `room` 字节。静图返回空。
+/// 直接按原尺寸放，一张常见的动图就要占二十来 MB
+pub fn motion(p: &Pic, side: u32, room: usize) -> Option<Vec<image::Frame>> {
+    use image::{AnimationDecoder, Delay, Frame, codecs, imageops};
+    let data = Cursor::new(&p.data);
+    // 帧数先估一个：动图每帧前都有控制块
+    let mark: &[u8] = if p.kind == "gif" { &[0x21, 0xF9, 4] } else { b"ANMF" };
+    let n = p.data.windows(mark.len()).filter(|w| *w == mark).count();
+    if n < 2 {
+        return None;
+    }
+    let frames = match p.kind {
+        "gif" => codecs::gif::GifDecoder::new(data).ok()?.into_frames(),
+        "webp" => codecs::webp::WebPDecoder::new(data).ok()?.into_frames(),
+        _ => return None,
+    };
+    let (w, h) = (p.w as f32, p.h as f32);
+    let k = (side as f32 / w.max(h)).min((room as f32 / 4. / n as f32 / (w * h)).sqrt()).min(1.);
+    let (w, h) = (((w * k) as u32).max(1), ((h * k) as u32).max(1));
+    let out: Vec<_> = frames
+        .map_while(Result::ok)
+        .take(n)
+        .map(|f| {
+            // 没写间隔或写得过短的，浏览器都按 0.1 秒放
+            let wait = Duration::from(f.delay());
+            let wait = if wait < Duration::from_millis(20) { Duration::from_millis(100) } else { wait };
+            let mut img = f.into_buffer();
+            if img.dimensions() != (w, h) {
+                img = imageops::thumbnail(&img, w, h)
+            }
+            img.pixels_mut().for_each(|p| p.0.swap(0, 2));
+            Frame::from_parts(img, 0, 0, Delay::from_saturating_duration(wait))
+        })
+        .collect();
+    (out.len() > 1).then_some(out)
+}
+
 // —— 录音 ——
 
 /// 录好的一段，16 位单声道 WAV
@@ -87,6 +133,43 @@ pub struct Clip {
     pub ms: u64,
 }
 pub const LONGEST: u64 = 60_000;
+
+/// 录好、还没发的一段。试听要有文件，放在临时目录，丢掉时一起删
+pub struct Kept {
+    pub clip: Arc<Clip>,
+    pub loud: Vec<f32>,
+    pub file: std::path::PathBuf,
+}
+impl Kept {
+    pub fn new(clip: Clip, loud: Vec<f32>) -> std::io::Result<Self> {
+        const HEAD: &str = "music-party-take-";
+        let dir = std::env::temp_dir();
+        // 上次没来得及删的，过一天清掉
+        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let old = e.file_name().to_string_lossy().starts_with(HEAD) && e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|t| t.as_secs() > 86_400));
+            if old {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+        let file = dir.join(format!("{HEAD}{:016x}.wav", rand::random::<u64>()));
+        std::fs::write(&file, &clip.wav)?;
+        Ok(Self { clip: Arc::new(clip), loud, file })
+    }
+}
+impl Drop for Kept {
+    fn drop(&mut self) {
+        // 可能还在试听，等播放器放开文件
+        let file = std::mem::take(&mut self.file);
+        thread::spawn(move || {
+            for _ in 0..20 {
+                if std::fs::remove_file(&file).is_ok() || !file.exists() {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(150));
+            }
+        });
+    }
+}
 
 fn wav(pcm: &[i16], rate: u32) -> Vec<u8> {
     let n = pcm.len() as u32 * 2;
@@ -99,6 +182,43 @@ fn wav(pcm: &[i16], rate: u32) -> Vec<u8> {
     out.extend(b"\x02\0\x10\0data");
     out.extend(n.to_le_bytes());
     pcm.iter().for_each(|s| out.extend(s.to_le_bytes()));
+    out
+}
+
+/// 每段的响度占多少毫秒
+pub const BEAT: usize = 50;
+
+/// 一段声音每 50 毫秒最响有多响（0 到 1），用来画波形
+pub fn loudness(path: &Path) -> Option<Vec<f32>> {
+    let d = rodio::Decoder::try_from(std::fs::File::open(path).ok()?).ok()?;
+    let step = d.sample_rate().get() as usize * d.channels().get() as usize * BEAT / 1000;
+    let mut out = vec![];
+    let (mut top, mut n) = (0f32, 0);
+    // 最多看五分钟，坏文件不至于没完没了
+    for s in d.take(step * 6000) {
+        (top, n) = (top.max(s.abs()), n + 1);
+        if n == step.max(1) {
+            out.push(top.min(1.));
+            (top, n) = (0., 0)
+        }
+    }
+    if n > 0 { out.push(top.min(1.)) }
+    (!out.is_empty()).then_some(out)
+}
+/// 并成 `n` 根，按最响的一根撑满；几乎没声音的就保持扁平
+pub fn bars(l: &[f32], n: usize) -> Vec<f32> {
+    if l.is_empty() || n == 0 {
+        return vec![0.; n];
+    }
+    let mut out: Vec<f32> = (0..n)
+        .map(|i| {
+            let a = i * l.len() / n;
+            let b = ((i + 1) * l.len() / n).clamp(a + 1, l.len().max(a + 1));
+            l[a.min(l.len() - 1)..b.min(l.len())].iter().sum::<f32>() / (b - a) as f32
+        })
+        .collect();
+    let top = out.iter().copied().fold(0.02, f32::max);
+    out.iter_mut().for_each(|v| *v = (*v / top).powf(0.8));
     out
 }
 
@@ -129,6 +249,8 @@ impl Thin {
 struct Reel {
     stop: AtomicBool,
     ms: AtomicU64,
+    /// 到现在为止每 50 毫秒的响度
+    loud: Mutex<Vec<f32>>,
 }
 /// 正在录的一段。丢掉它就停下，麦克风随即关掉
 pub struct Take {
@@ -146,6 +268,11 @@ impl Take {
     }
     pub fn ms(&self) -> u64 {
         self.reel.ms.load(Relaxed)
+    }
+    /// 最近 `n` 段的响度，旧的在前
+    pub fn loud(&self, n: usize) -> Vec<f32> {
+        let l = self.reel.loud.lock().unwrap();
+        l[l.len().saturating_sub(n)..].to_vec()
     }
     /// 停下来取录好的内容
     pub fn finish(mut self) -> impl Future<Output = Result<Clip, String>> {
@@ -178,7 +305,12 @@ fn pretend(r: &Reel) -> Result<Clip, String> {
     let t = Instant::now();
     while !r.stop.load(Relaxed) && r.ms.load(Relaxed) < LONGEST {
         thread::sleep(Duration::from_millis(20));
-        r.ms.store(t.elapsed().as_millis() as u64, Relaxed)
+        r.ms.store(t.elapsed().as_millis() as u64, Relaxed);
+        let mut l = r.loud.lock().unwrap();
+        while l.len() * BEAT < r.ms.load(Relaxed) as usize {
+            let i = l.len() as f32;
+            l.push((i * 0.5).sin().abs() * (i * 0.11).cos().abs() * 0.6)
+        }
     }
     let ms = r.ms.load(Relaxed);
     Ok(Clip { wav: wav(&vec![0; ms as usize * 16], 16_000), ms })
@@ -189,6 +321,8 @@ fn record(r: &Reel) -> Result<Clip, String> {
     let mut mic = MicrophoneBuilder::new().default_device().and_then(|b| b.default_config()).map_err(|_| no)?.open_stream().map_err(|_| no)?;
     let (ch, mut thin) = (mic.channels().get() as usize, Thin::new(mic.sample_rate().get()));
     let mut pcm: Vec<i16> = vec![];
+    let mic_beat = (thin.from as usize * BEAT / 1000).max(1);
+    let (mut top, mut n) = (0f32, 0);
     let mut heard = Instant::now();
     while !r.stop.load(Relaxed) && r.ms.load(Relaxed) < LONGEST {
         // 没有数据时 next() 会一直等，停不下来，所以先看有没有
@@ -203,6 +337,11 @@ fn record(r: &Reel) -> Result<Clip, String> {
         heard = Instant::now();
         for _ in 0..ready {
             let s = mic.by_ref().take(ch).sum::<f32>() / ch as f32;
+            (top, n) = (top.max(s.abs()), n + 1);
+            if n == mic_beat {
+                r.loud.lock().unwrap().push(top.min(1.));
+                (top, n) = (0., 0)
+            }
             pcm.extend(thin.push(s))
         }
         r.ms.store(pcm.len() as u64 * 1000 / thin.to as u64, Relaxed)
@@ -222,6 +361,13 @@ struct Up {
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+/// 地址最后一段，同一个文件换了服务器也认得
+fn tail(url: &str) -> &str {
+    url.split('?').next().unwrap_or(url).rsplit('/').next().unwrap_or(url)
+}
+async fn tokio_sleep(ms: u64) {
+    let _ = runtime().spawn(tokio::time::sleep(Duration::from_millis(ms))).await;
 }
 fn hex(b: &[u8]) -> String {
     b.iter().map(|b| format!("{b:02x}")).collect()
@@ -326,7 +472,8 @@ impl Api {
     }
     /// 官方客户端在这里带 checkToken，这里不带；被拒绝就把原因告诉用户
     async fn send_rich(&self, peer: u64, kind: u8, body: Value) -> Res<()> {
-        let to = peer.to_string();
+        let (to, since) = (peer.to_string(), now_ms());
+        let sent = ["voiceUrl", "url"].iter().map(|k| text(&body[*k])).find(|s| !s.is_empty()).unwrap_or_default();
         let msg = json!({
             "scene": 1, "receiverUserIds": to, "channelId": to, "symphonyId": "", "refMsgBody": {},
             "msgBody": {
@@ -336,13 +483,28 @@ impl Api {
         });
         let v = match self.call("/api/communication/send/msg", json!({"sendMsgBody": msg.to_string()})).await {
             Err(Error::Denied(m)) => return Err(Error::Denied(format!("网易云没有收下这条消息：{m}"))),
+            // 没等到回应也可能已经发出去了
+            Err(Error::Unknown(_)) => Value::Null,
             r => r?,
         };
         let m = &v["data"]["msgBody"];
         if matches!(m["status"].as_i64(), Some(-2 | -1)) || v["data"].as_bool() == Some(false) || v["data"]["success"].as_bool() == Some(false) {
             return Err(Error::Denied("网易云没有收下这条消息".into()));
         }
-        if text(&m["msgId"]).is_empty() { Err(Error::Unknown("不确定有没有发出去，先看看聊天记录".into())) } else { Ok(()) }
+        // 语音常常没有回执，到记录里找
+        if !text(&m["msgId"]).is_empty() || self.landed(peer, since, &sent).await { Ok(()) } else { Err(Error::Denied("没有收到回执，不确定有没有发出去，先看看聊天记录".into())) }
+    }
+    /// 刚发的这条在不在记录里
+    async fn landed(&self, peer: u64, since: u64, sent: &str) -> bool {
+        for wait in [600, 1500] {
+            tokio_sleep(wait).await;
+            let Ok(l) = self.history(peer).await else { continue };
+            // 两边的钟可能差一点
+            if l.iter().any(|m| m.mine && m.time + 60_000 > since && m.media.as_ref().is_some_and(|x| tail(match x { Media::Pic(s) => &s.url, Media::Voice { url, .. } => url }) == tail(sent))) {
+                return true;
+            }
+        }
+        false
     }
 
     // —— 自定义表情 ——
@@ -404,8 +566,57 @@ mod tests {
         let mut jpg = Cursor::new(vec![]);
         image::RgbImage::new(8, 4).write_to(&mut jpg, image::ImageFormat::Jpeg).unwrap();
         assert_eq!(Pic::new(jpg.into_inner(), "a").unwrap().file(), "a.jpg");
+        // 截图：32 位 BMP，透明度全是 0，要变成看得见的 PNG
+        let mut bmp = b"BM".to_vec();
+        bmp.extend(62u32.to_le_bytes());
+        bmp.extend([0; 4]);
+        bmp.extend(54u32.to_le_bytes());
+        bmp.extend(40u32.to_le_bytes());
+        bmp.extend(2i32.to_le_bytes());
+        bmp.extend(1i32.to_le_bytes());
+        bmp.extend(b"\x01\0\x20\0");
+        bmp.extend([0; 24]);
+        bmp.extend([10, 20, 30, 0, 40, 50, 60, 0]);
+        let p = Pic::new(bmp, "截图").unwrap();
+        assert_eq!((p.kind, p.w, p.h), ("png", 2, 1));
+        assert_eq!(image::load_from_memory(&p.data).unwrap().to_rgba8().get_pixel(0, 0).0, [30, 20, 10, 255]);
         assert!(Pic::new(b"not a picture".to_vec(), "x.png").is_err());
         assert!(Pic::new(b"GIF89a\0\0\0\0\0".to_vec(), "x").is_err());
+    }
+
+    #[test]
+    fn gifs_move_and_stay_small() {
+        let mut gif = vec![];
+        {
+            let mut e = image::codecs::gif::GifEncoder::new(&mut gif);
+            e.encode_frames((0..5u8).map(|i| image::Frame::from_parts(image::RgbaImage::from_pixel(300, 200, image::Rgba([i * 40, 0, 200, 255])), 0, 0, image::Delay::from_numer_denom_ms(if i == 0 { 0 } else { 50 }, 1)))).unwrap();
+        }
+        let p = Pic::new(gif, "x").unwrap();
+        let f = motion(&p, 120, 1 << 20).unwrap();
+        assert_eq!((f.len(), f[0].buffer().dimensions()), (5, (120, 80)));
+        assert_eq!((Duration::from(f[0].delay()).as_millis(), Duration::from(f[1].delay()).as_millis()), (100, 50));
+        // 红蓝换过来给界面用
+        assert!(f[0].buffer().get_pixel(5, 5).0[0] > 150);
+        // 放不下就再缩小
+        let f = motion(&p, 300, 40_000).unwrap();
+        assert!(f.iter().map(|f| f.buffer().len()).sum::<usize>() <= 40_000);
+        let mut png = Cursor::new(vec![]);
+        image::RgbImage::new(3, 5).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        assert!(motion(&Pic::new(png.into_inner(), "x").unwrap(), 120, 1 << 20).is_none());
+        assert_eq!(tail("https://a.com/b/c.wav?x=1"), "c.wav");
+    }
+
+    #[test]
+    fn a_kept_take_can_be_heard_and_leaves_no_file() {
+        let k = Kept::new(Clip { wav: wav(&[9000; 16_000], 16_000), ms: 1000 }, vec![0.3; 20]).unwrap();
+        let file = k.file.clone();
+        assert_eq!(loudness(&file).unwrap().len(), 20);
+        drop(k);
+        let t = Instant::now();
+        while file.exists() && t.elapsed().as_secs() < 3 {
+            thread::sleep(Duration::from_millis(20))
+        }
+        assert!(!file.exists());
     }
 
     #[test]
@@ -418,6 +629,14 @@ mod tests {
         }
         let w = wav(&[1, -1], 16_000);
         assert_eq!((w.len(), &w[40..44], &w[44..]), (48, &4u32.to_le_bytes()[..], &[1, 0, 255, 255][..]));
+        // 前半秒没声音，后半秒有
+        let file = std::env::temp_dir().join("mp-loud.wav");
+        let pcm: Vec<i16> = (0..16_000).map(|i| if i < 8000 { 0 } else if i % 2 == 0 { 16_384 } else { -16_384 }).collect();
+        std::fs::write(&file, wav(&pcm, 16_000)).unwrap();
+        let l = loudness(&file).unwrap();
+        assert_eq!((l.len(), l[9], (l[10] * 10.).round()), (20, 0., 5.));
+        assert_eq!(bars(&l, 4).iter().map(|v| (v * 10.).round()).collect::<Vec<_>>(), [0., 0., 10., 10.]);
+        assert_eq!((bars(&l, 40).len(), bars(&[], 3), bars(&[0.001; 9], 3)[0] < 0.15), (40, vec![0.; 3], true));
         // 自己的播放器要能放
         assert!(rodio::Decoder::try_from(std::io::Cursor::new(wav(&[0; 1600], 16_000))).is_ok());
     }

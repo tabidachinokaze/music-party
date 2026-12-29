@@ -1,15 +1,15 @@
 //! 聊天里的图片和语音：选图、粘贴、拖入、看大图、录音、收听；以及自定义表情的增删。
-use super::{shell::*, widgets::*};
+use super::{look, shell::*, widgets::*};
 use super::widgets::px;
 use crate::core::{
     api::{self, Error},
     audio::Audio,
-    media::{LONGEST, Pic, Take},
+    media::{Kept, LONGEST, Pic, Take, bars, loudness, motion},
     room::Sticker,
 };
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::{prelude::*, *};
-use std::{path::PathBuf, sync::Arc};
+use std::{collections::HashMap, path::PathBuf, sync::Arc, time::{Duration, Instant}};
 
 /// 选好、还没发的图片
 pub struct Draft {
@@ -18,8 +18,53 @@ pub struct Draft {
     /// 发给谁，空表示房间
     to: Option<u64>,
 }
+/// 解好的动图；`art` 为空表示还在取，或者并不会动
+struct Gif {
+    art: Option<Reel>,
+    size: usize,
+    used: Instant,
+}
+/// 一帧一张，自己按时间换。界面库自带的逐帧播放在系统关了动画效果、或窗口不在前台时会停住
+struct Reel {
+    frames: Vec<Arc<RenderImage>>,
+    /// 每帧放完的时刻，从头算起
+    ends: Vec<Duration>,
+    start: Instant,
+}
+impl Reel {
+    fn new(frames: Vec<image::Frame>) -> Self {
+        let mut at = Duration::ZERO;
+        let ends = frames
+            .iter()
+            .map(|f| {
+                at += Duration::from(f.delay());
+                at
+            })
+            .collect();
+        Self { frames: frames.into_iter().map(|f| Arc::new(RenderImage::new(vec![f]))).collect(), ends, start: Instant::now() }
+    }
+}
+/// 过了 `at` 该放第几帧，还要多久换下一帧
+fn frame_at(ends: &[Duration], at: Duration) -> (usize, Duration) {
+    let all = ends.last().map_or(1, |d| d.as_millis().max(1));
+    let at = Duration::from_millis((at.as_millis() % all) as u64);
+    let i = ends.partition_point(|e| *e <= at).min(ends.len().saturating_sub(1));
+    (i, ends.get(i).map_or(Duration::ZERO, |e| e.saturating_sub(at)))
+}
+/// 试听自己刚录的那段时，代替消息编号
+const MINE: u64 = 0;
+
 #[derive(Default)]
 pub struct Kit {
+    /// 录好还没发的，和要发给谁
+    kept: Option<(Kept, u64)>,
+    gifs: HashMap<(String, u32), Gif>,
+    /// 最近一次要换帧的时刻
+    turn: Option<Instant>,
+    /// 听到或看到过的语音，按地址记波形；空表示还在取
+    waves: HashMap<String, Option<Arc<Vec<f32>>>>,
+    /// 表情面板的滚动位置
+    pub grid: ScrollHandle,
     draft: Option<Draft>,
     take: Option<(Take, u64)>,
     voice: Option<Audio>,
@@ -161,19 +206,106 @@ impl Shell {
         cx.notify()
     }
 
-    /// 网上的图片，按比例缩到边长 `side` 以内，不放大
-    pub(super) fn photo(&mut self, s: &Sticker, w: f32, h: f32, cx: &mut Context<Self>) -> AnyElement {
-        let k = (w / s.w.max(1) as f32).min(h / s.h.max(1) as f32).min(1.);
+    /// 网上的图片，按比例放进 `w`×`h`。`grow` 允许放大；`live` 时动图会动
+    pub(super) fn photo(&mut self, s: &Sticker, (w, h): (f32, f32), grow: bool, live: bool, cx: &mut Context<Self>) -> AnyElement {
+        let k = (w / s.w.max(1) as f32).min(h / s.h.max(1) as f32);
+        let k = if grow { k } else { k.min(1.) };
         // 特别扁或特别长的也留出能点的大小
         let (dw, dh) = ((s.w as f32 * k).max(24.), (s.h as f32 * k).max(24.));
         // 只取几档大小，避免同一张反复下载
-        let want = [480., 1000., 1600.].into_iter().find(|n| *n >= dw.max(dh) * 1.5).unwrap_or(1600.);
-        let z = (want / s.w.max(s.h).max(1) as f32).min(1.);
+        let want = [240., 480., 1000., 1600.].into_iter().find(|n| *n >= dw.max(dh) * 1.5).unwrap_or(1600.);
+        let radius = px(if dw.max(dh) > 120. { 16. } else { 10. });
+        if let Some(m) = if live { self.gif_of(s, want as u32, cx) } else { None } {
+            // 比例写明，图本身和声明的不一致时也不会撑开画框
+            return img(m).w(px(dw)).h(px(dh)).aspect_ratio(dw / dh).flex_none().rounded(radius).object_fit(ObjectFit::Contain).into_any_element();
+        }
+        let z = want / s.w.max(s.h).max(1) as f32;
         let (pw, ph) = if z < 1. { ((s.w as f32 * z).ceil() as u32, (s.h as f32 * z).ceil() as u32) } else { (0, 0) };
         match self.picture(&s.url, pw, ph, cx) {
-            Some(p) => img(p).w(px(dw)).h(px(dh)).flex_none().rounded(px(16.)).object_fit(ObjectFit::Contain).into_any_element(),
-            None => div().w(px(dw)).h(px(dh)).flex_none().rounded(px(16.)).bg(ca(RIVER, 0.08)).into_any_element(),
+            Some(p) => img(p).w(px(dw)).h(px(dh)).aspect_ratio(dw / dh).flex_none().rounded(radius).object_fit(ObjectFit::Contain).into_any_element(),
+            None => div().w(px(dw)).h(px(dh)).flex_none().rounded(radius).bg(ca(RIVER, 0.08)).into_any_element(),
         }
+    }
+    /// 解好的动图。没解好或不是动图时为空，先看静止的
+    fn gif_of(&mut self, s: &Sticker, side: u32, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
+        let kind = s.format.to_lowercase();
+        if !kind.contains("gif") && !kind.contains("webp") {
+            return None;
+        }
+        let key = (s.url.clone(), side);
+        if let Some(g) = self.media.gifs.get_mut(&key) {
+            g.used = Instant::now();
+            let r = g.art.as_ref()?;
+            let (i, wait) = frame_at(&r.ends, r.start.elapsed());
+            let art = r.frames.get(i).cloned();
+            self.turn_at(Instant::now() + wait, cx);
+            return art;
+        }
+        self.media.gifs.insert(key.clone(), Gif { art: None, size: 0, used: Instant::now() });
+        let (url, back) = (s.url.clone(), cx.background_executor().clone());
+        let fut = async move {
+            let path = api::photo(url, 0, 0).await.ok()?;
+            back.spawn(async move { motion(&Pic::read(&path).ok()?, side, 24 << 20) }).await
+        };
+        self.run(cx, fut, move |t, r, cx| {
+            let Some(frames) = r else { return };
+            if let Some(g) = t.media.gifs.get_mut(&key) {
+                g.size = frames.iter().map(|f| f.buffer().len()).sum();
+                g.art = Some(Reel::new(frames))
+            }
+            t.trim_gifs(200 << 20, cx)
+        });
+        None
+    }
+    /// 到时候重画一次。没有动图露面就不会再排
+    fn turn_at(&mut self, at: Instant, cx: &mut Context<Self>) {
+        // 几张动图凑在一起换，最快每秒 30 次
+        let at = at.max(Instant::now() + Duration::from_millis(33));
+        if self.media.turn.is_some_and(|t| t <= at) {
+            return;
+        }
+        self.media.turn = Some(at);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(at.saturating_duration_since(Instant::now())).await;
+            this.update(cx, |t, cx| {
+                if t.media.turn == Some(at) {
+                    t.media.turn = None;
+                    cx.notify()
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+    /// 动图占得太多时，放掉最久没露面的
+    fn trim_gifs(&mut self, room: usize, cx: &mut Context<Self>) {
+        let mut total: usize = self.media.gifs.values().map(|g| g.size).sum();
+        while total > room {
+            let old = self.media.gifs.iter().filter(|(_, g)| g.art.is_some() && (room == 0 || g.used.elapsed().as_secs() > 1)).min_by_key(|(_, g)| g.used).map(|(k, _)| k.clone());
+            let Some(g) = old.and_then(|k| self.media.gifs.remove(&k)) else { break };
+            total -= g.size;
+            for a in g.art.into_iter().flat_map(|r| r.frames) {
+                cx.drop_image(a, None)
+            }
+        }
+    }
+    /// 换账号时全部放下
+    pub(super) fn drop_media(&mut self, cx: &mut Context<Self>) {
+        self.hush_voice(cx);
+        self.drop_take(cx);
+        self.trim_gifs(0, cx);
+        self.media = Kit::default()
+    }
+    /// 滚动区里的第几个子元素看得见吗；还没量过的当看得见
+    pub(super) fn in_sight(scroll: &ScrollHandle, i: usize) -> bool {
+        let (v, y) = (scroll.bounds(), scroll.offset().y);
+        scroll.bounds_for_item(i).is_none_or(|b| b.bottom() + y > v.top() && b.top() + y < v.bottom())
+    }
+    /// 表情面板第几行看得见吗
+    pub(super) fn row_in_sight(&self, row: usize) -> bool {
+        let (y, h, one) = (f32::from(self.media.grid.offset().y), f32::from(self.media.grid.bounds().size.height), 74. * look::zoom());
+        let top = row as f32 * one + y;
+        h <= 0. && row < 4 || top < h && top + one > 0.
     }
     fn picture(&mut self, url: &str, w: u32, h: u32, cx: &mut Context<Self>) -> Option<PathBuf> {
         let key = format!("{w}x{h}|{url}");
@@ -189,8 +321,8 @@ impl Shell {
         None
     }
     /// 聊天里的图片，点开看大图
-    pub(super) fn chat_pic(&mut self, id: (&'static str, usize), s: &Sticker, cx: &mut Context<Self>) -> Stateful<Div> {
-        let art = if s.id == "0" { self.photo(s, 220., 240., cx) } else { self.sticker_img(s, 110., cx) };
+    pub(super) fn chat_pic(&mut self, id: (&'static str, usize), s: &Sticker, live: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let art = if s.id == "0" { self.photo(s, (220., 240.), false, live, cx) } else { self.sticker_img(s, 110., live, cx) };
         let s = s.clone();
         div().id(id).role(Role::Button).aria_label(format!("看大图：{}", s.name)).cursor_pointer().hover(|s| s.opacity(0.9)).child(art).on_click(cx.listener(move |t, _, _, cx| {
             t.media.view = Some(s.clone());
@@ -201,7 +333,7 @@ impl Shell {
     pub(super) fn pic_body(&mut self, box_: Div, fit: Fit, cx: &mut Context<Self>) -> Div {
         let Some(s) = self.media.view.clone() else { return box_ };
         let (w, h) = ((fit.w - if fit.phone() { 36. } else { 160. }).min(960.), fit.h - 230.);
-        let art = if s.id == "0" { self.photo(&s, w, h, cx) } else { self.sticker_img(&s, 240f32.min(w), cx) };
+        let art = if s.id == "0" { self.photo(&s, (w, h), false, true, cx) } else { self.sticker_img(&s, 240f32.min(w), true, cx) };
         let busy = self.busy.contains("keep-sticker");
         let keep = btn("keep", if busy { "正在存…" } else { "存为表情" }, Tone::Soft).when(busy, |d| d.opacity(0.5)).on_click(cx.listener(|t, _, _, cx| t.keep_view(cx)));
         box_.when(!fit.phone(), |d| d.w_auto().min_w(px(320.)))
@@ -356,39 +488,46 @@ impl Shell {
             let Some(uid) = t.talk_to(false) else { return };
             t.hush_voice(cx);
             t.smiling = false;
+            t.media.kept = None;
             t.media.take = Some((Take::start(t.api.offline), uid));
             t.revolume(cx);
             cx.notify()
         }))
     }
-    /// 录音时代替整个输入行
+    /// 录音和试听时代替整个输入行
     pub(super) fn take_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let (take, _) = self.media.take.as_ref()?;
-        let ms = take.ms().min(LONGEST);
-        let full = ms >= LONGEST;
+        let pill = div().flex().flex_1().min_w_0().items_center().gap(px(10.)).h(px(46.)).rounded_full().bg(sf(0.75));
+        let row = div().flex().flex_none().items_center().gap(px(8.));
+        let main = |b: Stateful<Div>| b.size(px(46.)).bg(solid()).hover(|s| s.bg(solid_over()));
+        if let Some((take, _)) = &self.media.take {
+            let ms = take.ms().min(LONGEST);
+            let pill = pill
+                .px(px(18.))
+                .child(div().size(px(10.)).flex_none().rounded_full().bg(c(LOVE)).when(ms / 500 % 2 == 1, |d| d.opacity(0.35)))
+                .child(div().flex_none().child(crate::core::model::clock(ms)))
+                .child(wide_wave(take.loud(400), None, c(RIVER)));
+            return Some(
+                row.child(tint(ic("take-x", "x", "不要了", c(INK))).size(px(46.)).on_click(cx.listener(|t, _, _, cx| t.drop_take(cx))))
+                    .child(pill)
+                    .child(main(ic("take-stop", "stop", "录好了，先听听", wt(1.))).on_click(cx.listener(|t, _, _, cx| t.stop_take(cx)))),
+            );
+        }
+        let (kept, _) = self.media.kept.as_ref().filter(|k| Some(k.1) == self.talk_to(false))?;
+        let busy = self.busy.contains("clip");
+        let on = self.media.on.as_ref().is_some_and(|o| o.0 == MINE);
+        let ms = if on { self.media.voice.as_ref().map_or(0, |v| v.position()).min(kept.clip.ms) } else { 0 };
+        let done = if on { ms as f32 / kept.clip.ms.max(1) as f32 } else { 1. };
+        let note = if busy { "正在发…".to_string() } else { crate::core::model::clock(if on { ms } else { kept.clip.ms }) };
+        let pill = pill
+            .pl(px(3.))
+            .pr(px(18.))
+            .child(tint(ic("take-play", if on { "pause" } else { "play" }, if on { "停下" } else { "试听" }, c(INK))).on_click(cx.listener(|t, _, _, cx| t.try_take(cx))))
+            .child(wide_wave(kept.loud.clone(), Some(done), c(RIVER)))
+            .child(div().flex_none().min_w(px(34.)).text_right().child(note));
         Some(
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(8.))
-                .child(tint(ic("take-x", "x", "不要了", c(INK))).size(px(46.)).on_click(cx.listener(|t, _, _, cx| t.drop_take(cx))))
-                .child(
-                    div()
-                        .flex()
-                        .flex_1()
-                        .min_w_0()
-                        .items_center()
-                        .gap(px(10.))
-                        .h(px(46.))
-                        .px(px(18.))
-                        .rounded_full()
-                        .bg(sf(0.75))
-                        .child(div().size(px(10.)).flex_none().rounded_full().bg(c(LOVE)).when(full || ms / 500 % 2 == 1, |d| d.opacity(0.35)))
-                        .child(div().flex_none().child(crate::core::model::clock(ms)))
-                        .child(div().flex_1().min_w_0().truncate().child(sub(if full { "录满一分钟了" } else { "正在录音，音乐先静音" }))),
-                )
-                .child(ic("take-send", "push", "发送语音", wt(1.)).size(px(46.)).bg(solid()).hover(|s| s.bg(solid_over())).on_click(cx.listener(|t, _, _, cx| t.send_take(cx)))),
+            row.child(tint(ic("take-x", "x", "不要了", c(INK))).size(px(46.)).when(busy, |b| b.opacity(0.4)).on_click(cx.listener(|t, _, _, cx| t.drop_kept(cx))))
+                .child(pill)
+                .child(main(ic("take-send", "push", "发送语音", wt(1.))).when(busy, |b| b.opacity(0.5)).on_click(cx.listener(|t, _, _, cx| t.send_take(cx)))),
         )
     }
     pub(super) fn recording(&self) -> bool {
@@ -400,26 +539,67 @@ impl Shell {
             cx.notify()
         }
     }
-    fn send_take(&mut self, cx: &mut Context<Self>) {
+    /// 录完了，留下来等试听
+    fn stop_take(&mut self, cx: &mut Context<Self>) {
         let Some((take, uid)) = self.media.take.take() else { return };
         self.revolume(cx);
         cx.notify();
         if take.ms() < 800 {
             return self.tell("说得太短了", cx);
         }
+        let loud = take.loud(usize::MAX);
+        let fut = async move { Kept::new(take.finish().await?, loud).map_err(|_| "录音存不下来".to_string()) };
+        self.run(cx, fut, move |t, r, cx| match r {
+            Ok(k) if t.media.take.is_none() => t.media.kept = Some((k, uid)),
+            Ok(_) => {}
+            Err(e) => t.tell(e, cx),
+        })
+    }
+    fn try_take(&mut self, cx: &mut Context<Self>) {
+        let on = self.media.on.as_ref().is_some_and(|o| o.0 == MINE);
+        self.hush_voice(cx);
+        let Some(file) = self.media.kept.as_ref().map(|k| k.0.file.clone()).filter(|_| !on) else { return };
+        self.media.on = Some((MINE, String::new(), false));
+        self.revolume(cx);
+        self.play_voice(file, cx);
+        cx.notify()
+    }
+    fn drop_kept(&mut self, cx: &mut Context<Self>) {
+        if self.busy.contains("clip") {
+            return;
+        }
+        self.hush_voice(cx);
+        self.media.kept = None;
+        cx.notify()
+    }
+    fn send_take(&mut self, cx: &mut Context<Self>) {
+        let Some((clip, uid)) = self.media.kept.as_ref().map(|k| (k.0.clip.clone(), k.1)) else { return };
+        if !self.busy.insert("clip".into()) {
+            return;
+        }
+        self.hush_voice(cx);
         let a = self.api.clone();
-        self.tell("正在发语音…", cx);
-        self.run(cx, async move { a.send_clip(uid, &take.finish().await.map_err(Error::Denied)?).await }, |t, r, cx| {
+        self.run(cx, async move { a.send_clip(uid, &clip).await }, |t, r, cx| {
+            t.busy.remove("clip");
             match r {
-                Ok(()) => t.toast = None,
+                Ok(()) => t.media.kept = None,
+                // 没发成的留着，不用重录
                 Err(e) => t.fail(e, cx),
             }
             t.load_history(cx)
-        })
+        });
+        cx.notify()
     }
-    pub(super) fn voice_bubble(&self, i: usize, id: u64, url: &str, secs: u64, mine: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn voice_bubble(&mut self, i: usize, id: u64, url: &str, secs: u64, mine: bool, seen: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let wave = self.wave_of(url, seen, cx);
         let on = self.media.on.as_ref().filter(|o| o.0 == id);
-        let at = on.filter(|o| o.2).and(self.media.voice.as_ref()).map_or(0, |v| v.position() / 1000);
+        let ms = on.filter(|o| o.2).and(self.media.voice.as_ref()).map(|v| v.position());
+        let at = ms.unwrap_or(0) / 1000;
+        // 越长的语音波形越长
+        let n = 14 + secs.min(60) as usize * 2 / 5;
+        let levels = wave.map_or(vec![0.; n], |w| bars(&w, n));
+        // 没在听时整条都亮；在听时，放过的亮，没放的淡
+        let done = ms.map_or(1., |ms| ms as f32 / (secs.max(1) * 1000) as f32);
         let ink = if mine { wt(1.) } else { c(INK) };
         let url = url.to_string();
         let left = if secs == 0 { String::new() } else { format!("{}″", secs.saturating_sub(at)) };
@@ -435,14 +615,38 @@ impl Shell {
             .flex()
             .items_center()
             .gap(px(10.))
-            // 越长的气泡越宽
-            .w(px(92. + secs.min(60) as f32 * 2.))
             .cursor_pointer()
             .hover(|s| s.opacity(0.9))
             .child(icon(if on.is_some() { "pause" } else { "play" }, 18., ink))
-            .child(div().flex_1())
-            .child(left)
+            .child(wave_bars(levels, done, ink))
+            .child(div().min_w(px(22.)).text_right().child(left))
             .on_click(cx.listener(move |t, _, _, cx| t.hear(id, url.clone(), cx)))
+    }
+    /// 波形要有声音文件才算得出来，看得见的才去取
+    fn wave_of(&mut self, url: &str, seen: bool, cx: &mut Context<Self>) -> Option<Arc<Vec<f32>>> {
+        if let Some(w) = self.media.waves.get(url) {
+            return w.clone();
+        }
+        if !seen {
+            return None;
+        }
+        self.media.waves.insert(url.into(), None);
+        let (url, back) = (url.to_string(), cx.background_executor().clone());
+        let key = url.clone();
+        let fut = async move {
+            let path = api::voice(url).await.ok()?;
+            back.spawn(async move { loudness(&path) }).await
+        };
+        self.run(cx, fut, move |t, r, _| {
+            if let Some(l) = r {
+                t.media.waves.insert(key, Some(Arc::new(l)));
+            }
+        });
+        None
+    }
+    /// 正在录或正在听，波形要走得匀
+    pub(super) fn sounding(&self) -> bool {
+        self.media.take.is_some() || self.media.on.as_ref().is_some_and(|o| o.2)
     }
     fn hear(&mut self, id: u64, url: String, cx: &mut Context<Self>) {
         let same = self.media.on.as_ref().is_some_and(|o| o.0 == id);
@@ -457,15 +661,7 @@ impl Shell {
                 return;
             }
             match r {
-                Ok(file) => {
-                    let v = t.media.voice.get_or_insert_with(|| Audio::new(t.api.offline));
-                    t.media.ended = v.ended();
-                    v.volume((t.vol.read(cx).value().start() / 100.).max(0.3));
-                    v.load(file, 0, true);
-                    if let Some(o) = &mut t.media.on {
-                        o.2 = true
-                    }
-                }
+                Ok(file) => t.play_voice(file, cx),
                 Err(e) => {
                     t.hush_voice(cx);
                     t.fail(e, cx)
@@ -473,6 +669,15 @@ impl Shell {
             }
         });
         cx.notify()
+    }
+    fn play_voice(&mut self, file: PathBuf, cx: &App) {
+        let v = self.media.voice.get_or_insert_with(|| Audio::new(self.api.offline));
+        self.media.ended = v.ended();
+        v.volume((self.vol.read(cx).value().start() / 100.).max(0.3));
+        v.load(file, 0, true);
+        if let Some(o) = &mut self.media.on {
+            o.2 = true
+        }
     }
     pub(super) fn hush_voice(&mut self, cx: &mut Context<Self>) {
         if self.media.on.take().is_some() {
@@ -494,10 +699,14 @@ impl Shell {
                 self.drop_take(cx);
                 return self.tell(e, cx);
             }
+            if take.ms() >= LONGEST {
+                self.tell("录满一分钟了，听听再发", cx);
+                return self.stop_take(cx);
+            }
             cx.notify()
         }
         let Some((id, _, started)) = self.media.on.clone() else { return };
-        let gone = here.is_none() || !self.history.iter().any(|m| m.id == id);
+        let gone = if id == MINE { !self.media.kept.as_ref().is_some_and(|k| Some(k.1) == here) } else { here.is_none() || !self.history.iter().any(|m| m.id == id) };
         let (ended, failed) = self.media.voice.as_ref().filter(|_| started).map_or((false, false), |v| (v.ended() != self.media.ended, v.failed()));
         if gone || ended || failed {
             self.hush_voice(cx);
@@ -514,6 +723,32 @@ impl Shell {
     }
 }
 
+/// 一根波形：宽 3，间隔 2，最矮是个圆点
+fn wave_bars(levels: Vec<f32>, done: f32, ink: Hsla) -> Div {
+    let n = levels.len() as f32;
+    let mut out = div().flex().flex_none().items_center().gap(px(2.)).h(px(22.));
+    for (i, v) in levels.into_iter().enumerate() {
+        out = out.child(div().flex_none().w(px(3.)).h(px(3. + 19. * v)).rounded_full().bg(if i as f32 / n < done { ink } else { ink.opacity(0.35) }))
+    }
+    out
+}
+/// 占满一行的波形。录音时（`done` 为空）新的从右边进来；录完后整段铺满，放过的亮、没放的淡
+fn wide_wave(levels: Vec<f32>, done: Option<f32>, ink: Hsla) -> Div {
+    let paint = canvas(|_, _, _| {}, move |b, _, w, _| {
+        let (bar, step) = (px(3.), px(5.));
+        let n = (b.size.width / step) as usize;
+        let levels = if done.is_some() { bars(&levels, n) } else { levels };
+        for (i, v) in levels.iter().rev().take(n).enumerate() {
+            // 说话的声音多在 0.05 到 0.5，抬一抬才看得清
+            let h = px(3. + 21. * if done.is_some() { *v } else { (v * 1.6).powf(0.7).min(1.) });
+            let ink = if done.is_some_and(|d| (n - 1 - i) as f32 / n as f32 >= d) { ink.opacity(0.35) } else { ink };
+            let at = point(b.right() - step * (i as f32 + 1.), b.center().y - h / 2.);
+            w.paint_quad(fill(Bounds::new(at, size(bar, h)), ink).corner_radii(bar / 2.))
+        }
+    });
+    div().flex_1().min_w_0().h(px(26.)).child(paint.size_full())
+}
+
 #[cfg(feature = "shot")]
 impl Shell {
     /// 演示：不联网，用画出来的图当图片和表情
@@ -527,7 +762,13 @@ impl Shell {
         };
         let base = "https://p1.music.126.net/demo/";
         for i in 0..5 {
-            self.covers.insert(format!("240|{base}s{i}.png"), Some(draw(&format!("s{i}.png"), 160, 160, i)));
+            self.covers.insert(format!("0x0|{base}s{i}.png"), Some(draw(&format!("s{i}.png"), 160, [160, 90, 160, 220, 160][i as usize], i)));
+        }
+        // 第三个是动图：一块颜色从左走到右
+        let frames: Vec<_> = (0..8u32).map(|i| image::Frame::from_parts(image::RgbaImage::from_fn(160, 160, |x, _| image::Rgba(if x / 20 == i { [60, 60, 230, 255] } else { [220, 200, 190, 255] })), 0, 0, image::Delay::from_numer_denom_ms(150, 1))).collect();
+        self.media.gifs.insert((format!("{base}s2.png"), 240), Gif { art: Some(Reel::new(frames)), size: 0, used: Instant::now() });
+        for (name, n, k) in [("v", 140, 0.31), ("v2", 460, 0.17)] {
+            self.media.waves.insert(format!("https://ymusic.nos-hz.163yun.com/demo/{name}.wav"), Some(Arc::new((0..n).map(|i| (i as f32 * k).sin().abs() * (i as f32 * 0.045).cos().abs() * 0.5).collect())));
         }
         let photo = draw("photo.png", 1200, 800, 1);
         for k in ["480x320", "1000x667", "0x0"] {
@@ -537,5 +778,21 @@ impl Shell {
             let to = self.talk_to(self.page == Page::Room);
             self.with_pic(move || Pic::read(&photo), cx, move |t, p, cx| t.set_draft(p, to, cx))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::frame_at;
+    use std::time::Duration;
+
+    #[test]
+    fn frames_turn_on_time() {
+        let ms = Duration::from_millis;
+        let ends = [ms(100), ms(150), ms(300)];
+        for (at, want) in [(0, (0, ms(100))), (99, (0, ms(1))), (100, (1, ms(50))), (299, (2, ms(1))), (300, (0, ms(100))), (3130, (1, ms(20)))] {
+            assert_eq!(frame_at(&ends, ms(at)), want, "{at}");
+        }
+        assert_eq!(frame_at(&[], ms(5)).0, 0);
     }
 }

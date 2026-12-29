@@ -659,8 +659,8 @@ impl Shell {
                 let card = m.shared.as_ref().map(|s| self.shared_card(i, s, cx));
                 let room = if m.mine { None } else { self.invite_line(i, &m.text, cx) };
                 let media = match &m.media {
-                    Some(Media::Pic(s)) => Some(self.chat_pic(("dm-pic", i), s, cx)),
-                    Some(Media::Voice { url, secs }) => Some(self.voice_bubble(i, m.id, url, *secs, m.mine, cx)),
+                    Some(Media::Pic(s)) => Some(self.chat_pic(("dm-pic", i), s, Self::in_sight(&self.dm_scroll, i + 1), cx)),
+                    Some(Media::Voice { url, secs }) => Some(self.voice_bubble(i, m.id, url, *secs, m.mine, Self::in_sight(&self.dm_scroll, i + 1), cx)),
                     None => None,
                 };
                 list = list.child(item.children(card).children(media).when(!m.text.is_empty(), |d| d.child(bubble(m.text.clone(), m.mine))).children(room));
