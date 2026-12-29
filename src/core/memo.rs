@@ -16,13 +16,15 @@ pub struct Prefs {
     pub tray: bool,
     /// 已经提示过“还在托盘里”
     pub told: bool,
+    /// 有新私信或被 @ 时提醒
+    pub notify: bool,
     pub recent: Vec<String>,
     /// 上次使用的账号
     pub uid: String,
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, tray: true, told: false, recent: vec![], uid: String::new() }
+        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, tray: true, told: false, notify: true, recent: vec![], uid: String::new() }
     }
 }
 

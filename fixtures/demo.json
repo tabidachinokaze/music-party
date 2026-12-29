@@ -1828,6 +1828,15 @@
      "imChatRoomMsgBody": {
       "msg": "那我把雨停之后排后面"
      }
+    },
+    {
+     "sendUid": 1102,
+     "nickname": "南桥",
+     "msgType": 0,
+     "sendTime": 1700000360000,
+     "imChatRoomMsgBody": {
+      "msg": "@北岸 下一首你来推 🎵"
+     }
     }
    ]
   },
@@ -1846,8 +1855,21 @@
   },
   "code": 200
  },
- "/api/listen/together/multi/landing/info/get": {"code": 200, "data": {"roomStatus": "AVAILABLE", "inviter": {"userId": 1102, "nickname": "南桥", "avatarUrl": ""}, "songData": {"name": "桥边的灯"}}},
-  "/api/listen/together/multi/room/create": {
+ "/api/listen/together/multi/landing/info/get": {
+  "code": 200,
+  "data": {
+   "roomStatus": "AVAILABLE",
+   "inviter": {
+    "userId": 1102,
+    "nickname": "南桥",
+    "avatarUrl": ""
+   },
+   "songData": {
+    "name": "桥边的灯"
+   }
+  }
+ },
+ "/api/listen/together/multi/room/create": {
   "data": {
    "success": true,
    "multiLtRoomSnapshot": {
@@ -1911,6 +1933,93 @@
   "data": {
    "result": true,
    "failedCode": 0
+  }
+ },
+ "/api/listen/together/multi/match/room/user/info": {
+  "code": 200,
+  "data": {
+   "multiLtRoomUserDTO": {
+    "userId": 1102,
+    "nickname": "南桥"
+   },
+   "songInfoVo": {
+    "songLists": [
+     {
+      "rcmdUid": 1102,
+      "nickname": "南桥",
+      "status": 0,
+      "songInfo": {
+       "resourceId": 4101,
+       "bizId": 7102,
+       "title": "桥边的灯",
+       "artistName": [
+        "纸飞机"
+       ],
+       "coverUrl": "",
+       "upCnt": 3,
+       "zanCnt": 0
+      }
+     },
+     {
+      "rcmdUid": 1102,
+      "nickname": "南桥",
+      "status": 1,
+      "songInfo": {
+       "resourceId": 4105,
+       "bizId": 7120,
+       "title": "沿河散步",
+       "artistName": [
+        "林间电台"
+       ],
+       "coverUrl": "",
+       "upCnt": 0,
+       "zanCnt": 4
+      }
+     },
+     {
+      "rcmdUid": 1102,
+      "nickname": "南桥",
+      "status": 2,
+      "songInfo": {
+       "resourceId": 4106,
+       "bizId": 7119,
+       "title": "晚风经过",
+       "artistName": [
+        "岛屿来信"
+       ],
+       "coverUrl": "",
+       "upCnt": 0,
+       "zanCnt": 2
+      }
+     },
+     {
+      "rcmdUid": 1102,
+      "nickname": "南桥",
+      "status": 1,
+      "songInfo": {
+       "resourceId": 4107,
+       "bizId": 7118,
+       "title": "雨停之后",
+       "artistName": [
+        "纸飞机"
+       ],
+       "coverUrl": "",
+       "upCnt": 0,
+       "zanCnt": 1
+      }
+     }
+    ],
+    "page": {
+     "more": true,
+     "cursor": "x"
+    }
+   }
+  }
+ },
+ "/api/social/emoji/groups": {
+  "code": 200,
+  "data": {
+   "emojiGroups": []
   }
  }
 }

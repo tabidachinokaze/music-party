@@ -1,5 +1,5 @@
-//! 接口自检。`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
-use music_party::core::{account, api::*, audio::Audio, live::{Live, feed, watch}, room::{Invite, Pace, Timeline}};
+//! 接口自检。`hello` 让 a 给 b 发一句，`unread` 看 b 的未读，配合界面测提醒；`dm` 让 b 接收私信通知、a 发一句，量多久收到，再清未读；`talk` 用 b 号私密房测表情、@ 和成员推歌记录，测完退房；`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
+use music_party::core::{account, api::*, audio::Audio, live::{Live, feed, watch}, notice, room::{Invite, Pace, Timeline}};
 use std::time::{Duration, Instant};
 
 fn say<T>(name: &str, r: &Res<T>, f: impl Fn(&T) -> String) -> bool {
@@ -77,6 +77,65 @@ async fn kept(a: &Api, b: &Api) {
     say("已离开", &b.room().await, |r| r.is_none().to_string());
 }
 
+async fn unread(a: &Api, b: &Api) {
+    say("b 对 a 的未读", &b.chats().await, |c| c.iter().find(|c| c.uid == a.me).map_or(0, |c| c.unread).to_string());
+}
+
+async fn dm(a: &Api, b: &Api) {
+    let start = Instant::now();
+    let mut f = notice::feed(b.clone());
+    let until = |s: u64| tokio::time::Instant::now() + Duration::from_secs(s);
+    let (end, mut sent) = (until(30), None);
+    loop {
+        match tokio::time::timeout_at(end, f.rx.recv()).await {
+            Ok(Some(notice::Notice::On)) => {
+                println!("PASS 通知已接上 {} 毫秒", start.elapsed().as_millis());
+                nap(1000).await;
+                sent = Some(Instant::now());
+                if !say("a 发给 b", &a.send_private(b.me, "测试一下提醒").await, |_| "成功".into()) {
+                    return;
+                }
+            }
+            Ok(Some(notice::Notice::News(who))) if sent.is_some() => {
+                println!("PASS 收到通知，来自 a {}，发出后 {} 毫秒", who == a.me, sent.unwrap().elapsed().as_millis());
+                break;
+            }
+            Ok(Some(n)) => println!("{n:?}"),
+            _ => {
+                println!("FAIL 30 秒内没有收到通知");
+                break;
+            }
+        }
+    }
+    say("b 的未读", &b.chats().await, |c| c.iter().find(|c| c.uid == a.me).map_or(0, |c| c.unread).to_string());
+    say("b 清未读", &b.read_chat(a.me).await, |_| "成功".into());
+}
+
+async fn talk(b: &Api) {
+    let groups = b.sticker_groups().await;
+    say("表情分组", &groups, |g| g.len().to_string());
+    let mut first = None;
+    for g in groups.iter().flatten().take(4) {
+        let l = b.stickers(g, "").await;
+        say("分组内容", &l, |(l, more)| format!("{} 个，还有更多 {}", l.len(), more.is_some()));
+        first = first.or(l.ok().and_then(|(l, _)| l.into_iter().next()));
+    }
+    if !matches!(b.room().await, Ok(None)) {
+        return println!("STOP b 已在房间或查不到状态");
+    }
+    let Ok(r) = b.create_room(442682, true).await else { return println!("FAIL 开房") };
+    say("推歌", &b.operate(&r.id, Op::Push, 442760, 0).await, |m| m.clone());
+    say("发 Unicode 表情", &b.say(&r.id, &r.chat_id, "晚上好 🎵", None).await, |_| "成功".into());
+    nap(1200).await;
+    if let Some(s) = &first {
+        say("发图片表情", &b.say(&r.id, &r.chat_id, &format!("[{}]", s.name), Some(s)).await, |_| "成功".into());
+    }
+    nap(1500).await;
+    say("聊天记录", &b.talks(&r.id).await, |t| format!("{} 条，带图 {}，表情文字完整 {}", t.len(), t.iter().filter(|t| t.sticker.is_some()).count(), t.iter().any(|t| t.text == "晚上好 🎵")));
+    say("成员推歌", &b.picks_by(&r.id, b.me, "").await, |(l, more)| format!("{} 首，待播 {}，还有更多 {}", l.len(), l.iter().filter(|p| p.1).count(), more.is_some()));
+    say("退房", &b.leave_room(&r.id).await, |_| "成功".into());
+}
+
 /// 只列字段名与数字，不显示文字内容
 fn shape(v: &serde_json::Value, deep: u8) -> String {
     use serde_json::Value as V;
@@ -110,7 +169,7 @@ async fn live(b: &Api) {
         say("推歌", &b.operate(&room.id, Op::Push, 442760, 0).await, |m| m.clone());
         nap(3000).await;
         at("聊天");
-        say("聊天", &b.say(&room.id, &room.chat_id, "晚上好").await.map(|_| ()), |_| "成功".into());
+        say("聊天", &b.say(&room.id, &room.chat_id, "晚上好", None).await.map(|_| ()), |_| "成功".into());
         nap(3000).await;
         at("切歌");
         let biz = room.now.as_ref().map_or((0, 0), |t| (t.song_id, t.biz_id));
@@ -299,7 +358,7 @@ async fn steps(b: &Api, id: &str, chat: &str, now: Option<Timeline>) -> Res<()> 
     nap(800).await;
     let q = b.queue(id).await?;
     println!("{} 待播里有推的歌，共 {} 首", if q.iter().any(|p| p.song_id == 442760) { "PASS" } else { "FAIL" }, q.len());
-    say("聊天", &b.say(id, chat, "测试").await, |_| "已发送".into());
+    say("聊天", &b.say(id, chat, "测试", None).await, |_| "已发送".into());
     let from = Instant::now();
     if !say("切歌", &b.operate(id, Op::Skip, one.song_id, again.biz_id).await, |m| m.clone()) {
         return Ok(());
@@ -326,6 +385,26 @@ fn main() {
         if has("open") || has("close") {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
             return hold(&Api::new(Some(b)), has("open")).await;
+        }
+        if has("hello") {
+            let find = |k: &str| accounts.iter().find(|a| a.0 == k).map(|(_, a)| Api::new(Some(a)));
+            let (Some(a), Some(b)) = (find("a"), find("b")) else { return println!("需要两个账号") };
+            say("a 发给 b", &a.send_private(b.me, "测试一下提醒").await, |_| "成功".into());
+            return unread(&a, &b).await;
+        }
+        if has("unread") {
+            let find = |k: &str| accounts.iter().find(|a| a.0 == k).map(|(_, a)| Api::new(Some(a)));
+            let (Some(a), Some(b)) = (find("a"), find("b")) else { return println!("需要两个账号") };
+            return unread(&a, &b).await;
+        }
+        if has("dm") {
+            let find = |k: &str| accounts.iter().find(|a| a.0 == k).map(|(_, a)| Api::new(Some(a)));
+            let (Some(a), Some(b)) = (find("a"), find("b")) else { return println!("需要两个账号") };
+            return dm(&a, &b).await;
+        }
+        if has("talk") {
+            let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
+            return talk(&Api::new(Some(b))).await;
         }
         if has("kept") {
             let find = |k: &str| accounts.iter().find(|a| a.0 == k).map(|(_, a)| Api::new(Some(a)));

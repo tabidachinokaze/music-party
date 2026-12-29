@@ -3,4 +3,5 @@ mod icons;
 mod pages;
 mod room_view;
 pub mod shell;
+mod talk;
 mod widgets;

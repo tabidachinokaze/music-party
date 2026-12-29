@@ -509,6 +509,7 @@ impl Shell {
                 let item = div().flex().flex_none().flex_col();
                 list = list.child(if m.mine { item.items_end().child(bubble(m.text.clone(), true)) } else { item.items_start().child(bubble(m.text.clone(), false)) });
             }
+            let faces = if self.smiling { Some(self.faces(false, cx).when(!phone, |d| d.max_w(px(380.)))) } else { None };
             let mut head = top();
             if phone {
                 head = head.child(tint(ic("dm-back", "back", "返回私信列表", c(INK))).on_click(cx.listener(|t, _, _, cx| {
@@ -523,8 +524,8 @@ impl Shell {
                 head = head.child(btn("dm-inv", if sent { "已邀请" } else { "邀请来听" }, Tone::Plain).when(sent, |d| d.opacity(0.5)).on_click(cx.listener(move |t, _, _, cx| t.invite(&q, cx))));
             }
             out = out.child(
-                div().flex_1().min_w_0().h_full().flex().flex_col().gap(px(10.)).child(head).child(list).child(
-                    div().flex().flex_none().items_center().gap(px(8.)).child(field(&self.dm.clone(), "私信内容")).child(ic("dm-send", "push", "发送", wt(1.)).size(px(46.)).bg(c(RIVER)).hover(|s| s.bg(c(LINK))).on_click(cx.listener(|t, _, w, cx| t.send_dm(w, cx)))),
+                div().flex_1().min_w_0().h_full().flex().flex_col().gap(px(10.)).child(head).child(list).children(faces).child(
+                    div().flex().flex_none().items_center().gap(px(8.)).child(self.smile(cx).size(px(46.))).child(field(&self.dm.clone(), "私信内容")).child(ic("dm-send", "push", "发送", wt(1.)).size(px(46.)).bg(c(RIVER)).hover(|s| s.bg(c(LINK))).on_click(cx.listener(|t, _, w, cx| t.send_dm(w, cx)))),
                 ),
             );
         } else if !phone {
@@ -574,6 +575,22 @@ impl Shell {
                 .child("关窗后留在托盘继续放")
                 .on_click(cx.listener(|t, _, _, cx| {
                     t.tray = !t.tray;
+                    cx.notify()
+                })),
+        ).child(
+            div()
+                .id("set-notify")
+                .role(Role::CheckBox)
+                .aria_label("有新私信或有人 @ 我时提醒")
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .h(px(44.))
+                .cursor_pointer()
+                .child(check(self.notify))
+                .child("有新私信或有人 @ 我时提醒")
+                .on_click(cx.listener(|t, _, _, cx| {
+                    t.notify = !t.notify;
                     cx.notify()
                 })),
         );

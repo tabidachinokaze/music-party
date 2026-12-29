@@ -4718,10 +4718,13 @@ name = "music-party"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
+ "flate2",
  "futures-util",
  "gpui-kit",
  "image",
  "ncm-api-rs",
+ "num-bigint 0.4.8",
  "qrcode",
  "rand 0.10.5",
  "raw-window-handle",

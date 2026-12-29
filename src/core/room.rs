@@ -257,6 +257,51 @@ pub struct Talk {
     pub time: u64,
     /// 推歌、互动、通告等系统类记录
     pub event: bool,
+    /// 附带的表情图片
+    pub sticker: Option<Sticker>,
+}
+
+/// 网易云的图片表情；编号可能很长，按文字保存
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sticker {
+    pub id: String,
+    pub group: String,
+    pub name: String,
+    pub url: String,
+    pub w: u64,
+    pub h: u64,
+    pub format: String,
+}
+impl Sticker {
+    /// 只接受网易云图片服务器上的图
+    pub fn parse(v: &Value) -> Option<Self> {
+        let inner = v.as_str().and_then(|s| serde_json::from_str::<Value>(s).ok());
+        let v = inner.as_ref().unwrap_or(v);
+        let url = text(&v["emojiImgUrl"]).replacen("http://", "https://", 1);
+        let host = url.strip_prefix("https://")?.split(['/', '?']).next()?;
+        if ![".music.126.net", ".127.net"].iter().any(|d| host.ends_with(d)) {
+            return None;
+        }
+        let some = |k: &str, or: &str| Some(text(&v[k])).filter(|s| !s.is_empty()).unwrap_or(or.into());
+        let side = |k: &str| match num(&v[k]) { 0 => 160, n => n.min(4096) };
+        Some(Self { id: some("emojiId", "0"), group: some("emojiGroupId", "0"), name: some("emojiName", "表情"), url, w: side("width"), h: side("height"), format: text(&v["format"]) })
+    }
+    pub fn json(&self) -> Value {
+        serde_json::json!({"emojiId": self.id, "emojiGroupId": self.group, "emojiName": self.name, "emojiImgUrl": self.url, "width": self.w, "height": self.h, "format": self.format})
+    }
+}
+
+/// 光标前正在输入的“@名字”：开始位置与已输入的部分。邮箱地址和写完的不算
+pub fn asking(text: &str, cursor: usize) -> Option<(usize, &str)> {
+    let head = text.get(..cursor)?;
+    let at = head.rfind('@')?;
+    let word = &head[at + 1..];
+    let glued = head[..at].chars().next_back().is_some_and(|c| c.is_ascii_alphanumeric() || "._%+-".contains(c));
+    (!glued && !word.contains(char::is_whitespace)).then_some((at, word))
+}
+/// 这句话有没有 @ 到这个名字
+pub fn mentions(text: &str, name: &str) -> bool {
+    !name.is_empty() && text.match_indices(&format!("@{name}")).any(|(i, m)| text[i + m.len()..].chars().next().is_none_or(char::is_whitespace))
 }
 
 /// 房间聊天记录，旧的在前
@@ -268,8 +313,9 @@ pub fn talks(v: &Value, me: u64) -> Vec<Talk> {
                 .filter(|r| r["onlyCanSeeUserIds"].as_array().is_none_or(|a| a.is_empty() || a.iter().any(|u| num(u) == me)))
                 .filter_map(|r| {
                     let b = &r["imChatRoomMsgBody"];
-                    let t = ["msg", "mainStateText", "text"].iter().map(|k| text(&b[*k])).find(|s| !s.is_empty())?;
-                    Some(Talk { uid: num(&r["sendUid"]), who: text(&r["nickname"]), text: t, time: num(&r["sendTime"]), event: num(&r["msgType"]) != 0 })
+                    let sticker = Sticker::parse(&r["emoji"]).or_else(|| Sticker::parse(&b["emoji"]));
+                    let t = ["msg", "mainStateText", "text"].iter().map(|k| text(&b[*k])).find(|s| !s.is_empty()).or_else(|| sticker.as_ref().map(|s| format!("[{}]", s.name)))?;
+                    Some(Talk { uid: num(&r["sendUid"]), who: text(&r["nickname"]), text: t, time: num(&r["sendTime"]), event: num(&r["msgType"]) != 0, sticker })
                 })
                 .collect()
         })
@@ -359,6 +405,27 @@ mod tests {
         r.queue = picks(&json!([{"songInfo": {"resourceId": 1, "bizId": 7101}}, {"songInfo": {"resourceId": "1", "bizId": "7102"}}]));
         r.apply(t(1, 7101, 0, now));
         assert_eq!(r.upcoming().map(|p| p.biz_id).collect::<Vec<_>>(), [7102]);
+    }
+
+    #[test]
+    fn mentioning() {
+        assert_eq!(asking("听 @小", "听 @小".len()), Some((4, "小")));
+        assert_eq!(asking("@", 1), Some((0, "")));
+        assert_eq!(asking("@小满 好", "@小满 好".len()), None);
+        assert_eq!(asking("a@b", 3), None);
+        assert_eq!(asking("@小满", 0), None);
+        assert!(mentions("@小满 来", "小满") && mentions("好 @小满", "小满"));
+        assert!(!mentions("@小满满 来", "小满") && !mentions("小满", "小满") && !mentions("@", ""));
+    }
+
+    #[test]
+    fn stickers() {
+        let v = json!({"emojiId": "9223372036854775801", "emojiGroupId": "-1", "emojiName": "灯", "emojiImgUrl": "http://p1.music.126.net/a.png", "width": 0});
+        let s = Sticker::parse(&v).unwrap();
+        assert_eq!((s.id.as_str(), s.url.as_str(), s.w), ("9223372036854775801", "https://p1.music.126.net/a.png", 160));
+        assert_eq!(Sticker::parse(&s.json()), Some(s));
+        assert_eq!(Sticker::parse(&json!({"emojiImgUrl": "https://music.126.net.evil.com/a"})), None);
+        assert_eq!(Sticker::parse(&Value::Null), None);
     }
 
     #[test]

@@ -95,6 +95,7 @@ impl Shell {
         let by = room.now.as_ref().map_or(0, |n| n.by_uid);
         for (i, m) in room.members.iter().filter(|m| !m.left).take(5).enumerate() {
             let (x, y) = at(-60. + 60. * i as f32);
+            let uid = m.uid;
             let face = self.face(&m.avatar, &m.name, seat - 6., cx);
             st = st.child(
                 div()
@@ -110,10 +111,9 @@ impl Shell {
                     .items_center()
                     .gap(px(4.))
                     .cursor_pointer()
-                    .on_click(cx.listener(|t, _, _, cx| {
-                        t.tab = Tab::People;
-                        t.drawer = true;
-                        cx.notify()
+                    .on_click(cx.listener(move |t, _, _, cx| {
+                        t.open_person(uid, cx);
+                        t.drawer = true
                     }))
                     .child(div().size(px(seat)).p(px(3.)).rounded_full().bg(c(if m.uid == by { LAMP } else { 0xFFFFFF })).shadow(shadow(6., 18., 0.22)).child(face))
                     .child(div().max_w_full().text_size(px(12.)).line_height(px(16.)).px(px(7.)).rounded_full().bg(wt(0.86)).font_weight(FontWeight::MEDIUM).truncate().child(m.name.clone())),
@@ -231,6 +231,8 @@ impl Shell {
         for (k, label) in tabs {
             bar = bar.child(tab(label, label, self.tab == k, 14.).on_click(cx.listener(move |t, _, _, cx| {
                 t.tab = k;
+                // 再点一次“成员”回到名单
+                t.person = None;
                 cx.notify()
             })));
         }
@@ -249,7 +251,7 @@ impl Shell {
             Tab::Queue => self.queue_tab(drawer, cx),
             Tab::Played => self.played_tab(drawer, cx),
             Tab::Chat => self.chat_tab(cx),
-            Tab::People => self.people_tab(cx),
+            Tab::People => self.people_tab(drawer, cx),
         };
         div().size_full().flex().flex_col().gap(px(6.)).child(head).child(body).into_any_element()
     }
@@ -324,63 +326,39 @@ impl Shell {
         div().flex_1().min_h_0().mx(px(-6.)).child(rows)
     }
 
-    fn chat_tab(&mut self, cx: &mut Context<Self>) -> Div {
-        let me = self.api.me;
-        let mut list = div().id("chat").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.chat_scroll).flex().flex_col().gap(px(12.)).pt(px(8.));
-        if self.talks.is_empty() {
-            list = list.child(sub("还没有人说话，来打个招呼"));
+    fn people_tab(&mut self, drawer: bool, cx: &mut Context<Self>) -> Div {
+        if let Some(d) = self.person_view(drawer, cx) {
+            return d;
         }
-        for t in &self.talks {
-            let item = div().flex().flex_none().flex_col().gap(px(3.));
-            list = list.child(if t.event {
-                item.items_center().child(tag(t.text.clone()).max_w_full().truncate())
-            } else if t.uid == me {
-                item.items_end().child(bubble(t.text.clone(), true))
-            } else {
-                item.items_start().child(tiny(t.who.clone())).child(bubble(t.text.clone(), false))
-            });
-        }
-        div().flex().flex_col().flex_1().min_h_0().gap(px(10.)).child(list).child(
-            div().flex().flex_none().items_center().gap(px(8.)).child(field(&self.say.clone(), "聊天内容")).child(ic("send", "push", "发送", wt(1.)).bg(c(RIVER)).hover(|s| s.bg(c(LINK))).on_click(cx.listener(|t, _, w, cx| t.send_room(w, cx)))),
-        )
-    }
-
-    fn people_tab(&mut self, cx: &mut Context<Self>) -> Div {
         let (list, owner) = self.room.as_ref().map(|r| (r.members.clone(), r.owner)).unwrap_or_default();
         let mut rows = div().id("people").size_full().overflow_y_scroll().px(px(6.)).pt(px(8.));
         for (i, m) in list.into_iter().enumerate() {
             let face = self.face(&m.avatar, &m.name, 40., cx);
-            let mut note = vec![];
-            if m.left { note.push("已离开".to_string()) }
-            if m.uid == owner { note.push("房主".into()) }
-            note.push(if m.pushed > 0 { format!("推了 {} 首", m.pushed) } else { "还没推歌".into() });
-            if m.likes > 0 { note.push(format!("收到 {} 次点亮", m.likes)) }
-            let mut r = row(("m", i)).when(m.left, |d| d.opacity(0.7)).child(face).child(pair(m.name.clone(), note.join("，")));
-            if m.uid != self.api.me {
-                let chat = crate::core::model::Chat { uid: m.uid, who: m.name.clone(), avatar: m.avatar.clone(), ..Default::default() };
-                r = r.child(tint(ic(("dm", i), "talk", format!("给{}发私信", m.name), c(INK))).on_click(cx.listener(move |t, _, _, cx| {
-                    t.go(Page::Messages, cx);
-                    t.open_chat(chat.clone(), cx)
-                })));
-            }
+            let uid = m.uid;
+            let r = row(("m", i)).cursor_pointer().when(m.left, |d| d.opacity(0.7)).child(face).child(pair(m.name.clone(), Self::about(&m, owner))).children(self.dm_btn(("dm", i), &m, cx)).on_click(cx.listener(move |t, _, _, cx| t.open_person(uid, cx)));
             rows = rows.child(r);
         }
         div().flex_1().min_h_0().mx(px(-6.)).child(rows)
     }
 
     fn lobby(&mut self, fit: Fit, cx: &mut Context<Self>) -> AnyElement {
-        let songs: Vec<_> = self.daily.iter().filter(|s| !s.dead).take(5).cloned().collect();
-        let chosen = self.seed.clone().or_else(|| songs.first().cloned());
+        let all: Vec<_> = self.seeds.as_ref().unwrap_or(&self.daily).iter().filter(|s| !s.dead).cloned().collect();
+        let chosen = self.seed.clone().or_else(|| self.daily.iter().find(|s| !s.dead).cloned());
+        let (total, searched) = (all.len(), self.seeds.is_some());
+        let songs: Vec<_> = all.into_iter().skip(self.seed_at).take(5).collect();
         let art_w = if fit.two() { 200. } else if fit.full() { 260. } else { 236. };
         let gap = if fit.full() { 56. } else if fit.two() { 36. } else { 44. };
         let right = if fit.phone() { fit.inner } else { fit.inner - art_w - gap };
         let cell = if fit.phone() { 8. } else { 24. };
         let w = ((right - cell * 4.) / 5. - 0.01).min(190.);
-        let mut picks = div().flex().gap(px(cell));
+        let mut picks = div().flex().gap(px(cell)).min_h(px(w + 48.));
+        if songs.is_empty() {
+            picks = picks.child(sub(if self.seed_busy { "正在找…" } else if searched { "没有找到，换个词试试" } else { "正在取今天的推荐…" }));
+        }
         for (i, s) in songs.into_iter().enumerate() {
             let on = chosen.as_ref().is_some_and(|c| c.id == s.id);
             let art = self.cov(&s.cover, &s.name, w, 20., cx);
-            let name = s.name.clone();
+            let (name, artist) = (s.name.clone(), s.artist.clone());
             picks = picks.child(
                 div()
                     .id(("seed", i))
@@ -391,6 +369,7 @@ impl Shell {
                     .cursor_pointer()
                     .child(div().relative().child(art).when(on, |d| d.child(div().absolute().inset_0().rounded(px(20.)).border_4().border_color(c(RIVER)))))
                     .child(div().mt(px(8.)).text_size(px(13.)).font_weight(FontWeight::MEDIUM).truncate().child(name))
+                    .child(tiny(artist))
                     .on_click(cx.listener(move |t, _, _, cx| {
                         t.seed = Some(s.clone());
                         cx.notify()
@@ -411,7 +390,7 @@ impl Shell {
             _ => None,
         };
         // 两栏内容一样高，切换时标题不会上下跳
-        let mut body = div().flex().flex_col().items_start().gap(px(20.)).min_h(px(w + 146.));
+        let mut body = div().flex().flex_col().items_start().gap(px(20.)).min_h(px(w + 230.));
         if joining {
             let note = match &self.invite_in {
                 None => div().child(sub("粘贴后会先看看是谁的房间、在放什么，不会直接加入。")),
@@ -447,7 +426,20 @@ impl Shell {
                     t.open_room = !t.open_room;
                     cx.notify()
                 }));
+            let find = div()
+                .flex()
+                .w_full()
+                .items_center()
+                .gap(px(16.))
+                .child(field(&self.seed_in.clone(), "搜第一首歌").max_w(px(420.)))
+                .when(total > 5, |d| {
+                    d.child(txt("seed-next", "换一批").on_click(cx.listener(move |t, _, _, cx| {
+                        t.seed_at = if t.seed_at + 5 < total { t.seed_at + 5 } else { 0 };
+                        cx.notify()
+                    })))
+                });
             body = body
+                .child(find)
                 .child(picks)
                 .child(
                     div()
@@ -461,7 +453,7 @@ impl Shell {
                 )
                 .child(sub(if open { "好友可以用邀请进来，喜欢同类歌的陌生人也可能被匹配进来。" } else { "只有拿到邀请的好友能进来。" }));
         }
-        let hint = if joining { "把朋友发来的多人一起听邀请贴在这里。" } else { "先挑一首歌，它会是房间里的第一首。" };
+        let hint = if joining { "把朋友发来的多人一起听邀请贴在这里。" } else { "先挑一首歌，它会是房间里的第一首。没有合适的就搜一首。" };
         let col = div()
             .flex_1()
             .min_w_0()

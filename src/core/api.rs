@@ -3,7 +3,7 @@
 use super::{
     account::Account,
     model::*,
-    room::{self, Member, Pick, Room, Talk, Timeline},
+    room::{self, Member, Pick, Room, Sticker, Talk, Timeline},
 };
 use ncm_api_rs::{ApiClient, CryptoType, RequestOption};
 use serde_json::{Value, json};
@@ -404,6 +404,34 @@ impl Api {
         let get = |k: &str| v["data"][k].as_str().filter(|s| !s.is_empty()).map(String::from);
         get("accId").zip(get("token")).ok_or(Error::Unknown("没有取得聊天室凭据".into()))
     }
+    /// 私信通知的账号与凭据，只用于连接
+    pub(super) async fn notice_token(&self) -> Res<(String, String)> {
+        let v = self.call("/api/middle/im/token/get", json!({"bizTag": "platform"})).await?;
+        let get = |k: &str| v["data"][k].as_str().filter(|s| !s.is_empty()).map(String::from);
+        get("accId").zip(get("token")).ok_or(Error::Unknown("没有取得通知凭据".into()))
+    }
+    /// 一个人在这间房推的歌，新的在前；第二项表示还在排队。返回下一页的位置
+    pub async fn picks_by(&self, id: &str, uid: u64, cursor: &str) -> Res<(Vec<(Pick, bool)>, Option<String>)> {
+        let v = self.call(&format!("{MULTI}match/room/user/info"), json!({"roomId": id, "userId": uid.to_string(), "page": json!({"size": 50, "cursor": cursor}).to_string()})).await?;
+        let s = &v["data"]["songInfoVo"];
+        let waits = s["songLists"].as_array().map(|l| l.iter().map(|x| x["status"].as_i64() == Some(0)).collect::<Vec<_>>()).unwrap_or_default();
+        let next = text(&s["page"]["cursor"]);
+        let more = s["page"]["more"].as_bool() == Some(true) && !next.is_empty() && next != cursor;
+        Ok((room::picks(&s["songLists"]).into_iter().zip(waits).collect(), more.then_some(next)))
+    }
+    /// 能在房间里发的表情分组
+    pub async fn sticker_groups(&self) -> Res<Vec<String>> {
+        let v = self.call("/api/social/emoji/groups", json!({"resourceType": 3})).await?;
+        Ok(v["data"]["emojiGroups"].as_array().map(|l| l.iter().map(|g| text(&g["id"])).filter(|s| !s.is_empty()).collect()).unwrap_or_default())
+    }
+    pub async fn stickers(&self, group: &str, cursor: &str) -> Res<(Vec<Sticker>, Option<String>)> {
+        let v = self.call("/api/social/emoji/groups/detail/page", json!({"emojiGroupId": group, "cursor": cursor, "size": 10})).await?;
+        let d = &v["data"];
+        let list = d["emojis"].as_array().map(|l| l.iter().filter(|e| e["enable"].as_bool() != Some(false) && e["disabled"].as_bool() != Some(true)).filter_map(Sticker::parse).collect()).unwrap_or_default();
+        let next = text(&d["page"]["cursor"]);
+        let more = d["page"]["more"].as_bool() == Some(true) && !next.is_empty() && next != cursor;
+        Ok((list, more.then_some(next)))
+    }
     pub async fn queue(&self, id: &str) -> Res<Vec<Pick>> {
         let v = self.call(&format!("{MULTI}match/wait/song/list"), json!({"roomId": id, "page": page(40)})).await?;
         Ok(room::picks(&v["data"]["songLists"]))
@@ -467,8 +495,12 @@ impl Api {
         let v = self.call(&format!("{MULTI}match/msg/history"), json!({"roomId": id, "direction": 0, "page": "{\"size\":40}"})).await?;
         Ok(room::talks(&v["data"]["records"], self.me))
     }
-    pub async fn say(&self, id: &str, chat_id: &str, msg: &str) -> Res<()> {
-        let ext = json!({"bizType": "listenTogether", "ltType": "MULTI_MATCH_SONG", "roomId": id}).to_string();
+    pub async fn say(&self, id: &str, chat_id: &str, msg: &str, sticker: Option<&Sticker>) -> Res<()> {
+        let mut ext = json!({"bizType": "listenTogether", "ltType": "MULTI_MATCH_SONG", "roomId": id});
+        if let Some(s) = sticker {
+            ext["emoji"] = s.json()
+        }
+        let ext = ext.to_string();
         let v = self.call("/api/middle/im/chatroom/send", json!({"chatroomId": chat_id, "msgType": 0, "clientExt": ext, "msgBody": json!({"msg": msg, "msgType": 0}).to_string()})).await?;
         if v["data"]["result"].as_bool() == Some(false) { Err(Error::Denied("这条消息没有发出去".into())) } else { Ok(()) }
     }
@@ -634,7 +666,9 @@ mod tests {
             assert_eq!((r.online, r.owner, r.private, r.now.unwrap().biz_id), (5, 1101, true, 7101));
             assert_eq!(a.queue("room_demo").await.unwrap()[1].ups, 3);
             assert_eq!(a.members("room_demo").await.unwrap().len(), 6);
-            assert_eq!(a.talks("room_demo").await.unwrap().len(), 5);
+            assert_eq!(a.talks("room_demo").await.unwrap().len(), 6);
+            let (l, more) = a.picks_by("room_demo", 1102, "").await.unwrap();
+            assert_eq!((l.len(), l[0].1, l[1].1, more.as_deref()), (4, true, false, Some("x")));
             assert_eq!(a.history(1102).await.unwrap().iter().filter(|m| m.mine).count(), 1);
             assert_eq!(a.operate("room_demo", Op::Push, 1, 0).await, Ok(String::new()));
             assert!(matches!(a.song_url(1, "exhigh").await, Err(Error::Denied(_))));

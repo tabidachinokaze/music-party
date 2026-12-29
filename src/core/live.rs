@@ -29,21 +29,21 @@ pub enum Live {
 }
 
 /// 在后台接收，结果从通道取；丢掉返回值就断开。
-pub struct Feed {
-    pub rx: UnboundedReceiver<Live>,
-    job: tokio::task::JoinHandle<()>,
+pub struct Feed<T> {
+    pub rx: UnboundedReceiver<T>,
+    pub(super) job: tokio::task::JoinHandle<()>,
 }
-impl Drop for Feed {
+impl<T> Drop for Feed<T> {
     fn drop(&mut self) {
         self.job.abort()
     }
 }
-pub fn feed(api: Api, chat_id: String) -> Feed {
+pub fn feed(api: Api, chat_id: String) -> Feed<Live> {
     let (tx, rx) = unbounded_channel();
     Feed { rx, job: runtime().spawn(async move { watch(&api, &chat_id, |l| tx.send(l).is_ok()).await }) }
 }
 
-enum End {
+pub(super) enum End {
     /// 可以重连
     Lost(String),
     /// 被服务器拒绝或顶下线，不再重连，以免互相顶

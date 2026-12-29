@@ -1,0 +1,401 @@
+//! 聊天输入：表情面板、@ 候选，房间聊天与私信共用；以及某个人推过的歌。
+use super::{room_view::bubble, shell::*, widgets::*};
+use crate::core::{
+    api::Op,
+    room::{Member, Pick, Sticker, Talk, asking, mentions},
+};
+use gpui_kit::component::input::{Escape, InputState, MoveDown, MoveUp};
+use gpui_kit::{prelude::*, *};
+use std::ops::Range;
+
+const FACES: &str = "😀 😄 😁 😂 🥹 😊 😍 🥰 😘 😎 🥳 🤩 🤔 🫡 🥲 😭 😮 😴 🙃 🤗 👍 👏 🙌 🤝 🫶 ❤️ 💙 💖 💔 🔥 ✨ 🎵 🎶 🎧 🎤 🎸 🎹 🥁 🌙 ☀️ 🌈 🌸 🍀 ☕ 🍻 🎉 💯 ✅";
+
+/// 网易云的图片表情，第一次打开时才取
+#[derive(Default)]
+pub struct Stickers {
+    pub list: Vec<Sticker>,
+    /// 还没取的分组与页
+    todo: Vec<(String, String)>,
+    pub busy: bool,
+    asked: bool,
+}
+
+/// 正在看谁推的歌
+pub struct Person {
+    pub uid: u64,
+    pub picks: Vec<(Pick, bool)>,
+    pub more: Option<String>,
+    pub busy: bool,
+    /// 读取时这个人的推歌数，变了就重读
+    pub pushed: u64,
+}
+
+impl Shell {
+    // —— 表情 ——
+
+    fn insert(input: &Entity<InputState>, at: Option<Range<usize>>, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        input.update(cx, |s, cx| {
+            if let Some(r) = at {
+                s.set_selected_range(r, cx)
+            }
+            s.replace(text, window, cx);
+            s.focus(window, cx)
+        })
+    }
+
+    fn more_stickers(&mut self, cx: &mut Context<Self>) {
+        if self.stickers.busy {
+            return;
+        }
+        let a = self.api.clone();
+        if !self.stickers.asked {
+            (self.stickers.asked, self.stickers.busy) = (true, true);
+            return self.run(cx, async move { a.sticker_groups().await }, |t, r, cx| {
+                t.stickers.busy = false;
+                match r {
+                    Ok(g) => {
+                        t.stickers.todo = g.into_iter().rev().map(|g| (g, String::new())).collect();
+                        t.more_stickers(cx)
+                    }
+                    Err(e) => {
+                        t.stickers.asked = false;
+                        t.fail(e, cx)
+                    }
+                }
+            });
+        }
+        let Some((group, cursor)) = self.stickers.todo.pop() else { return };
+        self.stickers.busy = true;
+        self.run(cx, async move { (a.stickers(&group, &cursor).await, group, cursor) }, |t, (r, group, cursor), cx| {
+            t.stickers.busy = false;
+            match r {
+                Ok((l, more)) => {
+                    let had = t.stickers.list.len();
+                    t.stickers.list.extend(l);
+                    t.stickers.todo.extend(more.map(|c| (group, c)));
+                    // 空分组接着取下一组；至少凑满一屏
+                    if t.stickers.list.len() == had || t.stickers.list.len() < 20 {
+                        t.more_stickers(cx)
+                    }
+                }
+                Err(e) => {
+                    t.stickers.todo.push((group, cursor));
+                    t.fail(e, cx)
+                }
+            }
+        })
+    }
+
+    /// 表情按钮，放在输入框左边
+    pub fn smile(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let on = self.smiling;
+        tint(ic("smile", "smile", if on { "收起表情" } else { "表情" }, c(if on { RIVER } else { INK }))).when(on, |d| d.bg(ca(RIVER, 0.16))).on_click(cx.listener(|t, _, _, cx| {
+            t.smiling = !t.smiling;
+            // 面板占了位置，仍要看得到最新一条
+            t.chat_scroll.scroll_to_bottom();
+            t.dm_scroll.scroll_to_bottom();
+            cx.notify()
+        }))
+    }
+
+    /// 表情面板，占用输入框上方的位置。图片表情只能在房间里发。
+    pub fn faces(&mut self, room: bool, cx: &mut Context<Self>) -> Div {
+        let mine = room && self.sticky;
+        let mut body = div().id("faces").flex_1().min_h_0().overflow_y_scroll();
+        if mine {
+            let mut g = div().grid().grid_cols(4).gap(px(6.));
+            for (i, s) in self.stickers.list.clone().into_iter().enumerate() {
+                let art = self.sticker_img(&s, 60., cx);
+                g = g.child(div().id(("sticker", i)).role(Role::Button).aria_label(format!("发送{}", s.name)).h(px(68.)).flex().items_center().justify_center().rounded(px(12.)).cursor_pointer().hover(|s| s.bg(ca(RIVER, 0.11))).child(art).on_click(cx.listener(move |t, _, _, cx| t.send_sticker(s.clone(), cx))));
+            }
+            body = body.child(g);
+            if self.stickers.busy {
+                body = body.child(sub("正在取表情…"));
+            } else if !self.stickers.todo.is_empty() {
+                body = body.child(div().flex().child(txt("sticker-more", "更多").on_click(cx.listener(|t, _, _, cx| {
+                    t.more_stickers(cx);
+                    cx.notify()
+                }))));
+            } else if self.stickers.list.is_empty() {
+                body = body.child(sub("这个账号还没有能用的图片表情"));
+            }
+        } else {
+            let mut g = div().grid().grid_cols(8);
+            for (i, f) in FACES.split(' ').enumerate() {
+                g = g.child(div().id(("face", i)).role(Role::Button).aria_label(f).h(px(36.)).flex().items_center().justify_center().rounded(px(10.)).text_size(px(21.)).cursor_pointer().hover(|s| s.bg(ca(RIVER, 0.11))).child(f).on_click(cx.listener(move |t, _, w, cx| {
+                    let input = if room { t.say.clone() } else { t.dm.clone() };
+                    Self::insert(&input, None, f.into(), w, cx)
+                })));
+            }
+            body = body.child(g);
+        }
+        let mut out = div().flex().flex_none().flex_col().w_full().h(px(200.)).px(px(12.)).pb(px(8.)).rounded(px(18.)).bg(wt(0.6)).when(!room, |d| d.pt(px(8.)));
+        if room {
+            let mut bar = div().flex().flex_none().gap(px(24.)).px(px(6.));
+            for (label, k) in [("表情", false), ("图片表情", true)] {
+                bar = bar.child(tab(label, label, mine == k, 13.).on_click(cx.listener(move |t, _, _, cx| {
+                    t.sticky = k;
+                    if k && !t.stickers.asked {
+                        t.more_stickers(cx)
+                    }
+                    cx.notify()
+                })));
+            }
+            out = out.child(bar);
+        }
+        out.child(body)
+    }
+
+    /// 图片表情，按原比例放进边长 `side` 的框里
+    fn sticker_img(&mut self, s: &Sticker, side: f32, cx: &mut Context<Self>) -> AnyElement {
+        let k = side / s.w.max(s.h).max(1) as f32;
+        let (w, h) = (s.w as f32 * k, s.h as f32 * k);
+        match self.cover(&s.url, 240, cx) {
+            Some(p) => img(p).w(px(w)).h(px(h)).flex_none().rounded(px(10.)).object_fit(ObjectFit::Contain).into_any_element(),
+            None => div().w(px(w)).h(px(h)).flex_none().rounded(px(10.)).bg(ca(RIVER, 0.08)).into_any_element(),
+        }
+    }
+
+    fn send_sticker(&mut self, s: Sticker, cx: &mut Context<Self>) {
+        let Some((id, chat)) = self.room.as_ref().map(|r| (r.id.clone(), r.chat_id.clone())) else { return };
+        // 连点只发一次
+        if !self.busy.insert("sticker".into()) {
+            return;
+        }
+        self.smiling = false;
+        let a = self.api.clone();
+        self.run(cx, async move { a.say(&id, &chat, &format!("[{}]", s.name), Some(&s)).await }, |t, r, cx| {
+            t.busy.remove("sticker");
+            if let Err(e) = r {
+                t.fail(e, cx)
+            }
+            t.refresh_room(cx)
+        });
+        cx.notify()
+    }
+
+    // —— @ ——
+
+    /// 正在输入的 @ 与可选的人
+    fn asked(&self, cx: &App) -> Option<(Range<usize>, Vec<Member>)> {
+        if self.at_off {
+            return None;
+        }
+        let s = self.say.read(cx);
+        let (text, cur) = (s.value(), s.cursor());
+        let (at, word) = asking(&text, cur)?;
+        let word = word.to_lowercase();
+        let who: Vec<_> = self.room.as_ref()?.members.iter().filter(|m| !m.left && m.uid != self.api.me && m.name.to_lowercase().contains(&word)).take(4).cloned().collect();
+        (!who.is_empty()).then_some((at..cur, who))
+    }
+    /// 选中候选；没有候选时返回 false
+    pub fn take_at(&mut self, i: Option<usize>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((range, who)) = self.asked(cx) else { return false };
+        let m = &who[i.unwrap_or(self.at_pick).min(who.len() - 1)];
+        Self::insert(&self.say.clone(), Some(range), format!("@{} ", m.name.trim()), window, cx);
+        true
+    }
+    pub fn at_changed(&mut self, cx: &mut Context<Self>) {
+        (self.at_pick, self.at_off) = (0, false);
+        if self.asked(cx).is_some() {
+            self.chat_scroll.scroll_to_bottom()
+        }
+        cx.notify()
+    }
+    fn at_list(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+        let (_, who) = self.asked(cx)?;
+        let mut out = div().flex().flex_none().flex_col().p(px(6.)).rounded(px(18.)).bg(wt(0.6));
+        let on = self.at_pick.min(who.len() - 1);
+        for (i, m) in who.into_iter().enumerate() {
+            let face = self.face(&m.avatar, &m.name, 28., cx);
+            out = out.child(div().id(("at", i)).role(Role::Button).aria_label(format!("提到{}", m.name)).flex().items_center().gap(px(10.)).h(px(40.)).px(px(8.)).rounded(px(12.)).cursor_pointer().when(i == on, |d| d.bg(ca(RIVER, 0.12))).hover(|s| s.bg(ca(RIVER, 0.12))).child(face).child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(m.name.clone())).on_click(cx.listener(move |t, _, w, cx| {
+                t.take_at(Some(i), w, cx);
+            })));
+        }
+        Some(out)
+    }
+    pub fn my_name(&self) -> &str {
+        self.acc.as_ref().map_or("", |a| a.nickname.as_str())
+    }
+
+    // —— 房间聊天 ——
+
+    pub fn chat_tab(&mut self, cx: &mut Context<Self>) -> Div {
+        let (me, name) = (self.api.me, self.my_name().to_string());
+        let mut list = div().id("chat").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.chat_scroll).flex().flex_col().gap(px(12.)).pt(px(8.));
+        if self.talks.is_empty() {
+            list = list.child(sub("还没有人说话，来打个招呼"));
+        }
+        for (i, t) in self.talks.clone().into_iter().enumerate() {
+            let item = div().flex().flex_none().flex_col().gap(px(3.));
+            let mine = t.uid == me;
+            if t.event {
+                list = list.child(item.items_center().child(tag(t.text).max_w_full().truncate()));
+                continue;
+            }
+            let said = match &t.sticker {
+                Some(s) => div().child(self.sticker_img(s, 110., cx)),
+                None if !mine && mentions(&t.text, &name) => bubble(t.text.clone(), false).bg(c(LAMP)).text_color(c(LAMP_INK)),
+                None => bubble(t.text.clone(), mine),
+            };
+            list = list.child(if mine {
+                item.items_end().child(said)
+            } else {
+                let who = t.who.clone();
+                let name = div().id(("say-at", i)).role(Role::Button).aria_label(format!("提到{who}")).max_w_full().cursor_pointer().hover(|s| s.underline()).child(tiny(who.clone()));
+                item.items_start()
+                    .child(name.on_click(cx.listener(move |t, _, w, cx| Self::insert(&t.say.clone(), None, format!("@{} ", who.trim()), w, cx))))
+                    .child(said)
+            });
+        }
+        let at = self.at_list(cx);
+        let faces = if self.smiling && at.is_none() { Some(self.faces(true, cx)) } else { None };
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .gap(px(10.))
+            .capture_action(cx.listener(|t, _: &MoveUp, _, cx| t.at_move(-1, cx)))
+            .capture_action(cx.listener(|t, _: &MoveDown, _, cx| t.at_move(1, cx)))
+            .capture_action(cx.listener(|t, _: &Escape, _, cx| {
+                if t.smiling || t.asked(cx).is_some() {
+                    (t.smiling, t.at_off) = (false, true);
+                    cx.stop_propagation();
+                    cx.notify()
+                }
+            }))
+            .child(list)
+            .children(at)
+            .children(faces)
+            .child(
+                div().flex().flex_none().items_center().gap(px(8.)).child(self.smile(cx)).child(field(&self.say.clone(), "聊天内容")).child(ic("send", "push", "发送", wt(1.)).bg(c(RIVER)).hover(|s| s.bg(c(LINK))).on_click(cx.listener(|t, _, w, cx| t.send_room(w, cx)))),
+            )
+    }
+    fn at_move(&mut self, by: isize, cx: &mut Context<Self>) {
+        if let Some((_, who)) = self.asked(cx) {
+            self.at_pick = (self.at_pick.min(who.len() - 1) as isize + by).rem_euclid(who.len() as isize) as usize;
+            cx.stop_propagation();
+            cx.notify()
+        }
+    }
+    /// 一句话的简短样子，用在提醒和面板外
+    pub fn brief(t: &Talk) -> String {
+        t.text.chars().take(60).collect()
+    }
+
+    // —— 某个人推的歌 ——
+
+    pub fn open_person(&mut self, uid: u64, cx: &mut Context<Self>) {
+        let pushed = self.room.as_ref().and_then(|r| r.members.iter().find(|m| m.uid == uid)).map_or(0, |m| m.pushed);
+        self.tab = Tab::People;
+        self.person = Some(Person { uid, picks: vec![], more: None, busy: false, pushed });
+        self.load_person(None, cx);
+        cx.notify()
+    }
+    /// 有人推了新歌时，正在看的那个人重新读一次
+    pub fn check_person(&mut self, cx: &mut Context<Self>) {
+        let Some(p) = &mut self.person else { return };
+        let Some(n) = self.room.as_ref().and_then(|r| r.members.iter().find(|m| m.uid == p.uid)).map(|m| m.pushed) else { return };
+        if n != p.pushed && !p.busy {
+            p.pushed = n;
+            self.load_person(None, cx)
+        }
+    }
+    fn load_person(&mut self, cursor: Option<String>, cx: &mut Context<Self>) {
+        let (Some(p), Some(room)) = (&mut self.person, &self.room) else { return };
+        if p.busy {
+            return;
+        }
+        p.busy = true;
+        let (a, id, uid) = (self.api.clone(), room.id.clone(), p.uid);
+        let at = cursor.clone().unwrap_or_default();
+        self.run(cx, async move { a.picks_by(&id, uid, &at).await }, move |t, r, cx| {
+            let Some(p) = t.person.as_mut().filter(|p| p.uid == uid) else { return };
+            p.busy = false;
+            match r {
+                Ok((l, more)) => {
+                    if cursor.is_none() {
+                        p.picks.clear()
+                    }
+                    l.into_iter().for_each(|x| if !p.picks.iter().any(|y| y.0.biz_id == x.0.biz_id) { p.picks.push(x) });
+                    p.more = more
+                }
+                Err(e) => t.fail(e, cx),
+            }
+        })
+    }
+
+    pub fn person_view(&mut self, drawer: bool, cx: &mut Context<Self>) -> Option<Div> {
+        let p = self.person.as_ref()?;
+        let (uid, picks, more, busy) = (p.uid, p.picks.clone(), p.more.clone(), p.busy);
+        let room = self.room.as_ref()?;
+        let m = room.members.iter().find(|m| m.uid == uid)?.clone();
+        let (owner, playing) = (room.owner, room.now.as_ref().map_or(0, |n| n.biz_id));
+        // 头像、名字与下面的封面、歌名对齐
+        let face = self.face(&m.avatar, &m.name, 44., cx);
+        let head = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(12.))
+            .h(px(52.))
+            .mt(px(8.))
+            .child(face)
+            .child(pair(m.name.clone(), Self::about(&m, owner)))
+            .child(div().flex().flex_none().gap(px(8.)).children(self.dm_btn("person-dm", &m, cx)).child(tint(ic("person-back", "x", "返回成员", c(INK))).on_click(cx.listener(|t, _, _, cx| {
+                t.person = None;
+                cx.notify()
+            }))));
+        let mut rows = div().id("person").flex_1().min_h_0().overflow_y_scroll().mx(px(-6.)).px(px(6.));
+        for (wait, label) in [(true, "还在排队"), (false, "放过的")] {
+            let part: Vec<_> = picks.iter().filter(|x| x.1 == wait).map(|x| x.0.clone()).collect();
+            if part.is_empty() {
+                continue;
+            }
+            rows = rows.child(div().pt(px(8.)).child(sub(label)));
+            for p in part {
+                let art = self.cov(&p.cover, &p.title, 44., 12., cx);
+                let note = if p.biz_id == playing { format!("{}，正在放", p.artist) } else { p.artist.clone() };
+                let key = p.biz_id;
+                let act = if wait && playing != key {
+                    let q = p.clone();
+                    tint(ic(("who-up", key), "top", format!("顶《{}》，已有 {} 次", p.title, p.ups), c(if p.upped { 0x8A4A12 } else { INK }))).children(count(p.ups, RIVER, drawer)).on_click(cx.listener(move |t, _, _, cx| if q.upped { t.tell("已经顶过这首了", cx) } else { t.on_pick(Op::Up, &q, cx) }))
+                } else {
+                    hidden(ic(("who-push", key), "plus", format!("推《{}》", p.title), c(INK)), drawer).on_click(cx.listener(move |t, _, _, cx| t.operate(Op::Push, p.song_id, 0, cx)))
+                };
+                rows = rows.child(row(("who", key)).child(art).child(pair(p.title.clone(), note)).child(act));
+            }
+        }
+        if busy && picks.is_empty() {
+            rows = rows.child(div().pt(px(8.)).child(sub("正在取…")));
+        } else if picks.is_empty() {
+            rows = rows.child(div().pt(px(8.)).child(sub("在这间房还没推过歌")));
+        }
+        if let Some(at) = more {
+            rows = rows.child(div().flex().child(txt("who-more", if busy { "正在取…" } else { "更早的" }).on_click(cx.listener(move |t, _, _, cx| {
+                t.load_person(Some(at.clone()), cx);
+                cx.notify()
+            }))));
+        }
+        Some(div().flex().flex_col().flex_1().min_h_0().child(head).child(rows))
+    }
+    pub fn about(m: &Member, owner: u64) -> String {
+        let mut note = vec![];
+        if m.left { note.push("已离开".to_string()) }
+        if m.uid == owner { note.push("房主".into()) }
+        note.push(if m.pushed > 0 { format!("推了 {} 首", m.pushed) } else { "还没推歌".into() });
+        if m.likes > 0 { note.push(format!("收到 {} 次点亮", m.likes)) }
+        note.join("，")
+    }
+    pub fn dm_btn(&self, id: impl Into<ElementId>, m: &Member, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let chat = crate::core::model::Chat { uid: m.uid, who: m.name.clone(), avatar: m.avatar.clone(), ..Default::default() };
+        (m.uid != self.api.me).then(|| {
+            tint(ic(id, "talk", format!("给{}发私信", m.name), c(INK))).on_click(cx.listener(move |t, _, _, cx| {
+                cx.stop_propagation();
+                t.go(Page::Messages, cx);
+                t.open_chat(chat.clone(), cx)
+            }))
+        })
+    }
+}

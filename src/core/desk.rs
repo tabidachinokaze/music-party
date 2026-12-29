@@ -27,6 +27,8 @@ pub enum Act {
     /// 房间里请求切歌，只从托盘菜单发出
     Skip,
     Quit,
+    /// 点了提醒
+    Told,
 }
 
 /// 托盘和系统媒体面板显示的内容
@@ -298,6 +300,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         CLICK => match lp.0 as u32 {
             WM_LBUTTONUP => show_main(),
             WM_RBUTTONUP => menu(hwnd),
+            NIN_BALLOONUSERCLICK => {
+                show_main();
+                with(|s| s.to.send(Act::Told).ok());
+            }
             _ => {}
         },
         SHOW => show_main(),

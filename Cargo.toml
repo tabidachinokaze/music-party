@@ -15,7 +15,7 @@ qrcode = { version = "0.14", default-features = false }
 rand = "0.10"
 gpui-kit = "1.2"
 ncm-api-rs = { git = "https://github.com/linyisu/ncm-api-rs", rev = "582f7b76b83ac8ce50e3ad760a074c16bf7a0af3" }
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "net", "rt-multi-thread", "sync", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rodio = "0.23"
@@ -25,6 +25,9 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
 
+base64 = "0.22"
+flate2 = "1"
+num-bigint = "0.4"
 raw-window-handle = "0.6"
 
 [dependencies.windows]

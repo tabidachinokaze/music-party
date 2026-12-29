@@ -3,13 +3,15 @@ use crate::core::{
     account::{self, Account},
     desk::{Act, Desk, Look},
     memo::{self, Prefs},
+    notice::{self, Notice},
     live::{self, Live},
     api::{self, Api, Error, Op, QrState, Res},
     audio::Audio,
     lyric::{self, Line},
     model::*,
-    room::{Invite, Pace, Peek, Pick, Room, Talk, Timeline},
+    room::{Invite, Pace, Peek, Pick, Room, Talk, Timeline, mentions},
 };
+use super::talk::{Person, Stickers};
 use gpui_kit::component::{
     input::{InputEvent, InputState},
     slider::{SliderEvent, SliderState},
@@ -81,6 +83,13 @@ pub struct Login {
     pub seq: u64,
 }
 
+/// 点提醒后去哪里
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Go {
+    Chat(u64),
+    Room,
+}
+
 pub struct Shell {
     pub api: Api,
     pub acc: Option<Account>,
@@ -112,6 +121,30 @@ pub struct Shell {
     pub side: Side,
     pub drawer: bool,
     pub seed: Option<Song>,
+    /// 开房页搜到的歌；没搜时用今天的推荐
+    pub seeds: Option<Vec<Song>>,
+    pub seed_at: usize,
+    pub seed_busy: bool,
+    pub seed_in: Entity<InputState>,
+    /// 表情面板开着；正在看图片表情
+    pub smiling: bool,
+    pub sticky: bool,
+    pub stickers: Stickers,
+    /// @ 候选选中第几个；按 Esc 收起后，改了内容才再出现
+    pub at_pick: usize,
+    pub at_off: bool,
+    pub person: Option<Person>,
+    pub notify: bool,
+    /// 窗口在前台
+    active: bool,
+    told_at: Option<Go>,
+    /// 私信通知；在不在线决定定时查询的快慢
+    notice: Option<Task<()>>,
+    notice_on: bool,
+    /// 读过一次私信列表后，新增的未读才提醒
+    chats_known: bool,
+    /// 已看过的聊天时间，之后的 @ 才提醒
+    talked: Option<u64>,
     /// 开房时允许陌生人匹配进来；每次开房后恢复为不允许
     pub open_room: bool,
     /// 开房页正在看“进朋友的房间”
@@ -219,6 +252,7 @@ impl Shell {
         let input = |hint: &'static str, window: &mut Window, cx: &mut Context<Self>| cx.new(|cx| InputState::new(window, cx).placeholder(hint));
         let (kw, say, dm, pick) = (input("歌名、歌手，或一句歌词", window, cx), input("说点什么", window, cx), input("写点什么", window, cx), input("搜歌名或歌手", window, cx));
         let link = input("粘贴朋友发来的邀请链接", window, cx);
+        let seed_in = input("搜一首歌来开场", window, cx);
         let vol = cx.new(|_| SliderState::new().min(0.).max(100.).step(1.).default_value(prefs.volume));
         let seek = cx.new(|_| SliderState::new().min(0.).max(1000.).step(1.).default_value(0.));
         let subs = vec![
@@ -240,10 +274,20 @@ impl Shell {
                     t.read_invite(w, cx)
                 }
             }),
-            cx.subscribe_in(&say, window, |t, _, e: &InputEvent, w, cx| {
-                if let InputEvent::PressEnter { .. } = e {
-                    t.send_room(w, cx)
+            cx.subscribe_in(&seed_in, window, |t, s, e: &InputEvent, _, cx| {
+                let w = s.read(cx).value().trim().to_string();
+                match e {
+                    InputEvent::PressEnter { .. } => t.find_seeds(w, cx),
+                    // 清空就回到今天的推荐
+                    InputEvent::Change if w.is_empty() => t.find_seeds(w, cx),
+                    _ => {}
                 }
+            }),
+            cx.subscribe_in(&say, window, |t, _, e: &InputEvent, w, cx| match e {
+                // 正在选 @ 谁时，回车是选中
+                InputEvent::PressEnter { .. } => if !t.take_at(None, w, cx) { t.send_room(w, cx) },
+                InputEvent::Change => t.at_changed(cx),
+                _ => {}
             }),
             cx.subscribe_in(&dm, window, |t, _, e: &InputEvent, w, cx| {
                 if let InputEvent::PressEnter { .. } = e {
@@ -298,6 +342,23 @@ impl Shell {
             side: Side::Next,
             drawer: false,
             seed: None,
+            seeds: None,
+            seed_at: 0,
+            seed_busy: false,
+            seed_in,
+            smiling: false,
+            sticky: false,
+            stickers: Stickers::default(),
+            at_pick: 0,
+            at_off: false,
+            person: None,
+            notify: prefs.notify,
+            active: true,
+            told_at: None,
+            notice: None,
+            notice_on: false,
+            chats_known: false,
+            talked: None,
             open_room: false,
             joining: false,
             link,
@@ -423,6 +484,13 @@ impl Shell {
                         "norisk" => t.risk_never = true,
                         "chat" => t.tab = Tab::Chat,
                         "people" => t.tab = Tab::People,
+                        "person" => t.open_person(1102, cx),
+                        "smile" => t.smiling = true,
+                        "sticky" => t.sticky = true,
+                        "seeds" => {
+                            t.seeds = Some(t.daily.iter().rev().cloned().collect());
+                            t.seed = t.daily.last().cloned()
+                        }
                         "comments" => t.side = Side::Comments,
                         "pick" => t.sel = Some(t.daily.iter().take(2).map(|s| s.id).collect()),
                         "empty" => t.drop_room(cx),
@@ -444,7 +512,7 @@ impl Shell {
     // —— 基础 ——
 
     /// 等结果，再回到界面线程更新。账号切换后的旧结果由 epoch 丢弃。
-    fn run<T: 'static>(&self, cx: &mut Context<Self>, fut: impl Future<Output = T> + 'static, done: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static) {
+    pub(super) fn run<T: 'static>(&self, cx: &mut Context<Self>, fut: impl Future<Output = T> + 'static, done: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static) {
         let uid = self.api.me;
         cx.spawn(async move |this, cx| {
             let v = fut.await;
@@ -467,7 +535,7 @@ impl Shell {
         })
     }
 
-    fn fail(&mut self, e: Error, cx: &mut Context<Self>) {
+    pub(super) fn fail(&mut self, e: Error, cx: &mut Context<Self>) {
         if e == Error::Login && self.page != Page::Login {
             self.page = Page::Login;
             self.start_login(cx);
@@ -535,6 +603,7 @@ impl Shell {
             self.page = p;
         }
         self.drawer = false;
+        self.smiling = false;
         self.shown = 60;
         self.sel = None;
         match p {
@@ -594,6 +663,55 @@ impl Shell {
         });
         self.find_room(cx);
         self.load_chats(cx);
+        self.open_notice(cx);
+    }
+
+    fn open_notice(&mut self, cx: &mut Context<Self>) {
+        (self.notice, self.notice_on) = (None, false);
+        if self.api.offline {
+            return;
+        }
+        let mut feed = notice::feed(self.api.clone());
+        self.notice = Some(cx.spawn(async move |this, cx| {
+            while let Some(n) = feed.rx.recv().await {
+                let mut got = vec![n];
+                // 连着来的几条合并成一次查询
+                if matches!(got[0], Notice::News(_)) {
+                    cx.background_executor().timer(Duration::from_millis(500)).await;
+                    got.extend(std::iter::from_fn(|| feed.rx.try_recv().ok()));
+                }
+                let ok = this.update(cx, |t, cx| {
+                    for n in &got {
+                        match n {
+                            Notice::On => t.notice_on = true,
+                            Notice::Off(_) => t.notice_on = false,
+                            Notice::News(_) => {}
+                        }
+                    }
+                    if got.iter().any(|n| !matches!(n, Notice::Off(_))) { t.load_chats(cx) }
+                });
+                if ok.is_err() {
+                    return;
+                }
+            }
+        }))
+    }
+
+    /// 提醒：窗口在前台时在程序里说一句，否则用系统通知
+    fn alert(&mut self, words: String, to: Go, cx: &mut Context<Self>) {
+        if !self.notify {
+            return;
+        }
+        let seen = match to {
+            Go::Chat(_) => self.page == Page::Messages,
+            Go::Room => self.page == Page::Room && self.tab == Tab::Chat,
+        };
+        if self.active {
+            if !seen { self.tell(words, cx) }
+        } else if let Some(d) = &self.desk {
+            d.tell(&words);
+            self.told_at = Some(to)
+        }
     }
 
     // —— 记住状态、托盘与媒体键 ——
@@ -631,7 +749,7 @@ impl Shell {
             Some(a) if std::env::var_os("MP_ACCOUNT").is_none() => a.uid.clone(),
             _ => self.prefs.uid.clone(),
         };
-        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, tray: self.tray, told: self.prefs.told, recent: self.recent.iter().take(20).cloned().collect(), uid };
+        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, tray: self.tray, told: self.prefs.told, notify: self.notify, recent: self.recent.iter().take(20).cloned().collect(), uid };
         if p != self.prefs {
             memo::save_prefs(&p);
             self.prefs = p
@@ -681,6 +799,18 @@ impl Shell {
             Act::Next if self.mode == Mode::Solo => self.step(1, cx),
             Act::Prev if self.mode == Mode::Solo => self.step(-1, cx),
             Act::Skip if self.mode == Mode::Room => self.on_current(Op::Skip, cx),
+            Act::Told => match self.told_at.take() {
+                Some(Go::Chat(uid)) => {
+                    self.go(Page::Messages, cx);
+                    if let Some(c) = self.chats.iter().find(|c| c.uid == uid).cloned() { self.open_chat(c, cx) }
+                }
+                Some(Go::Room) if self.room.is_some() => {
+                    self.go(Page::Room, cx);
+                    self.tab = Tab::Chat;
+                    self.drawer = true
+                }
+                _ => {}
+            },
             Act::Quit => {
                 self.save(cx);
                 self.desk = None;
@@ -721,6 +851,16 @@ impl Shell {
             cx.notify()
         }
         self.show_look();
+        let active = window.is_window_active();
+        if active && !self.active && self.page == Page::Messages {
+            // 回到窗口前，补看这期间的私信
+            self.load_chats(cx)
+        }
+        self.active = active;
+        // 通知断开时每分钟查一次私信，接着时只兜底
+        if n % (if self.notice_on { 2400 } else { 240 }) == 0 && self.acc.is_some() && !self.api.offline {
+            self.load_chats(cx)
+        }
         if n % 20 == 0 {
             self.save(cx)
         }
@@ -1004,6 +1144,7 @@ impl Shell {
     fn enter(&mut self, r: Room, cx: &mut Context<Self>) {
         self.epoch += 1;
         self.talks.clear();
+        (self.talked, self.person) = (None, None);
         // 自己没在放歌就转到房间
         if self.mode == Mode::Solo && !self.playing {
             self.resume_at = self.position();
@@ -1136,6 +1277,7 @@ impl Shell {
         self.room = None;
         self.room_song = None;
         self.talks.clear();
+        (self.talked, self.person, self.smiling) = (None, None, false);
         self.dialog = None;
         self.drawer = false;
         if self.mode == Mode::Room {
@@ -1174,7 +1316,7 @@ impl Shell {
         let Some(id) = self.room.as_ref().map(|r| r.id.clone()) else { return };
         let (a, epoch) = (self.api.clone(), self.epoch);
         let fut = async move { (a.queue(&id).await, a.members(&id).await, a.talks(&id).await, a.played(&id).await, a.room().await) };
-        self.run(cx, fut, move |t, (q, m, c, p, snap), _| {
+        self.run(cx, fut, move |t, (q, m, c, p, snap), cx| {
             if t.epoch != epoch {
                 return;
             }
@@ -1190,7 +1332,8 @@ impl Shell {
                     room.tags = s.tags;
                 }
             }
-            t.set_talks(c)
+            t.set_talks(c, cx);
+            t.check_person(cx)
         });
     }
 
@@ -1198,16 +1341,23 @@ impl Shell {
     fn refresh_talk(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.room.as_ref().map(|r| r.id.clone()) else { return };
         let (a, epoch) = (self.api.clone(), self.epoch);
-        self.run(cx, async move { (a.queue(&id).await, a.talks(&id).await) }, move |t, (q, c), _| {
+        self.run(cx, async move { (a.queue(&id).await, a.talks(&id).await) }, move |t, (q, c), cx| {
             if t.epoch == epoch {
                 if let (Ok(q), Some(r)) = (q, &mut t.room) { r.queue = q }
-                t.set_talks(c)
+                t.set_talks(c, cx)
             }
         });
     }
     /// 有新消息时滚到底
-    fn set_talks(&mut self, c: Res<Vec<Talk>>) {
+    fn set_talks(&mut self, c: Res<Vec<Talk>>, cx: &mut Context<Self>) {
         let Ok(c) = c else { return };
+        // 进房时已有的不提醒
+        let (last, me) = (c.last().map_or(0, |t| t.time), self.api.me);
+        if let Some(from) = self.talked.replace(last) {
+            if let Some(t) = c.iter().rev().find(|t| t.time > from && !t.event && t.uid != me && mentions(&t.text, self.my_name())) {
+                self.alert(format!("{}：{}", t.who, Self::brief(t)), Go::Room, cx)
+            }
+        }
         if c.last() != self.talks.last() {
             self.chat_scroll.scroll_to_bottom()
         }
@@ -1379,6 +1529,31 @@ impl Shell {
         });
         cx.notify()
     }
+    /// 开房页搜第一首歌；空词回到今天的推荐
+    fn find_seeds(&mut self, word: String, cx: &mut Context<Self>) {
+        self.seed_at = 0;
+        cx.notify();
+        if word.is_empty() {
+            (self.seeds, self.seed_busy) = (None, false);
+            return;
+        }
+        (self.seeds, self.seed_busy) = (Some(vec![]), true);
+        let (a, ask) = (self.api.clone(), word.clone());
+        self.run(cx, async move { a.search_songs(&ask).await }, move |t, r, cx| {
+            // 期间改过内容就不再采用
+            if t.seed_in.read(cx).value().trim() != word {
+                return;
+            }
+            t.seed_busy = false;
+            match r {
+                Ok(s) => t.seeds = Some(s.into_iter().filter(|s| !s.dead).collect()),
+                Err(e) => {
+                    t.seeds = None;
+                    t.fail(e, cx)
+                }
+            }
+        })
+    }
     pub fn choose(&mut self, id: u64, cx: &mut Context<Self>) {
         let Some(sel) = &mut self.sel else { return };
         if !sel.remove(&id) {
@@ -1456,7 +1631,7 @@ impl Shell {
         let Some((id, chat)) = self.room.as_ref().map(|r| (r.id.clone(), r.chat_id.clone())) else { return };
         let Some(msg) = Self::take(&self.say, window, cx, 100) else { return self.tell("消息要在 1 到 100 字之间", cx) };
         let (a, back, win) = (self.api.clone(), msg.clone(), window.window_handle());
-        self.run(cx, async move { a.say(&id, &chat, &msg).await }, move |t, r, cx| {
+        self.run(cx, async move { a.say(&id, &chat, &msg, None).await }, move |t, r, cx| {
             if let Err(e) = r {
                 Self::give_back(&t.say, back, win, cx);
                 t.fail(e, cx)
@@ -1470,9 +1645,17 @@ impl Shell {
     pub fn load_chats(&mut self, cx: &mut Context<Self>) {
         let a = self.api.clone();
         self.run(cx, async move { a.chats().await }, |t, r, cx| {
-            if let Ok(c) = r { t.chats = c }
+            if let Ok(c) = r {
+                let old = std::mem::replace(&mut t.chats, c);
+                if std::mem::replace(&mut t.chats_known, true) {
+                    let new = t.chats.iter().find(|c| c.unread > old.iter().find(|o| o.uid == c.uid).map_or(0, |o| o.unread)).cloned();
+                    if let Some(c) = new {
+                        t.alert(format!("{}：{}", c.who, c.last.chars().take(60).collect::<String>()), Go::Chat(c.uid), cx)
+                    }
+                }
+            }
             // 正开着的这个人又来了消息
-            if t.page == Page::Messages && t.peer.as_ref().is_some_and(|p| t.chats.iter().any(|c| c.uid == p.uid && c.unread > 0)) {
+            if t.active && t.page == Page::Messages && t.peer.as_ref().is_some_and(|p| t.chats.iter().any(|c| c.uid == p.uid && c.unread > 0)) {
                 t.load_history(cx)
             }
         })
@@ -1600,7 +1783,7 @@ impl Shell {
 
     /// 内容真的显示出来后才清未读
     fn mark_read(&mut self, uid: u64, cx: &mut Context<Self>) {
-        if !self.chats.iter().any(|c| c.uid == uid && c.unread > 0) || !self.busy.insert(format!("read{uid}")) {
+        if !self.active || !self.chats.iter().any(|c| c.uid == uid && c.unread > 0) || !self.busy.insert(format!("read{uid}")) {
             return;
         }
         let a = self.api.clone();
@@ -1629,6 +1812,8 @@ impl Shell {
         (self.daily, self.recs, self.tops, self.own, self.saved, self.chats) = Default::default();
         (self.history, self.peer, self.list, self.seed) = Default::default();
         (self.open_room, self.joining, self.invite_in) = Default::default();
+        (self.seeds, self.seed_at, self.seed_busy, self.stickers) = Default::default();
+        (self.chats_known, self.told_at) = (false, None);
         self.likes.clear();
         (self.loved, self.picks, self.ask, self.sel) = Default::default();
         self.busy.clear();
