@@ -16,6 +16,7 @@ use super::{
     extra::{Making, Tidy},
     handy::Menu,
     notes::Notes,
+    profile::{Kept, View, Who},
     look::Wall,
     talk::{Person, Stickers},
 };
@@ -38,7 +39,10 @@ pub enum Page {
     Room,
     Home,
     Search,
+    /// 自己的主页
     Library,
+    /// 别人的主页
+    User,
     List,
     Player,
     Lyrics,
@@ -73,6 +77,7 @@ pub enum Dialog {
     NewList,
     Logout,
     Unlike,
+    Unfollow,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Repeat {
@@ -106,8 +111,14 @@ pub struct Shell {
     pub tops: Vec<Card>,
     pub own: Vec<Card>,
     pub saved: Vec<Card>,
-    /// 我的音乐正在看：我建的、收藏的歌单、收藏的专辑
-    pub lib_tab: usize,
+    /// 正在看的主页
+    pub who: Who,
+    pub me_info: Option<Profile>,
+    pub love: Kept,
+    /// 启动时的歌单已经有结果
+    pub booted: bool,
+    /// 等确认取消关注的人
+    pub unfollow: Option<(u64, String)>,
     pub albums: Option<Vec<Card>>,
     pub likes: HashSet<u64>,
     pub hot: Vec<String>,
@@ -119,7 +130,6 @@ pub struct Shell {
     pub open: (Kind, u64),
     pub list_scroll: ScrollHandle,
     pub search_scroll: ScrollHandle,
-    pub lib_scroll: ScrollHandle,
     pub home_scroll: ScrollHandle,
     pub aside_scroll: ScrollHandle,
     /// 歌曲列表开头在滚动内容里的位置
@@ -222,7 +232,6 @@ pub struct Shell {
     /// 歌单里挑歌推送时选中的歌
     pub sel: Option<BTreeSet<u64>>,
     pub shown: usize,
-    pub loved: Vec<Song>,
     pub chat_scroll: ScrollHandle,
     pub dm_scroll: ScrollHandle,
     epoch: u64,
@@ -394,7 +403,11 @@ impl Shell {
             tops: vec![],
             own: vec![],
             saved: vec![],
-            lib_tab: 0,
+            who: Who::default(),
+            me_info: None,
+            love: None,
+            booted: false,
+            unfollow: None,
             albums: None,
             likes: HashSet::new(),
             hot: vec![],
@@ -405,7 +418,6 @@ impl Shell {
             open: Default::default(),
             list_scroll: ScrollHandle::new(),
             search_scroll: ScrollHandle::new(),
-            lib_scroll: ScrollHandle::new(),
             home_scroll: ScrollHandle::new(),
             aside_scroll: ScrollHandle::new(),
             list_top: Default::default(),
@@ -480,7 +492,6 @@ impl Shell {
             ask: None,
             sel: None,
             shown: 60,
-            loved: vec![],
             chat_scroll: ScrollHandle::new(),
             dm_scroll: ScrollHandle::new(),
             epoch: 0,
@@ -572,10 +583,17 @@ impl Shell {
                             t.search("纸飞机".into(), cx)
                         }
                         "library" => t.go(Page::Library, cx),
+                        "user" => t.open_user(1102, "南桥", "", cx),
+                        "hidden" => t.open_user(1104, "十七", "", cx),
+                        "made" => t.who.view = View::Made,
+                        "hit-user" => {
+                            t.found.tab = 4;
+                            t.more_hits(cx)
+                        }
                         "list" => t.open_list(9001, Kind::List, cx),
                         "album" => t.open_list(1, Kind::Album, cx),
                         "albums" => {
-                            t.lib_tab = 2;
+                            t.who.view = View::Albums;
                             t.load_albums(cx)
                         }
                         "hit-album" => {
@@ -650,7 +668,7 @@ impl Shell {
                         })
                         .detach(),
                         "heard" => {
-                            t.lib_tab = 3;
+                            t.who.view = View::Heard;
                             #[cfg(feature = "shot")]
                             t.fake_heard()
                         }
@@ -764,7 +782,7 @@ impl Shell {
             self.page = p;
             // 从导航进来的从头看；返回时才接着原来的位置
             match p {
-                Page::Library => self.lib_scroll = ScrollHandle::new(),
+                Page::Library => self.start_me(cx),
                 Page::Home => self.home_scroll = ScrollHandle::new(),
                 _ => {}
             }
@@ -820,8 +838,8 @@ impl Shell {
             (t.own, t.saved) = p.unwrap_or_default();
             let l = l.unwrap_or_default();
             t.likes = l.iter().copied().collect();
-            let (a, head) = (t.api.clone(), l.into_iter().take(4).collect::<Vec<_>>());
-            t.run(cx, async move { a.songs(&head).await }, |t, r, _| t.loved = r.unwrap_or_default());
+            t.booted = true;
+            t.need_love(cx)
         });
         self.find_room(cx);
         self.load_chats(cx);
@@ -1328,11 +1346,10 @@ impl Shell {
             t.busy.remove(&key);
             match r {
                 Ok(()) => {
-                    // “我的音乐”里的前几首和首数跟着变
-                    t.loved.retain(|s| s.id != id);
+                    // 主页里的歌和首数跟着变
+                    t.love_changed(&song, on);
                     if on {
                         t.likes.insert(id);
-                        t.loved.insert(0, song)
                     } else {
                         t.likes.remove(&id);
                     }
@@ -1992,7 +2009,8 @@ impl Shell {
         (self.seeds, self.seed_at, self.seed_busy, self.stickers) = Default::default();
         (self.chats_known, self.told_at) = (false, None);
         self.likes.clear();
-        (self.loved, self.picks, self.ask, self.sel) = Default::default();
+        (self.who, self.me_info, self.love, self.unfollow, self.booted) = Default::default();
+        (self.picks, self.ask, self.sel) = Default::default();
         self.busy.clear();
         self.avatar.clear();
         self.trail.clear();

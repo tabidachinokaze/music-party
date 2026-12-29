@@ -617,6 +617,7 @@ impl Shell {
                     }))),
                 )
             }
+            Dialog::Unfollow => self.unfollow_body(box_, title, cx),
             Dialog::Logout => {
                 let who = format!("退出“{}”？", self.my_name());
                 self.logout_body(box_, title(&who), cx)

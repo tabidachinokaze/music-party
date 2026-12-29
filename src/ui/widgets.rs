@@ -76,6 +76,8 @@ pub struct Fit {
     pub h: f32,
     pub pad: f32,
     pub inner: f32,
+    /// 只占右边一栏
+    side: bool,
 }
 impl Fit {
     pub fn new(w: &Window) -> Self {
@@ -83,7 +85,11 @@ impl Fit {
         let (w, h) = (f32::from(s.width) / zoom(), f32::from(s.height) / zoom());
         let g = if w < 640. { 18. } else if w < 960. { 32. } else { 48. };
         let pad = ((w - 1320.) / 2.).max(g);
-        Self { w, h, pad, inner: w - pad * 2. }
+        Self { w, h, pad, inner: w - pad * 2., side: false }
+    }
+    /// 旁边有左栏时，右边那一栏的版面
+    pub fn beside(self, inner: f32) -> Self {
+        Self { inner, side: true, ..self }
     }
     pub fn phone(&self) -> bool {
         self.w < 640.
@@ -96,7 +102,7 @@ impl Fit {
     }
     /// 封面网格：列数、每格宽、间距
     pub fn grid(&self) -> (usize, f32, f32) {
-        let (n, gap) = if self.phone() { (2, 14.) } else if self.w < 740. { (3, 14.) } else if self.two() { (4, 24.) } else { (6, 24.) };
+        let (n, gap) = if self.side { (((self.inner + 24.) / 174.).floor().max(2.) as usize, 24.) } else if self.phone() { (2, 14.) } else if self.w < 740. { (3, 14.) } else if self.two() { (4, 24.) } else { (6, 24.) };
         (n, (self.inner - gap * (n as f32 - 1.)) / n as f32 - 0.01, gap)
     }
 }

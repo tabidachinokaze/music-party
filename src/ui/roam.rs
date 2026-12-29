@@ -1,6 +1,6 @@
 //! 长列表里走动：只画看得见的行、回到顶部、定位正在放的歌；以及能逐个点开的歌手名。
 use super::widgets::px;
-use super::{look::zoom, shell::*, widgets::*};
+use super::{look::zoom, profile::View, shell::*, widgets::*};
 use crate::core::model::{Kind, Song};
 use gpui_kit::{prelude::*, *};
 use std::{cell::Cell, ops::Range, rc::Rc};
@@ -59,9 +59,9 @@ impl Shell {
     fn findable(&self) -> bool {
         let Some(id) = self.now().map(|s| s.id) else { return false };
         match self.page {
-            Page::List => self.sel.is_none() && self.tidy.is_none() && (self.here().is_some() || self.list.as_ref().is_some_and(|l| l.rest.contains(&id))),
+            _ if self.on_songs() => self.sel.is_none() && self.tidy.is_none() && (self.here().is_some() || self.list.as_ref().is_some_and(|l| l.rest.contains(&id))),
             Page::Search => self.found.tab == 0 && self.found.hits[0].got.songs.iter().any(|s| s.id == id),
-            Page::Library => self.lib_tab == 3 && self.heard.iter().any(|h| h.song.id == id),
+            Page::Library => self.who.view == View::Heard && self.heard.iter().any(|h| h.song.id == id),
             _ => false,
         }
     }
@@ -71,7 +71,7 @@ impl Shell {
         let row = ROW * zoom();
         let to = |s: &ScrollHandle, y: f32| s.set_offset(point(s.offset().x, gpui_kit::px((high(s) * 0.3 - y).min(0.))));
         match self.page {
-            Page::List => match self.here() {
+            _ if self.on_songs() => match self.here() {
                 Some(i) => to(&self.list_scroll, self.list_top.get() + row * i as f32),
                 // 还没取到那一段，先取
                 None => {
@@ -84,7 +84,7 @@ impl Shell {
             Page::Library => {
                 let Some(i) = self.heard.iter().position(|h| h.song.id == id) else { return };
                 self.shown = self.shown.max(i + 20);
-                let (scroll, anchor) = (self.lib_scroll.clone(), ScrollAnchor::for_handle(self.lib_scroll.clone()));
+                let (scroll, anchor) = (self.list_scroll.clone(), ScrollAnchor::for_handle(self.list_scroll.clone()));
                 self.anchor = Some(anchor.clone());
                 let me = cx.weak_entity();
                 // 这里有日期分隔，先画一遍，知道那一行在哪里，再滚过去
@@ -172,9 +172,8 @@ impl Shell {
 
     pub(super) fn floats(&mut self, fit: Fit, cx: &mut Context<Self>) -> Option<Div> {
         let scroll = match self.page {
-            Page::List => &self.list_scroll,
+            Page::List | Page::Library | Page::User => &self.list_scroll,
             Page::Search => &self.search_scroll,
-            Page::Library => &self.lib_scroll,
             Page::Home => &self.home_scroll,
             _ => return None,
         }

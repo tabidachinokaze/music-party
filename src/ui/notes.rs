@@ -136,6 +136,12 @@ impl Shell {
     fn note_row(&mut self, i: usize, m: &Comment, cx: &mut Context<Self>) -> Div {
         let (id, liked) = (m.id, m.liked);
         let face = self.face(&m.avatar, &m.who, 32., cx);
+        // 头像和名字都能打开主页
+        let who = |id: &'static str| {
+            let one = (m.uid, m.who.clone(), m.avatar.clone());
+            div().id((id, i)).role(Role::Button).aria_label(format!("打开{}的主页", m.who)).cursor_pointer().on_click(cx.listener(move |t, _, _, cx| t.open_user(one.0, &one.1, &one.2, cx)))
+        };
+        let (face, name) = (who("note-face").flex_none().pt(px(2.)).child(face), who("note-who").min_w_0().hover(|s| s.underline()).child(tiny(m.who.clone()).font_weight(FontWeight::MEDIUM)));
         let love = c(if liked { LOVE } else { SUB });
         let heart = div()
             .id(("note-like", i))
@@ -170,8 +176,8 @@ impl Shell {
             })))
         }
         let quote = m.quote.clone().map(|(who, said)| div().mt(px(4.)).pl(px(10.)).border_l_2().border_color(ca(RIVER, 0.3)).text_size(px(13.)).text_color(c(SUB)).line_clamp(3).child(format!("{who}：{said}")));
-        div().flex().flex_none().items_start().gap(px(12.)).child(div().pt(px(2.)).child(face)).child(
-            div().flex_1().min_w_0().child(tiny(m.who.clone()).font_weight(FontWeight::MEDIUM)).child(div().mt(px(1.)).child(m.text.clone())).children(quote).child(foot.child(div().flex_1()).child(heart)),
+        div().flex().flex_none().items_start().gap(px(12.)).child(face).child(
+            div().flex_1().min_w_0().child(div().flex().child(name)).child(div().mt(px(1.)).child(m.text.clone())).children(quote).child(foot.child(div().flex_1()).child(heart)),
         )
     }
 

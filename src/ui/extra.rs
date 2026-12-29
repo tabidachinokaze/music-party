@@ -94,7 +94,7 @@ impl Shell {
             None if self.ask.is_some() => self.ask = None,
             None if self.drawer => self.drawer = false,
             None if self.smiling => self.smiling = false,
-            None if self.page == Page::List && self.sel.is_some() => self.sel = None,
+            None if self.on_songs() && self.sel.is_some() => self.sel = None,
             None if self.page == Page::List && self.tidy.is_some() => self.tidy = None,
             None if self.page == Page::Messages && self.peer.is_some() && Fit::new(window).phone() => self.peer = None,
             None if self.page == Page::Login && self.acc.is_none() => return,
@@ -403,9 +403,6 @@ impl Shell {
     }
 
     /// 我的音乐里的“新建歌单”
-    pub(super) fn make_btn(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        txt("lib-make", "新建歌单").on_click(cx.listener(|t, _, w, cx| t.start_making(String::new(), false, w, cx)))
-    }
     #[cfg(feature = "shot")]
     pub(super) fn fake_heard(&mut self) {
         let now = now_ms();

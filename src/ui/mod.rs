@@ -7,6 +7,7 @@ mod roam;
 mod icons;
 pub mod look;
 mod pages;
+mod profile;
 mod room_view;
 pub mod shell;
 mod talk;

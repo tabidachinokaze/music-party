@@ -111,13 +111,89 @@ pub enum Kind {
 pub struct Hit {
     pub songs: Vec<Song>,
     pub cards: Vec<Card>,
+    pub people: Vec<Friend>,
     pub total: usize,
+}
+
+/// 名单里的一个人，以及我和这个人的关系
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Friend {
+    pub uid: u64,
+    pub name: String,
+    pub avatar: String,
+    pub sign: String,
+    /// 我关注了这个人
+    pub followed: bool,
+    /// 这个人关注了我
+    pub fan: bool,
+}
+impl Friend {
+    pub fn parse(v: &Value) -> Self {
+        let yes = |k: &str| v[k].as_bool() == Some(true);
+        Self {
+            uid: num(&v["userId"]),
+            name: text(&v["nickname"]),
+            avatar: text(&v["avatarUrl"]),
+            sign: text(&v["signature"]).split_whitespace().collect::<Vec<_>>().join(" "),
+            followed: yes("followed"),
+            fan: yes("followMe") || yes("mutual"),
+        }
+    }
+    pub fn many(v: &Value) -> Vec<Self> {
+        list(v).iter().map(Self::parse).filter(|f| f.uid != 0).collect()
+    }
+    pub fn bond(&self) -> &'static str {
+        match (self.followed, self.fan) {
+            (true, true) => "互相关注",
+            (true, false) => "已关注",
+            (false, true) => "关注了你",
+            _ => "",
+        }
+    }
+}
+
+/// 主页上的资料。生日、地区、绑定等与听歌无关的不取
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Profile {
+    pub who: Friend,
+    pub level: u64,
+    /// 累计听过几首
+    pub heard: u64,
+    pub follows: u64,
+    pub fans: u64,
+}
+
+/// 一个人公开的歌单
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Shelf {
+    /// 喜欢的音乐；对方没有公开时没有
+    pub love: Option<Card>,
+    pub own: Vec<Card>,
+    pub saved: Vec<Card>,
+}
+impl Shelf {
+    pub fn parse(v: &Value, uid: u64) -> Self {
+        let mut out = Self::default();
+        for p in list(v) {
+            let Some(card) = Card::many(&Value::Array(vec![p.clone()]), |c| format!("{} 首", num(&c["trackCount"]))).pop() else { continue };
+            if num(&p["userId"]) != uid {
+                out.saved.push(card)
+            } else if num(&p["specialType"]) == 5 {
+                out.love = Some(card)
+            } else {
+                out.own.push(card)
+            }
+        }
+        out
+    }
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Playlist {
     pub card: Card,
     pub owner: String,
+    /// 建歌单的人，可以打开主页
+    pub owner_id: u64,
     /// 专辑的歌手们，可以点开
     pub by: Vec<(String, u64)>,
     pub about: String,
@@ -255,6 +331,18 @@ mod tests {
         assert!(Song::parse(&v, Some(&json!({"st": 0, "pl": 0}))).trial);
         assert!(!Song::parse(&v, None).trial);
         assert_eq!(clock(s.ms), "1:01");
+    }
+
+    #[test]
+    fn people_and_shelves() {
+        let f = Friend::parse(&json!({"userId": 7, "nickname": "甲", "signature": "一\n 二", "followed": true, "mutual": true}));
+        assert_eq!((f.sign.as_str(), f.bond()), ("一 二", "互相关注"));
+        assert_eq!(Friend::parse(&json!({"userId": 7, "followMe": true})).bond(), "关注了你");
+        let l = json!([{"id": 1, "userId": 7, "specialType": 5}, {"id": 2, "userId": 7}, {"id": 3, "userId": 8, "specialType": 5}]);
+        let s = Shelf::parse(&l, 7);
+        assert_eq!((s.love.map(|c| c.id), s.own[0].id, s.saved[0].id), (Some(1), 2, 3));
+        // 没公开喜欢的音乐
+        assert!(Shelf::parse(&json!([{"id": 2, "userId": 7}]), 7).love.is_none());
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! 找歌：打开歌单、歌手、专辑并逐级返回，搜索翻页，加到歌单，翻看歌词。
-use super::{shell::*, widgets::*};
+use super::{profile::Who, shell::*, widgets::*};
 use super::widgets::px;
 use crate::core::{
     api::PER_PAGE,
@@ -12,14 +12,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// 搜索的四类结果
-pub const TABS: [&str; 4] = ["单曲", "歌手", "专辑", "歌单"];
+/// 搜索的五类结果
+pub const TABS: [&str; 5] = ["单曲", "歌手", "专辑", "歌单", "用户"];
 
 #[derive(Default)]
 pub struct Found {
     pub word: String,
     pub tab: usize,
-    pub hits: [Hits; 4],
+    pub hits: [Hits; 5],
 }
 #[derive(Default)]
 pub struct Hits {
@@ -35,22 +35,30 @@ impl Hits {
     }
     /// 接上一页。空页表示到底；翻页期间排名会变，重复的不要
     fn add(&mut self, page: Hit, size: usize) {
-        let empty = page.songs.is_empty() && page.cards.is_empty();
+        let empty = page.songs.is_empty() && page.cards.is_empty() && page.people.is_empty();
         let (s, c): (HashSet<_>, HashSet<_>) = (self.got.songs.iter().map(|s| s.id).collect(), self.got.cards.iter().map(|c| c.id).collect());
         self.got.songs.extend(page.songs.into_iter().filter(|x| !s.contains(&x.id)));
         self.got.cards.extend(page.cards.into_iter().filter(|x| !c.contains(&x.id)));
+        let p: HashSet<_> = self.got.people.iter().map(|f| f.uid).collect();
+        self.got.people.extend(page.people.into_iter().filter(|x| !p.contains(&x.uid)));
         self.next += size;
         self.got.total = if empty { 0 } else { page.total };
         (self.busy, self.ready) = (false, true);
     }
 }
 
-/// 离开列表页时留下的样子，返回时照原样接上
+/// 离开列表页或主页时留下的样子，返回时照原样接上
 pub struct Seen {
     open: (Kind, u64),
     list: Option<Playlist>,
     shown: usize,
     scroll: ScrollHandle,
+    pub(super) who: Who,
+}
+impl Seen {
+    pub(super) fn list_of(&mut self, id: u64) -> Option<&mut Playlist> {
+        self.list.as_mut().filter(|_| self.open == (Kind::List, id))
+    }
 }
 
 /// 正要加到歌单的歌，以及已知有它的歌单
@@ -63,10 +71,11 @@ impl Shell {
     /// 记下当前页，供返回
     pub(super) fn leave_page(&mut self) {
         self.trail.push(self.page);
-        if self.page == Page::List {
-            self.seen.push(Seen { open: self.open, list: self.list.take(), shown: self.shown, scroll: std::mem::take(&mut self.list_scroll) })
+        if Self::holds(self.page) {
+            self.keep_love(false);
+            self.seen.push(Seen { open: self.open, list: self.list.take(), shown: self.shown, scroll: std::mem::take(&mut self.list_scroll), who: std::mem::take(&mut self.who) })
         }
-        if self.trail.len() > 30 && self.trail.remove(0) == Page::List {
+        if self.trail.len() > 30 && Self::holds(self.trail.remove(0)) {
             self.seen.remove(0);
         }
     }
@@ -81,10 +90,13 @@ impl Shell {
             self.load_extra(cx)
         }
         self.shown = 60;
-        if let Some(s) = (self.page == Page::List).then(|| self.seen.pop()).flatten() {
-            (self.open, self.list, self.shown, self.list_scroll) = (s.open, s.list, s.shown, s.scroll);
-            self.list_busy = false;
-            if self.list.is_none() {
+        if let Some(s) = Self::holds(self.page).then(|| self.seen.pop()).flatten() {
+            (self.open, self.list, self.shown, self.list_scroll, self.who) = (s.open, s.list, s.shown, s.scroll, s.who);
+            (self.list_busy, self.finding, self.more_off) = (false, false, false);
+            if self.page != Page::List {
+                self.need_love(cx);
+                self.need_crowd(cx)
+            } else if self.list.is_none() {
                 self.fetch_list(cx)
             }
         }
@@ -93,7 +105,10 @@ impl Shell {
     /// 返回按钮上写的去处
     pub fn back_to(&self) -> String {
         match self.trail.last() {
-            Some(Page::Library) => "我的音乐".into(),
+            Some(Page::Library) => "我的".into(),
+            Some(Page::Messages) => "私信".into(),
+            Some(Page::Settings) => "设置".into(),
+            Some(Page::User) => self.seen.last().map(|s| s.who.name.clone()).filter(|n| !n.is_empty()).unwrap_or("返回".into()),
             Some(Page::Search) => "搜索".into(),
             Some(Page::Home) => "发现".into(),
             Some(Page::Room) => "房间".into(),
@@ -115,20 +130,25 @@ impl Shell {
         (self.finding, self.more_off, self.about_open) = (false, false, false);
         self.fetch_list(cx)
     }
-    fn fetch_list(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn fetch_list(&mut self, cx: &mut Context<Self>) {
         self.list_busy = true;
         let (a, open) = (self.api.clone(), self.open);
         self.run(cx, async move { a.open(open.0, open.1).await }, move |t, r, cx| {
-            let here = t.page == Page::List && t.open == open;
+            let here = t.on_songs() && t.open == open;
             match r {
-                Ok(p) if here => (t.list, t.list_busy) = (Some(p), false),
+                Ok(p) if here => {
+                    (t.list, t.list_busy) = (Some(p), false);
+                    t.keep_love(true)
+                }
+                // 还在主页，只是换了标签
+                Ok(p) if Self::holds(t.page) && t.open == open => (t.list, t.list_busy) = (Some(p), false),
                 // 没等打开就去了别处：放进留下的那一份
                 Ok(p) => if let Some(s) = t.seen.iter_mut().rev().find(|s| s.open == open && s.list.is_none()) { s.list = Some(p) },
                 Err(e) if here => {
                     t.list_busy = false;
                     t.fail(e, cx)
                 }
-                Err(_) => {}
+                Err(_) => if t.open == open { t.list_busy = false },
             }
         })
     }
@@ -197,15 +217,8 @@ impl Shell {
         self.adding = Some(Adding { song, has: HashSet::new() });
         self.dialog = Some(Dialog::Add);
         // 启动时没取到歌单，这里补一次
-        if self.own.is_empty() && self.busy.insert("own".into()) {
-            let a = self.api.clone();
-            self.run(cx, async move { a.my_playlists().await }, |t, r, cx| {
-                t.busy.remove("own");
-                match r {
-                    Ok(l) => (t.own, t.saved) = l,
-                    Err(e) => t.fail(e, cx),
-                }
-            })
+        if self.own.is_empty() {
+            self.load_own(cx)
         }
         cx.notify()
     }

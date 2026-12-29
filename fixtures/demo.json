@@ -1283,7 +1283,34 @@
    ],
    "albumCount": 5,
    "artistCount": 2,
-   "playlistCount": 3
+   "playlistCount": 3,
+   "userprofiles": [
+    {
+     "userId": 1102,
+     "nickname": "南桥",
+     "avatarUrl": "",
+     "signature": "夜里散步的人，歌单都是路上攒的。",
+     "followed": true,
+     "mutual": true
+    },
+    {
+     "userId": 1107,
+     "nickname": "南风过境",
+     "avatarUrl": "",
+     "signature": "只听现场",
+     "followed": false,
+     "mutual": false
+    },
+    {
+     "userId": 1104,
+     "nickname": "十七",
+     "avatarUrl": "",
+     "signature": "",
+     "followed": false,
+     "mutual": false
+    }
+   ],
+   "userprofileCount": 3
   },
   "code": 200
  },
@@ -2471,6 +2498,176 @@
   }
  },
  "/api/logout": {
+  "code": 200
+ },
+ "/api/v1/user/detail/1101": {
+  "code": 200,
+  "level": 9,
+  "listenSongs": 16986,
+  "profile": {
+   "userId": 1101,
+   "nickname": "北岸",
+   "avatarUrl": "",
+   "signature": "白天赶路，晚上听歌。",
+   "followed": false,
+   "mutual": false,
+   "follows": 4,
+   "followeds": 3
+  }
+ },
+ "/api/v1/user/detail/1104": {
+  "code": 200,
+  "level": 3,
+  "listenSongs": 210,
+  "profile": {
+   "userId": 1104,
+   "nickname": "十七",
+   "avatarUrl": "",
+   "signature": "",
+   "followed": false,
+   "mutual": false,
+   "follows": 4,
+   "followeds": 3
+  }
+ },
+ "/api/v1/user/detail/": {
+  "code": 200,
+  "level": 8,
+  "listenSongs": 12896,
+  "profile": {
+   "userId": 1102,
+   "nickname": "南桥",
+   "avatarUrl": "",
+   "signature": "夜里散步的人，歌单都是路上攒的。",
+   "followed": true,
+   "mutual": true,
+   "follows": 4,
+   "followeds": 3
+  }
+ },
+ "/api/user/playlist/other": {
+  "code": 200,
+  "more": false,
+  "playlist": [
+   {
+    "id": 9301,
+    "name": "南桥喜欢的音乐",
+    "trackCount": 326,
+    "userId": 1102,
+    "specialType": 5
+   },
+   {
+    "id": 9302,
+    "name": "桥下回声",
+    "trackCount": 12,
+    "userId": 1102
+   },
+   {
+    "id": 9303,
+    "name": "夏天留下来的",
+    "trackCount": 19,
+    "userId": 1102
+   },
+   {
+    "id": 9304,
+    "name": "写字的时候",
+    "trackCount": 26,
+    "userId": 1102
+   },
+   {
+    "id": 9305,
+    "name": "一个人的车厢，和很长很长的名字",
+    "trackCount": 33,
+    "userId": 1102
+   },
+   {
+    "id": 9310,
+    "name": "雨声合集",
+    "trackCount": 40,
+    "userId": 1103
+   },
+   {
+    "id": 9311,
+    "name": "旧磁带",
+    "trackCount": 41,
+    "userId": 1103
+   }
+  ]
+ },
+ "/api/user/getfollows/": {
+  "code": 200,
+  "more": false,
+  "follow": [
+   {
+    "userId": 1103,
+    "nickname": "阿禾",
+    "avatarUrl": "",
+    "signature": "下雨天比较有空",
+    "followed": true,
+    "mutual": false
+   },
+   {
+    "userId": 1105,
+    "nickname": "小满",
+    "avatarUrl": "",
+    "signature": "把喜欢的歌放三遍",
+    "followed": true,
+    "mutual": true
+   },
+   {
+    "userId": 1106,
+    "nickname": "林间",
+    "avatarUrl": "",
+    "signature": "",
+    "followed": false,
+    "mutual": false
+   },
+   {
+    "userId": 1107,
+    "nickname": "南风过境",
+    "avatarUrl": "",
+    "signature": "只听现场",
+    "followed": false,
+    "mutual": false
+   }
+  ]
+ },
+ "/api/user/getfolloweds/": {
+  "code": 200,
+  "more": true,
+  "size": 3,
+  "followeds": [
+   {
+    "userId": 1103,
+    "nickname": "阿禾",
+    "avatarUrl": "",
+    "signature": "下雨天比较有空",
+    "followed": true,
+    "mutual": false
+   },
+   {
+    "userId": 1104,
+    "nickname": "十七",
+    "avatarUrl": "",
+    "signature": "",
+    "followed": false,
+    "mutual": false
+   },
+   {
+    "userId": 1105,
+    "nickname": "小满",
+    "avatarUrl": "",
+    "signature": "把喜欢的歌放三遍",
+    "followed": true,
+    "mutual": true,
+    "time": 1700000000000
+   }
+  ]
+ },
+ "/api/user/follow/": {
+  "code": 200
+ },
+ "/api/user/delfollow/": {
   "code": 200
  }
 }

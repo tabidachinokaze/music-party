@@ -340,11 +340,15 @@ impl Shell {
             .flex_none()
             .items_center()
             .gap(px(12.))
-            .h(px(52.))
+            .min_h(px(52.))
             .mt(px(8.))
             .child(face)
-            .child(pair(m.name.clone(), Self::about(&m, owner)))
-            .child(div().flex().flex_none().gap(px(8.)).children(self.dm_btn("person-dm", &m, cx)).child(tint(ic("person-back", "x", "返回成员", c(INK))).on_click(cx.listener(|t, _, _, cx| {
+            // 右边有三个按钮，说明放不下时换行，不截断
+            .child(div().flex_1().min_w_0().child(div().font_weight(FontWeight::MEDIUM).truncate().child(m.name.clone())).child(div().text_size(px(12.)).line_height(px(17.)).text_color(c(SUB)).line_clamp(2).child(Self::about(&m, owner))))
+            .child(div().flex().flex_none().gap(px(8.)).child({
+                let (name, avatar) = (m.name.clone(), m.avatar.clone());
+                tint(ic("person-home", "user", format!("打开{name}的主页"), c(INK))).on_click(cx.listener(move |t, _, _, cx| t.open_user(uid, &name, &avatar, cx)))
+            }).children(self.dm_btn("person-dm", &m, cx)).child(tint(ic("person-back", "x", "返回成员", c(INK))).on_click(cx.listener(|t, _, _, cx| {
                 t.person = None;
                 cx.notify()
             }))));

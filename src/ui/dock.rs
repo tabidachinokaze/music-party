@@ -11,11 +11,12 @@ impl Shell {
         let blue = if dark { c(0xD3E4EB) } else { c(RIVER) };
         let over = if dark { wt(0.14) } else { wt(0.7) };
         let unread: u64 = self.chats.iter().map(|c| c.unread).sum();
-        let items = [(Page::Room, "room", "围坐"), (Page::Home, "home", "发现"), (Page::Search, "search", "搜索"), (Page::Library, "lib", "我的音乐"), (Page::Messages, "talk", "私信")];
+        let items = [(Page::Room, "room", "围坐"), (Page::Home, "home", "发现"), (Page::Search, "search", "搜索"), (Page::Library, "user", "我的"), (Page::Messages, "talk", "私信")];
         let here = match self.page {
             Page::Lyrics if self.mode == Mode::Room => Page::Room,
             Page::Player | Page::Lyrics => Page::Library,
-            Page::List => self.trail.iter().rev().copied().find(|p| items.iter().any(|i| i.0 == *p)).unwrap_or(Page::Home),
+            Page::Settings => Page::Library,
+            Page::List | Page::User => self.trail.iter().rev().copied().find(|p| items.iter().any(|i| i.0 == *p)).unwrap_or(Page::Home),
             p => p,
         };
         let mut nav = div().flex().items_center().gap(px(2.)).when(fit.phone(), |d| d.w_full().justify_between());

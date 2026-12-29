@@ -153,8 +153,10 @@ fn falls_back(e: &Error) -> bool {
     !matches!(e, Error::Login | Error::Risk(1..))
 }
 
-/// 搜索每页几个：单曲、歌手、专辑、歌单
-pub const PER_PAGE: [usize; 4] = [40, 24, 24, 24];
+/// 搜索每页几个：单曲、歌手、专辑、歌单、用户
+pub const PER_PAGE: [usize; 5] = [40, 24, 24, 24, 30];
+/// 关注和粉丝每页几个
+const CROWD: u64 = 30;
 
 /// 专辑卡片下的小字：歌手
 fn album_card(a: &Value) -> String {
@@ -296,7 +298,7 @@ impl Api {
         // 首屏只取前 300 首，避免超大歌单一次请求过多
         let songs = self.songs(&ids[..ids.len().min(300)]).await?;
         let card = Card { id, name: text(&p["name"]), note: format!("{} 首", ids.len()), cover: text(&p["coverImgUrl"]) };
-        Ok(Playlist { card, owner: text(&p["creator"]["nickname"]), about: text(&p["description"]), rest: ids.iter().skip(300).copied().collect(), total: ids.len(), songs: songs.into(), ..Default::default() })
+        Ok(Playlist { card, owner: text(&p["creator"]["nickname"]), owner_id: num(&p["creator"]["userId"]), about: text(&p["description"]), rest: ids.iter().skip(300).copied().collect(), total: ids.len(), songs: songs.into(), ..Default::default() })
     }
     pub async fn artist(&self, id: u64) -> Res<Playlist> {
         let v = self.call(&format!("/api/v1/artist/{id}"), json!({})).await?;
@@ -401,15 +403,61 @@ impl Api {
     pub async fn search_songs(&self, kw: &str) -> Res<Vec<Song>> {
         self.search(kw, 0, 0).await.map(|h| h.songs)
     }
-    /// 搜索的一页。`tab`：0 单曲、1 歌手、2 专辑、3 歌单
+
+    // —— 用户 ——
+    pub async fn profile(&self, uid: u64) -> Res<Profile> {
+        let v = self.call_by(CryptoType::Weapi, &format!("/api/v1/user/detail/{uid}"), json!({})).await?;
+        let p = &v["profile"];
+        let who = Friend::parse(p);
+        if who.uid == 0 {
+            return Err(Error::Denied("没有找到这个用户".into()));
+        }
+        Ok(Profile { who, level: num(&v["level"]), heard: num(&v["listenSongs"]), follows: num(&p["follows"]), fans: num(&p["followeds"]) })
+    }
+    /// 别人公开的歌单，最多取 5 页
+    pub async fn shelf(&self, uid: u64) -> Res<Shelf> {
+        let uri = if self.offline { "/api/user/playlist/other" } else { "/api/user/playlist" };
+        let mut all = vec![];
+        for i in 0..5 {
+            let v = self.call(uri, json!({"uid": uid, "limit": 200, "offset": i * 200, "includeVideo": true})).await?;
+            let l = v["playlist"].as_array().cloned().unwrap_or_default();
+            let end = l.is_empty() || v["more"].as_bool() != Some(true);
+            // 翻页时可能重复
+            all.extend(l.into_iter().filter(|p| !all.iter().any(|q: &Value| q["id"] == p["id"])).collect::<Vec<_>>());
+            if end {
+                break;
+            }
+        }
+        Ok(Shelf::parse(&Value::Array(all), uid))
+    }
+    /// 关注的人或粉丝的一页，以及下一页从哪里取。关注按个数翻页；粉丝不认个数，要在 lasttime 里给上一页最后一位的关注时间
+    pub async fn crowd(&self, uid: u64, fans: bool, at: u64) -> Res<(Vec<Friend>, Option<u64>)> {
+        let (v, key) = if fans {
+            (self.call(&format!("/api/user/getfolloweds/{uid}"), json!({"userId": uid, "time": at, "lasttime": at, "limit": CROWD, "offset": 0})).await?, "followeds")
+        } else {
+            (self.call_by(CryptoType::Weapi, &format!("/api/user/getfollows/{uid}"), json!({"offset": at, "limit": CROWD, "order": true})).await?, "follow")
+        };
+        let next = if fans { v[key].as_array().and_then(|l| l.last()).map_or(0, |f| num(&f["time"])) } else { at + CROWD };
+        Ok((Friend::many(&v[key]), Some(next).filter(|n| *n > 0 && v["more"].as_bool() == Some(true))))
+    }
+    /// 关注或取消关注。没得到明确结果时查一次，不重发
+    pub async fn follow(&self, uid: u64, on: bool) -> Res<()> {
+        let path = if on { "follow" } else { "delfollow" };
+        match self.call_by(CryptoType::Weapi, &format!("/api/user/{path}/{uid}"), json!({})).await {
+            Err(e @ Error::Unknown(_)) => if self.profile(uid).await?.who.followed == on { Ok(()) } else { Err(e) },
+            r => r.map(drop),
+        }
+    }
+    /// 搜索的一页。`tab`：0 单曲、1 歌手、2 专辑、3 歌单、4 用户
     pub async fn search(&self, kw: &str, tab: usize, offset: usize) -> Res<Hit> {
-        let (kind, list, count) = [(1, "songs", "songCount"), (100, "artists", "artistCount"), (10, "albums", "albumCount"), (1000, "playlists", "playlistCount")][tab];
+        let (kind, list, count) = [(1, "songs", "songCount"), (100, "artists", "artistCount"), (10, "albums", "albumCount"), (1000, "playlists", "playlistCount"), (1002, "userprofiles", "userprofileCount")][tab];
         let v = self.call("/api/cloudsearch/pc", json!({"s": kw, "type": kind, "limit": PER_PAGE[tab], "offset": offset, "total": true})).await?;
         let (r, mut hit) = (&v["result"], Hit::default());
         match tab {
             0 => hit.songs = Song::many(&r[list], &Value::Null),
             1 => hit.cards = Card::many(&r[list], |_| "歌手".into()),
             2 => hit.cards = Card::many(&r[list], album_card),
+            4 => hit.people = Friend::many(&r[list]),
             _ => hit.cards = Card::many(&r[list], |c| format!("{} 首", num(&c["trackCount"]))),
         }
         hit.total = num(&r[count]) as usize;
@@ -867,6 +915,22 @@ mod tests {
             let h = a.search("纸飞机", 0, 0).await.unwrap();
             assert!(h.total > h.songs.len());
             assert!(!a.search("纸飞机", 2, 0).await.unwrap().cards.is_empty());
+        });
+    }
+    #[test]
+    fn people() {
+        let a = Api::demo();
+        runtime().block_on(async {
+            let p = a.profile(1102).await.unwrap();
+            assert_eq!((p.who.name.as_str(), p.level, p.who.bond()), ("南桥", 8, "互相关注"));
+            assert_eq!(a.profile(1101).await.unwrap().who.name, "北岸");
+            let s = a.shelf(1102).await.unwrap();
+            assert_eq!((s.love.unwrap().id, s.own.len(), s.saved.len()), (9301, 4, 2));
+            assert_eq!(a.crowd(1102, false, 0).await.map(|c| (c.0.len(), c.1)).unwrap(), (4, None));
+            assert_eq!(a.crowd(1102, true, 0).await.map(|c| (c.0.len(), c.1)).unwrap(), (3, Some(1_700_000_000_000)));
+            assert_eq!(a.follow(1102, false).await, Ok(()));
+            assert_eq!(a.search("南", 4, 0).await.unwrap().people.len(), 3);
+            assert_eq!(a.playlist(9001).await.unwrap().owner_id, 1101);
         });
     }
     #[test]
