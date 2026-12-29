@@ -1,4 +1,4 @@
-//! 接口自检。`find` 只读检查搜索翻页、专辑和加歌单前的核对；`hello` 让 a 给 b 发一句，`unread` 看 b 的未读，配合界面测提醒；`dm` 让 b 接收私信通知、a 发一句，量多久收到，再清未读；`talk` 用 b 号私密房测表情、@ 和成员推歌记录，测完退房；`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
+//! 接口自检。`add` 往 b 号歌最少的自建歌单真加一首歌（会改动歌单，不会移除）；`find` 只读检查搜索翻页、专辑和加歌单前的核对；`hello` 让 a 给 b 发一句，`unread` 看 b 的未读，配合界面测提醒；`dm` 让 b 接收私信通知、a 发一句，量多久收到，再清未读；`talk` 用 b 号私密房测表情、@ 和成员推歌记录，测完退房；`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
 use music_party::core::{account, api::*, audio::Audio, live::{Live, feed, watch}, notice, room::{Invite, Pace, Timeline}};
 use std::time::{Duration, Instant};
 
@@ -75,6 +75,33 @@ async fn kept(a: &Api, b: &Api) {
     say("离开并转队列", &b.leave_with_songs(&r.id, now).await, |s| s.as_ref().map_or("没有列表".into(), |(s, i)| format!("第 {} 首正在放，共 {}：{}", i + 1, s.len(), s.iter().map(|s| s.id.to_string()).collect::<Vec<_>>().join(" "))));
     nap(800).await;
     say("已离开", &b.room().await, |r| r.is_none().to_string());
+}
+
+/// 会改动歌单：往 b 号歌最少的自建歌单加一首，重新读出来核对，再加一次应认出已有
+async fn add_one(b: &Api) {
+    let own = match b.my_playlists().await {
+        Ok(l) => l.0,
+        Err(e) => return println!("STOP {e}"),
+    };
+    let count = |n: &str| n.split(' ').next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(u64::MAX);
+    let Some(list) = own.iter().skip(1).min_by_key(|c| count(&c.note)) else { return println!("SKIP 没有自建歌单") };
+    const SONG: u64 = 442682;
+    let before = match b.playlist(list.id).await {
+        Ok(p) => p,
+        Err(e) => return println!("STOP {e}"),
+    };
+    if before.songs.iter().any(|s| s.id == SONG) || before.rest.contains(&SONG) {
+        return println!("SKIP 《{}》里已经有这首歌", list.name);
+    }
+    println!("加之前《{}》{} 首", list.name, before.total);
+    if !say("加一首", &b.add_to_list(list.id, SONG).await, |new| format!("新加入 {new}")) {
+        return;
+    }
+    nap(1500).await;
+    let after = b.playlist(list.id).await;
+    say("重新读歌单", &after, |p| format!("{} 首，《{}》在第 {:?} 位", p.total, p.songs.iter().find(|s| s.id == SONG).map_or("没找到", |s| &s.name), p.songs.iter().position(|s| s.id == SONG).map(|i| i + 1)));
+    say("再加一次", &b.add_to_list(list.id, SONG).await, |new| format!("新加入 {new}"));
+    say("最后", &b.playlist(list.id).await, |p| format!("{} 首", p.total));
 }
 
 /// 只读：搜索两页、专辑、收藏的专辑；加歌单只试“原来就有”，不会改动歌单
@@ -416,6 +443,10 @@ fn main() {
             let (Some(a), Some(b)) = (find("a"), find("b")) else { return println!("需要两个账号") };
             say("a 发给 b", &a.send_private(b.me, "测试一下提醒").await, |_| "成功".into());
             return unread(&a, &b).await;
+        }
+        if has("add") {
+            let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
+            return add_one(&Api::new(Some(b))).await;
         }
         if has("find") {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
