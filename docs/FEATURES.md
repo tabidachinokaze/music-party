@@ -368,8 +368,8 @@ Electron 版用 `register_checktoken_v3` 生成校验值来完成加入和匹配
 | 能不能看排行 | `/api/v1/user/detail/{uid}` 的 `peopleCanSeeMyPlayRecord` | |
 | 收藏的歌手 | `/api/artist/sublist` | weapi |
 | 收藏状态 | 歌单 `subscribed`、歌手 `followed`、专辑 `/api/album/detail/dynamic` 的 `isSub` | |
-| 收藏、取消 | `/api/playlist/subscribe`、`/api/artist/sub`、`/api/album/sub` 及对应的 `un` 接口 | 还没有真实写过。SDK 收藏歌单时带固定的 `checkToken`，这里不带，网易云可能拒绝，拒绝时显示原因 |
+| 收藏、取消 | `/api/playlist/subscribe`、`/api/artist/sub`、`/api/album/sub` 及对应的 `un` 接口 | SDK 收藏歌单时带固定的 `checkToken`，这里不带，实测也被接受；以后如果被拒绝，会显示原因 |
 
 实测：演示数据逐项点过，包括收藏、取消、列表同步、返回后停在原来的小标签、窄屏和深色。b 号只读（`mp-check shelves`）：排行、收藏状态与收藏列表相符；a 与 b 目前没有都喜欢的歌（2684 首对 3 首），所以“你们都喜欢”只用演示数据看过。
 
-没有测：真实收藏和取消收藏；b 号没有收藏过专辑，专辑“已收藏”的状态没有真实见过。
+真实账号（b 号，经用户同意）：`mp-check star-write` 把一个没收藏过的歌手、专辑、歌单各收藏一次再取消，都成功，每步重新读状态和收藏列表核对，最后三份列表和原来一样。只试了一次，不代表以后都不会被拒。

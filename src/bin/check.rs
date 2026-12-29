@@ -1,4 +1,4 @@
-//! 接口自检。`shelves` 只读，b 看听歌排行、收藏的歌手、各类收藏状态，以及和 a 都喜欢几首；`people` 只读，b 看 a 的主页、关注和粉丝翻页、搜用户；`cut` 从 b 号歌单移除 `add` 加的那首；`make` 给 b 号新建一个仅自己可见的歌单（会留下）；`notes` 只读，看评论翻页；`private` 只读，看 `make` 建的歌单是否仅自己可见；`recent` 只读 b 号的最近播放；`add` 往 b 号歌最少的自建歌单真加一首歌（会改动歌单，不会移除）；`find` 只读检查搜索翻页、专辑和加歌单前的核对；`hello` 让 a 给 b 发一句，`unread` 看 b 的未读，配合界面测提醒；`dm` 让 b 接收私信通知、a 发一句，量多久收到，再清未读；`talk` 用 b 号私密房测表情、@ 和成员推歌记录，测完退房；`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
+//! 接口自检。`star-write` 会改动 b 号的收藏，要先经用户同意：歌手、专辑、歌单各收藏一个没收藏过的，核对后取消；`shelves` 只读，b 看听歌排行、收藏的歌手、各类收藏状态，以及和 a 都喜欢几首；`people` 只读，b 看 a 的主页、关注和粉丝翻页、搜用户；`cut` 从 b 号歌单移除 `add` 加的那首；`make` 给 b 号新建一个仅自己可见的歌单（会留下）；`notes` 只读，看评论翻页；`private` 只读，看 `make` 建的歌单是否仅自己可见；`recent` 只读 b 号的最近播放；`add` 往 b 号歌最少的自建歌单真加一首歌（会改动歌单，不会移除）；`find` 只读检查搜索翻页、专辑和加歌单前的核对；`hello` 让 a 给 b 发一句，`unread` 看 b 的未读，配合界面测提醒；`dm` 让 b 接收私信通知、a 发一句，量多久收到，再清未读；`talk` 用 b 号私密房测表情、@ 和成员推歌记录，测完退房；`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
 use music_party::core::{account, api::*, audio::Audio, live::{Live, feed, watch}, notice, room::{Invite, Pace, Timeline}};
 use std::time::{Duration, Instant};
 
@@ -179,6 +179,52 @@ async fn shelves(b: &Api, a: u64) {
         let all: Vec<u64> = l.songs.iter().map(|s| s.id).chain(l.rest.iter().copied()).collect();
         format!("共 {}，编号 {}，我喜欢 {} 首，都喜欢 {}", l.total, all.len(), likes.len(), all.iter().filter(|i| likes.contains(i)).count())
     });
+}
+
+/// 会改动账号，要先经用户同意：只挑没收藏过的，收藏后一定取消，并核对收藏列表和原来一模一样。
+/// 遇到风险提示就停，任何一步都不重试
+async fn write_star(b: &Api) {
+    use music_party::core::model::Kind;
+    async fn ids(b: &Api, kind: Kind) -> Res<Vec<u64>> {
+        let l = match kind {
+            Kind::Artist => b.my_artists().await?,
+            Kind::Album => b.my_albums().await?,
+            Kind::List => b.my_playlists().await?.1,
+        };
+        Ok(l.iter().map(|c| c.id).collect())
+    }
+    for (kind, tab) in [(Kind::Artist, 1), (Kind::Album, 2), (Kind::List, 3)] {
+        let before = ids(b, kind).await;
+        if !say(&format!("{kind:?} 原来收藏"), &before, |l| format!("{} 个", l.len())) { return }
+        let before = before.unwrap();
+        nap(1500).await;
+        let hit = b.search("钢琴", tab, 0).await;
+        if !say("找一个", &hit, |h| format!("{} 个结果", h.cards.len())) { return }
+        let Some(c) = hit.unwrap().cards.into_iter().find(|c| !before.contains(&c.id)) else { return println!("FAIL 没有合适的") };
+        nap(1500).await;
+        let was = b.is_fav(kind, c.id).await;
+        say(&format!("选中 {} {}", c.id, c.name), &was, |on| format!("已收藏 {on}"));
+        if was != Ok(false) { return println!("停：不是明确的没收藏过") }
+        nap(1500).await;
+        let done = b.set_fav(kind, c.id, true).await;
+        say("收藏", &done, |_| "成功".into());
+        nap(2500).await;
+        let now = b.is_fav(kind, c.id).await;
+        say("收藏后的状态", &now, |on| on.to_string());
+        // 状态不明也去取消，不把它留在账号里；明确没收藏上就不用
+        if done.is_ok() || now != Ok(false) {
+            say("收藏列表", &ids(b, kind).await, |l| format!("{} 个，有它 {}", l.len(), l.contains(&c.id)));
+            nap(1500).await;
+            let undo = b.set_fav(kind, c.id, false).await;
+            say("取消收藏", &undo, |_| "成功".into());
+            nap(2500).await;
+            say("取消后的状态", &b.is_fav(kind, c.id).await, |on| on.to_string());
+            say("和原来一样", &ids(b, kind).await, |l| (*l == before).to_string());
+            if undo.is_err() { return println!("停：取消没有成功") }
+        }
+        if matches!(done, Err(Error::Risk(_) | Error::Login)) { return println!("停：遇到风险提示或登录失效") }
+        nap(2500).await;
+    }
 }
 
 /// 会改动账号，所有人可见，要先经用户同意：发一条评论，给它点赞再取消，然后删掉。任何一步失败都不重试，发出去了就一定尝试删除
@@ -593,12 +639,15 @@ fn main() {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
             return add_one(&Api::new(Some(b))).await;
         }
-        if has("cut") || has("make") || has("recent") || has("private") || has("notes") || has("note-write") {
+        if has("cut") || has("make") || has("recent") || has("private") || has("notes") || has("note-write") || has("star-write") {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
             let b = Api::new(Some(b));
             if has("recent") {
                 say("最近播放", &b.recent().await, |l| format!("{} 首，有时间 {}，新的在前 {}", l.len(), l.iter().all(|h| h.at > 0), l.windows(2).all(|w| w[0].at >= w[1].at)));
                 return;
+            }
+            if has("star-write") {
+                return write_star(&b).await;
             }
             if has("note-write") {
                 return write_note(&b).await;
