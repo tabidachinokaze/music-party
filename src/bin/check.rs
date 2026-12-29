@@ -104,6 +104,31 @@ async fn add_one(b: &Api) {
     say("最后", &b.playlist(list.id).await, |p| format!("{} 首", p.total));
 }
 
+/// 会改动账号，所有人可见，要先经用户同意：发一条评论，给它点赞再取消，然后删掉。任何一步失败都不重试，发出去了就一定尝试删除
+async fn write_note(b: &Api) {
+    const SONG: u64 = 442682;
+    let r = b.post_comment(SONG, "旋律很好听").await;
+    say("发评论", &r, |m| format!("编号 {}，是自己的 {}", m.id, m.uid == b.me));
+    let Ok(m) = r else { return };
+    nap(2500).await;
+    let look = |l: &(Vec<music_party::core::model::Comment>, u64, bool)| l.0.iter().find(|x| x.id == m.id).map_or("最新里没有这条".to_string(), |x| format!("最新里有这条，赞 {}，我赞过 {}", x.likes, x.liked));
+    say("发出后", &b.comments(SONG, false, 0).await, look);
+    for on in [true, false] {
+        nap(1500).await;
+        let r = b.like_comment(SONG, m.id, on).await;
+        say(if on { "点赞" } else { "取消点赞" }, &r, |_| "成功".into());
+        if r.is_err() {
+            break;
+        }
+        nap(1500).await;
+        say("核对", &b.comments(SONG, false, 0).await, look);
+    }
+    nap(1500).await;
+    say("删评论", &b.cut_comment(SONG, m.id).await, |_| "成功".into());
+    nap(2500).await;
+    say("删除后", &b.comments(SONG, false, 0).await, look);
+}
+
 /// `cut`：把 `add` 留下的那首从歌单移除；`make`：新建一个仅自己可见的歌单，会留在账号里
 async fn change_list(b: &Api, make: bool) {
     const SONG: u64 = 442682;
@@ -481,12 +506,15 @@ fn main() {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
             return add_one(&Api::new(Some(b))).await;
         }
-        if has("cut") || has("make") || has("recent") || has("private") || has("notes") {
+        if has("cut") || has("make") || has("recent") || has("private") || has("notes") || has("note-write") {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
             let b = Api::new(Some(b));
             if has("recent") {
                 say("最近播放", &b.recent().await, |l| format!("{} 首，有时间 {}，新的在前 {}", l.len(), l.iter().all(|h| h.at > 0), l.windows(2).all(|w| w[0].at >= w[1].at)));
                 return;
+            }
+            if has("note-write") {
+                return write_note(&b).await;
             }
             if has("notes") {
                 // 只读：热门和最新各两页
