@@ -1,0 +1,11 @@
+[package]
+name = "web-sound"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+wry = "0.58"
+tao = "0.38"
