@@ -1,7 +1,7 @@
-//! 桌面歌词小窗：置顶、不进任务栏、不抢焦点的一张小卡。内容都取自主界面，这里只管怎么摆。
+//! 小窗模式：主窗口藏起来，换成一张置顶、不进任务栏的小卡；点封面或双击切回去。内容都取自主界面，这里只管怎么摆。
 use super::widgets::px;
 use super::{ease::sung, look, shell::*, widgets::*};
-use crate::core::{desk, lyric::Line};
+use crate::core::{api::Op, desk, lyric::Line};
 use gpui_kit::{prelude::*, *};
 
 /// 小窗的大小，随界面缩放
@@ -19,7 +19,7 @@ pub struct Mini {
 /// 主界面手里的小窗
 #[derive(Default)]
 pub struct Held {
-    /// 想要它开着；窗口可能还在建
+    /// 正在用小窗；窗口可能还在建
     pub on: bool,
     /// 左上角在桌面上的位置
     pub at: Option<[i32; 2]>,
@@ -67,11 +67,10 @@ fn quiet(id: &'static str, name: &str, label: &'static str, color: Hsla) -> Stat
 
 /// 定下窗口的样式、位置和大小。会触发窗口消息，等手头的事做完再改
 fn settle(at: Point<Pixels>, zoom: u32, window: &Window, cx: &mut App) {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    let Ok(RawWindowHandle::Win32(h)) = HasWindowHandle::window_handle(window).map(|h| h.as_raw()) else { return };
-    let (hwnd, k, (w, tall)) = (h.hwnd.get(), window.scale_factor(), full(zoom));
+    let Some(win) = hwnd(window) else { return };
+    let (k, (w, tall)) = (window.scale_factor(), full(zoom));
     let whole = [f32::from(at.x), f32::from(at.y), w, tall].map(|v| (v * k).round() as i32);
-    cx.spawn(async move |_| desk::bare(hwnd, whole.into())).detach()
+    cx.spawn(async move |_| desk::bare(win, whole.into())).detach()
 }
 
 impl Mini {
@@ -84,15 +83,8 @@ impl Mini {
         })
         .detach();
         let s = shell.downgrade();
-        // Alt F4 之类的关法也算关掉开关
-        window.on_window_should_close(cx, move |_, cx| {
-            let _ = s.update(cx, |t, cx| {
-                t.mini.on = false;
-                t.mini.win = None;
-                cx.notify()
-            });
-            true
-        });
+        // Alt F4 和点关闭一样；窗口由主界面去关
+        window.on_window_should_close(cx, move |_, cx| s.update(cx, |t, cx| t.close_mini(cx)).is_err());
         Self { shell, zoom }
     }
 }
@@ -110,9 +102,7 @@ impl Render for Mini {
 }
 
 impl Shell {
-    pub(super) fn toggle_mini(&mut self, cx: &mut Context<Self>) {
-        if self.mini.on { self.shut_mini(cx) } else { self.open_mini(cx) }
-    }
+    /// 小窗出来之后才藏主窗口；没打开就留在主窗口
     pub(super) fn open_mini(&mut self, cx: &mut Context<Self>) {
         self.mini.on = true;
         cx.notify();
@@ -141,7 +131,7 @@ impl Shell {
             ..Default::default()
         };
         let opened = gpui_kit::open_window(options, cx, move |w, cx| {
-            w.set_window_title("桌面歌词");
+            w.set_window_title("一起听");
             settle(at, zoom, w, cx);
             cx.new(|cx| Mini::new(me, zoom, w, cx))
         });
@@ -161,12 +151,12 @@ impl Shell {
                             })
                         }
                         t.mini.win = Some(win);
-                        // 还没建好就又关了
-                        if !t.mini.on { t.shut_mini(cx) }
+                        // 还没建好就又切回去了
+                        if t.mini.on { t.step_aside(cx) } else { t.shut_mini(cx) }
                     }
                     Err(_) => {
                         t.mini.on = false;
-                        t.tell("桌面歌词没有打开，请再试一次", cx)
+                        t.tell("小窗没有打开，请再试一次", cx)
                     }
                 }
             });
@@ -175,11 +165,7 @@ impl Shell {
     }
     pub(super) fn shut_mini(&mut self, cx: &mut Context<Self>) {
         self.mini.on = false;
-        self.drop_mini(cx);
-        cx.notify()
-    }
-    /// 只关窗口，不改开关：退出程序时用，下次打开还在
-    pub(super) fn drop_mini(&mut self, cx: &mut Context<Self>) {
+        cx.notify();
         if let Some((w, _)) = self.mini.win.take() {
             // 可能正是从小窗里点的，等这次点击处理完再关
             cx.defer(move |cx| {
@@ -193,10 +179,6 @@ impl Shell {
             if self.moving() { m.update(cx, |_, cx| cx.notify()) }
         }
     }
-    fn mini_home(&mut self, cx: &mut Context<Self>) {
-        if self.mode == Mode::Room { self.go(Page::Room, cx) } else if self.now().is_some() { self.go(Page::Player, cx) }
-        self.come_back(cx)
-    }
 
     /// 封面在左；右边从上到下是歌名、这一句、译文或下一句、进度。
     /// 鼠标移上来时，下面两样换成按钮，歌名和这一句的位置不动
@@ -208,7 +190,7 @@ impl Shell {
             Some(s) => self.cov(&s.cover, &s.name, ART, if solo { 20. } else { ART / 2. }, cx),
             None => div().size(px(ART)).rounded(px(20.)).bg(ca(INK, 0.08)).flex().items_center().justify_center().child(icon("disc", 28., c(SUB))).into_any_element(),
         };
-        let art = div().id("mini-art").occlude().role(Role::Button).aria_label("回到主窗口").flex_none().size(px(ART)).cursor_pointer().child(art).on_click(cx.listener(|t, _, _, cx| t.mini_home(cx)));
+        let art = div().id("mini-art").occlude().role(Role::Button).aria_label("回到主窗口").flex_none().size(px(ART)).cursor_pointer().child(art).on_click(cx.listener(|t, _, _, cx| t.come_back(cx)));
 
         let at = self.line();
         let line: Option<Line> = at.map(|i| self.lines[i].clone()).filter(|l| !l.text.trim().is_empty());
@@ -230,7 +212,9 @@ impl Shell {
         };
         let text = text.w_full().text_size(px(big)).font_weight(FontWeight::BOLD).map(|d| if two { d.h(px(46.)).line_height(px(21.)).line_clamp(2).overflow_hidden() } else { d.h(px(26.)).line_height(px(26.)).truncate() });
         let small = |s: String| div().flex_none().w_full().h(px(18.)).text_size(px(12.)).line_height(px(18.)).text_color(c(SUB)).truncate().child(s);
-        let mut side = div().flex_none().w(px(TEXT)).h(px(ART)).flex().flex_col().child(small(head)).child(text);
+        // 提示平时在主窗口里，这里借歌名那一行显示
+        let note = self.toast.as_ref().map(|t| t.0.clone());
+        let mut side = div().flex_none().w(px(TEXT)).h(px(ART)).flex().flex_col().child(note.map_or_else(|| small(head), |m| small(m).text_color(ink).font_weight(FontWeight::BOLD))).child(text);
         if over {
             let key = |id: &'static str, name: &str, label: &'static str| tint(quiet(id, name, label, ink));
             let mut keys = div().flex().items_center().w_full().h(px(40.));
@@ -245,7 +229,18 @@ impl Shell {
                 keys = keys.child(key("mini-play", if self.playing { "pause" } else { "play" }, say).on_click(cx.listener(|t, _, _, cx| t.toggle(cx))))
             }
             if solo && song.is_some() { keys = keys.child(key("mini-next", "next", "下一首").on_click(cx.listener(|t, _, _, cx| t.step(1, cx)))) }
-            side = side.child(keys.child(div().flex_1()).child(key("mini-shut", "x", "关闭桌面歌词").on_click(cx.listener(|t, _, _, cx| t.shut_mini(cx)))))
+            // 房间里才有的点亮。和坞里那盏是同一个：点亮过是实心暖色，角标是一共几次
+            if let Some(n) = self.room.as_ref().and_then(|r| r.now.as_ref()).filter(|_| !solo) {
+                let (lit, mine) = (n.lit, self.lit.contains(&n.biz_id));
+                let (mark, say) = if mine { (c(LAMP_INK), "你点亮过这首歌") } else { (if night { c(LAMP) } else { raw(0x8A4A12) }, "点亮这首歌") };
+                let lamp = quiet("mini-lamp", "lamp", say, mark);
+                let lamp = if mine { lamp.bg(c(LAMP)).hover(|s| s.bg(c(0xF4B880))) } else { tint(lamp) };
+                keys = keys.gap(px(4.)).child(
+                    lamp.when(lit > 0, |d| d.child(div().absolute().right(px(-4.)).top(px(0.)).min_w(px(16.)).px(px(4.)).rounded(px(8.)).bg(ink).text_color(c(PAPER)).text_size(px(11.)).line_height(px(16.)).font_weight(FontWeight::BOLD).text_center().child(short(lit))))
+                        .on_click(cx.listener(|t, _, _, cx| t.on_current(Op::Light, cx))),
+                )
+            }
+            side = side.child(keys.child(div().flex_1()).child(key("mini-shut", "x", "关闭").on_click(cx.listener(|t, _, _, cx| t.close_mini(cx)))))
         } else {
             let total = song.as_ref().map_or(0, |s| s.ms);
             let part = if total > 0 { (self.position() as f32 / total as f32).clamp(0., 1.) } else { 0. };
@@ -273,7 +268,7 @@ impl Shell {
             .on_mouse_down(MouseButton::Left, cx.listener(|t, e: &MouseDownEvent, _, cx| {
                 if e.click_count == 2 {
                     cx.stop_propagation();
-                    t.mini_home(cx)
+                    t.come_back(cx)
                 }
             }))
             .child(art)

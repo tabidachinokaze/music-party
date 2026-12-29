@@ -1,7 +1,7 @@
 //! 应用状态与动作。界面渲染在同目录其他文件。
 use crate::core::{
     account::{self, Account},
-    desk::{Act, Desk, Look},
+    desk::{self, Act, Desk, Look},
     memo::{self, Prefs},
     notice::{self, Notice},
     live::{self, Live},
@@ -316,7 +316,8 @@ pub struct Shell {
     /// 关窗后留在托盘继续放
     pub tray: bool,
     pub(super) mini: super::mini::Held,
-    home: AnyWindowHandle,
+    /// 主窗口句柄
+    home: isize,
     desk: Option<Desk>,
     shown_look: Look,
     /// 上次写入的偏好与队列特征，变了才写
@@ -353,6 +354,15 @@ pub const LEVELS: [&str; 3] = ["standard", "exhigh", "lossless"];
 /// 截图核对或自动检查时不出声、不写入
 fn quiet() -> bool {
     std::env::var_os("MP_SILENT").is_some()
+}
+
+/// 系统的窗口句柄
+pub(super) fn hwnd(window: &Window) -> Option<isize> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
+        _ => None,
+    }
 }
 
 impl Shell {
@@ -596,7 +606,7 @@ impl Shell {
             resume_at: 0,
             tray: prefs.tray,
             mini: super::mini::Held::new(prefs.mini_at),
-            home: window.window_handle(),
+            home: hwnd(window).unwrap_or(0),
             desk: None,
             shown_look: Look::default(),
             kept: 0,
@@ -639,9 +649,6 @@ impl Shell {
         }
         if t.acc.is_some() { t.boot(cx) } else { t.start_login(cx) }
         t.ticker(window, cx);
-        if t.prefs.mini {
-            t.open_mini(cx)
-        }
         if demo {
             t.preview(window, cx)
         }
@@ -1059,7 +1066,7 @@ impl Shell {
             Some(a) if std::env::var_os("MP_ACCOUNT").is_none() => a.uid.clone(),
             _ => self.prefs.uid.clone(),
         };
-        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, tray: self.tray, told: self.prefs.told, notify: self.notify, report: self.report.clone(), mini: self.mini.on, mini_at: self.mini.at, theme: self.theme, zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
+        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, tray: self.tray, told: self.prefs.told, notify: self.notify, report: self.report.clone(), mini_at: self.mini.at, theme: self.theme, zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
         if p != self.prefs {
             memo::save_prefs(&p);
             self.prefs = p
@@ -1072,10 +1079,9 @@ impl Shell {
     }
 
     fn open_desk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        let Ok(RawWindowHandle::Win32(h)) = HasWindowHandle::window_handle(window).map(|h| h.as_raw()) else { return };
+        let Some(main) = hwnd(window) else { return };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        self.desk = Desk::start(h.hwnd.get(), tx);
+        self.desk = Desk::start(main, tx);
         cx.spawn(async move |this, cx| {
             while let Some(a) = rx.recv().await {
                 if this.update(cx, |t, cx| t.on_act(a, cx)).is_err() {
@@ -1085,25 +1091,33 @@ impl Shell {
         })
         .detach();
     }
-    /// 把主窗口叫到前面
+    /// 从小窗切回主窗口，页面还是离开时那一页
     pub(super) fn come_back(&mut self, cx: &mut Context<Self>) {
-        match &self.desk {
-            Some(d) => d.show_main(),
-            None => {
-                let w = self.home;
-                cx.defer(move |cx| {
-                    let _ = w.update(cx, |_, w, _| w.activate_window());
-                })
-            }
+        let main = self.home;
+        // 会触发窗口消息，等手头的事做完再叫
+        cx.spawn(async move |_, _| desk::bring_back(main)).detach();
+        self.shut_mini(cx)
+    }
+    /// 小窗已经出来了，藏起主窗口
+    pub(super) fn step_aside(&mut self, cx: &mut Context<Self>) {
+        let main = self.home;
+        cx.spawn(async move |_, _| desk::put_away(main)).detach();
+        self.save(cx)
+    }
+    /// 小窗上的关闭，和关主窗口一样：留在托盘，或者退出
+    pub(super) fn close_mini(&mut self, cx: &mut Context<Self>) {
+        if self.closing(cx) {
+            self.desk = None;
+            cx.quit()
         }
     }
     /// 返回是否真的关闭
     fn closing(&mut self, cx: &mut Context<Self>) -> bool {
         let stay = self.tray && self.desk.is_some();
         if !stay {
-            self.abandon_entry();
-            self.drop_mini(cx)
+            self.abandon_entry()
         }
+        self.shut_mini(cx);
         if let (true, Some(d)) = (stay, &self.desk) {
             d.hide_main();
             if !self.prefs.told {
@@ -1135,7 +1149,9 @@ impl Shell {
                 }
                 _ => {}
             },
-            Act::Mini => self.toggle_mini(cx),
+            Act::Mini if self.mini.on => self.come_back(cx),
+            Act::Mini => self.open_mini(cx),
+            Act::Home => self.shut_mini(cx),
             Act::Quit => {
                 self.abandon_entry();
                 self.save(cx);
@@ -1188,6 +1204,8 @@ impl Shell {
         if !self.risk_asked && self.dialog.is_none() && api::take_risk() {
             self.risk_asked = true;
             self.dialog = Some(Dialog::Risk);
+            // 弹窗在主窗口里，小窗上看不到
+            if self.mini.on { self.come_back(cx) }
             cx.notify()
         }
         self.show_look();

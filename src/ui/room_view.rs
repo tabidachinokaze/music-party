@@ -67,7 +67,7 @@ impl Shell {
         let name = div().min_w_0().child(name).child(div().flex().children(who));
         let mut tools = div().flex().flex_none().gap(px(8.)).when(!away, |d| d.child(tint(ic("full", "full", "全屏看歌词", c(INK))).on_click(cx.listener(|t, _, _, cx| t.go(Page::Lyrics, cx)))))
             // 窄屏这一行还要放歌名，从托盘和设置里开
-            .when(!phone, |d| d.child(tint(ic("room-mini", "mini", if self.mini.on { "关闭桌面歌词" } else { "桌面歌词小窗" }, c(if self.mini.on { 0x8A4A12 } else { INK }))).on_click(cx.listener(|t, _, _, cx| t.toggle_mini(cx)))));
+            .when(!phone, |d| d.child(tint(ic("room-mini", "mini", "小窗模式", c(INK))).on_click(cx.listener(|t, _, _, cx| t.open_mini(cx)))));
         if let Some(s) = song {
             let one = s.clone();
             tools = tools

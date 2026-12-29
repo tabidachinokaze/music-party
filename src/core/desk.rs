@@ -26,8 +26,10 @@ pub enum Act {
     Prev,
     /// 房间里请求切歌，只从托盘菜单发出
     Skip,
-    /// 开关桌面歌词
+    /// 在主窗口和小窗之间切换
     Mini,
+    /// 主窗口被叫出来了，小窗该收起
+    Home,
     Quit,
     /// 点了提醒
     Told,
@@ -41,7 +43,7 @@ pub struct Look {
     pub cover: String,
     pub playing: bool,
     pub in_room: bool,
-    /// 桌面歌词开着
+    /// 正在用小窗
     pub mini: bool,
 }
 
@@ -81,12 +83,6 @@ impl Desk {
     pub fn tell(&self, s: &str) {
         self.send(Cmd::Tell(s.into()))
     }
-    /// 把主窗口叫出来，收在托盘里也行
-    pub fn show_main(&self) {
-        unsafe {
-            let _ = PostMessageW(Some(HWND(self.hwnd as _)), SHOW, WPARAM(0), LPARAM(0));
-        }
-    }
     pub fn hide_main(&self) {
         self.send(Cmd::Hide)
     }
@@ -100,6 +96,21 @@ impl Drop for Desk {
 /// 指定账号启动的窗口各算各的
 fn class() -> HSTRING {
     HSTRING::from(format!("music-party-tray{}", std::env::var("MP_ACCOUNT").map(|a| format!("-{a}")).unwrap_or_default()))
+}
+
+/// 藏起主窗口
+pub fn put_away(hwnd: isize) {
+    unsafe {
+        let _ = ShowWindowAsync(HWND(hwnd as _), SW_HIDE);
+    }
+}
+/// 把主窗口叫到前面，藏着或最小化都行
+pub fn bring_back(hwnd: isize) {
+    let h = HWND(hwnd as _);
+    unsafe {
+        let _ = ShowWindowAsync(h, if IsIconic(h).as_bool() { SW_RESTORE } else { SW_SHOW });
+        let _ = SetForegroundWindow(h);
+    }
 }
 
 /// 小窗去掉系统边框，放到指定的地方。不抢焦点。单位是屏幕像素
@@ -234,11 +245,12 @@ fn put_icon(hwnd: HWND, how: NOTIFY_ICON_MESSAGE, tell: Option<&str>) -> bool {
 }
 
 fn show_main() {
-    if let Some(h) = with(|s| s.main) {
-        unsafe {
-            let _ = ShowWindowAsync(h, if IsIconic(h).as_bool() { SW_RESTORE } else { SW_SHOW });
-            let _ = SetForegroundWindow(h);
-        }
+    let main = with(|s| {
+        let _ = s.to.send(Act::Home);
+        s.main
+    });
+    if let Some(h) = main {
+        bring_back(h.0 as isize)
     }
 }
 
@@ -272,7 +284,7 @@ fn menu(hwnd: HWND) {
             }
             line()
         }
-        let _ = AppendMenuW(m, MF_STRING | if l.mini { MF_CHECKED } else { MF_UNCHECKED }, 6, &HSTRING::from("桌面歌词"));
+        let _ = AppendMenuW(m, MF_STRING | if l.mini { MF_CHECKED } else { MF_UNCHECKED }, 6, &HSTRING::from("小窗模式"));
         add(OPEN, "打开窗口");
         add(5, "退出");
         let mut at = POINT::default();
