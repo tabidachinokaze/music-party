@@ -1,5 +1,5 @@
 // 多人接口探测。只读查询在前；写操作仅限两个自有账号之间的私密房，任一步被拒即停止，不重试。
-// 不携带、不伪造 checkToken：先确认服务端在缺少它时的真实反应。
+// 暂不携带 checkToken：先确认服务端在缺少它时的真实反应。
 import { load, eapi } from './ncm.mjs';
 import fs from 'node:fs';
 const sleep = ms => new Promise(r => setTimeout(r, ms));

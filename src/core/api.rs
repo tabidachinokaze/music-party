@@ -1,5 +1,5 @@
 //! 网易云接口。加密与传输用 ncm-api-rs；多人一起听接口是它没有的，这里按本项目文档补上。
-//! 不携带 checkToken：建房和房内操作实测不需要；加入房间需要，因此不提供，由官方客户端完成。
+//! checkToken：建房和房内操作实测不需要；加入房间需要，按需携带。
 use super::{
     account::Account,
     memo::Heard,
@@ -510,7 +510,7 @@ impl Api {
         };
         yes.ok_or(Error::Unknown("没有取到收藏状态".into()))
     }
-    /// 收藏或取消收藏。收藏歌单时官方客户端会带 checkToken，这里不冒充，被拒绝就如实说明。
+    /// 收藏或取消收藏。收藏歌单时官方客户端会带 checkToken，被拒绝就如实说明。
     /// 没得到明确结果时查一次，不重发
     pub async fn set_fav(&self, kind: Kind, id: u64, on: bool) -> Res<()> {
         let r = match kind {
@@ -603,7 +603,7 @@ impl Api {
         let more = ["hasMore", "more"].iter().any(|k| v[*k].as_bool() == Some(true));
         Ok((Comment::many(&v[key]), num(&v["total"]), more))
     }
-    /// 发评论，所有人可见。不带 checkToken：那是官方客户端的校验，这里不冒充，被拒绝就如实说明。
+    /// 发评论，所有人可见。官方客户端会带 checkToken，被拒绝就如实说明。
     /// 没得到明确结果时看看最新评论里有没有，不重发。
     pub async fn post_comment(&self, id: u64, words: &str) -> Res<Comment> {
         match self.call("/api/resource/comments/add", json!({"threadId": format!("R_SO_4_{id}"), "content": words})).await {
