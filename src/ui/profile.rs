@@ -273,7 +273,7 @@ impl Shell {
     }
     pub(super) fn unfollow_body(&mut self, box_: Div, title: impl Fn(&str) -> Div, cx: &mut Context<Self>) -> Div {
         let (uid, name) = self.unfollow.clone().unwrap_or_default();
-        box_.child(title("取消关注？")).child(sub(format!("不再关注“{name}”，以后可以随时再关注。"))).child(
+        box_.child(title("取消关注？")).child(sub(format!("不再关注“{name}”后，关注天数会清零，再关注也要从头算起。"))).child(
             div()
                 .flex()
                 .gap(px(12.))
