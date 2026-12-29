@@ -188,6 +188,43 @@ pub fn heartbeat_every(v: &Value) -> Duration {
     Duration::from_secs(num(&v["heartBeatDuration"]).clamp(3, 30))
 }
 
+/// 决定下次何时查看房间：平时用服务端给的间隔；快放完时约在放完后；换歌没读到时短暂多查几次。
+#[derive(Default)]
+pub struct Pace {
+    hurry: u8,
+    ended: u64,
+}
+impl Pace {
+    /// 切歌成功后的首次查看
+    pub const AFTER_SKIP: Duration = Duration::from_millis(500);
+    const AGAIN: Duration = Duration::from_millis(1500);
+
+    pub fn skipped(&mut self) {
+        self.hurry = 4
+    }
+    pub fn next(&mut self, every: Duration, tl: Option<&Timeline>, changed: bool, now: Instant) -> Duration {
+        if changed {
+            self.hurry = 0
+        }
+        let left = tl.filter(|t| t.total_ms > 0).map(|t| t.total_ms - t.position(now));
+        if let (Some(0), Some(t)) = (left, tl) {
+            // 每首歌只加急一轮，房间真停住时不会一直多查
+            if self.ended != t.biz_id {
+                self.ended = t.biz_id;
+                self.hurry = 5
+            }
+        }
+        if self.hurry > 0 {
+            self.hurry -= 1;
+            return every.min(Self::AGAIN);
+        }
+        match left {
+            Some(ms) if ms > 0 => every.min(Duration::from_millis(ms + 300)),
+            _ => every,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -223,6 +260,27 @@ mod tests {
         r.queue = picks(&json!([{"songInfo": {"resourceId": 1, "bizId": 7101}}, {"songInfo": {"resourceId": "1", "bizId": "7102"}}]));
         r.apply(t(1, 7101, 0, now));
         assert_eq!(r.upcoming().map(|p| p.biz_id).collect::<Vec<_>>(), [7102]);
+    }
+
+    #[test]
+    fn pace_hurries_only_around_changes() {
+        let (now, every, soon) = (Instant::now(), Duration::from_secs(10), Duration::from_millis(1500));
+        let mut p = Pace::default();
+        // 没有时间线、还早：按服务端间隔
+        assert_eq!(p.next(every, None, false, now), every);
+        // 还剩 4 秒：放完后 0.3 秒查
+        assert_eq!(p.next(every, Some(&t(1, 1, 6_000, now)), false, now), Duration::from_millis(4_300));
+        // 放完没换：加急 5 次后恢复
+        let end = t(1, 1, 10_000, now);
+        let w: Vec<_> = (0..7).map(|_| p.next(every, Some(&end), false, now)).collect();
+        assert_eq!(w, [soon, soon, soon, soon, soon, every, every]);
+        // 切歌后加急，读到新歌就停
+        p.skipped();
+        assert_eq!(p.next(every, Some(&t(2, 2, 0, now)), false, now), soon);
+        assert_eq!(p.next(every, Some(&t(3, 3, 0, now)), true, now), every);
+        // 服务端间隔更短时用它的
+        p.skipped();
+        assert_eq!(p.next(Duration::from_secs(1), None, false, now), Duration::from_secs(1));
     }
 
     #[test]

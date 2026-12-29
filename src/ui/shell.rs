@@ -5,7 +5,7 @@ use crate::core::{
     audio::Audio,
     lyric::{self, Line},
     model::*,
-    room::{Pick, Room, Talk, Timeline},
+    room::{Pace, Pick, Room, Talk, Timeline},
 };
 use gpui_kit::component::{
     input::{InputEvent, InputState},
@@ -123,6 +123,9 @@ pub struct Shell {
     pub chat_scroll: ScrollHandle,
     pub dm_scroll: ScrollHandle,
     epoch: u64,
+    /// 下次查看房间的时间
+    beat_at: Instant,
+    pace: Pace,
     pub mode: Mode,
     pub playing: bool,
     pub loading: bool,
@@ -259,6 +262,8 @@ impl Shell {
             chat_scroll: ScrollHandle::new(),
             dm_scroll: ScrollHandle::new(),
             epoch: 0,
+            beat_at: Instant::now(),
+            pace: Pace::default(),
             mode: Mode::Room,
             playing: false,
             loading: false,
@@ -767,12 +772,19 @@ impl Shell {
         self.room_song = None;
         self.pull_song(tl, cx);
         self.refresh_room(cx);
+        self.pace = Pace::default();
+        self.beat_at = Instant::now() + Duration::from_secs(4);
         let (a, epoch, uid) = (self.api.clone(), self.epoch, self.api.me);
         let id = self.room.as_ref().unwrap().id.clone();
         cx.spawn(async move |this, cx| {
-            let (mut wait, mut n) = (Duration::from_secs(4), 0u32);
+            let mut n = 0u32;
             loop {
-                cx.background_executor().timer(wait).await;
+                cx.background_executor().timer(Duration::from_millis(200)).await;
+                match this.update(cx, |t, _| (t.epoch == epoch && t.api.me == uid).then(|| Instant::now() >= t.beat_at)) {
+                    Ok(Some(true)) => {}
+                    Ok(Some(false)) => continue,
+                    _ => return,
+                }
                 let r = a.heartbeat(&id).await;
                 n += 1;
                 let go_on = this.update(cx, |t, cx| {
@@ -781,9 +793,10 @@ impl Shell {
                     }
                     match r {
                         Ok(Some((tl, every))) => {
-                            wait = every;
+                            let mut fresh = false;
                             if let (Some(tl), Some(room)) = (tl, &mut t.room) {
                                 let changed = room.apply(tl.clone());
+                                fresh = changed;
                                 if changed {
                                     t.pull_song(Some(tl), cx);
                                 }
@@ -793,6 +806,8 @@ impl Shell {
                                     t.refresh_talk(cx)
                                 }
                             }
+                            let now = Instant::now();
+                            t.beat_at = now + t.pace.next(every, t.room.as_ref().and_then(|r| r.now.as_ref()), fresh, now);
                             true
                         }
                         Ok(None) => {
@@ -802,7 +817,7 @@ impl Shell {
                         }
                         // 断网时保留画面，放慢重试
                         Err(e) => {
-                            wait = Duration::from_secs(12);
+                            t.beat_at = Instant::now() + Duration::from_secs(12);
                             if e == Error::Login { t.fail(e, cx); false } else { true }
                         }
                     }
@@ -983,7 +998,13 @@ impl Shell {
                         }
                     }
                     t.tell(m.to_string(), cx);
-                    t.refresh_room(cx)
+                    if op == Op::Skip {
+                        // 先查进度；读到新歌后会刷新列表，不让列表请求排在前面
+                        t.pace.skipped();
+                        t.beat_at = Instant::now() + Pace::AFTER_SKIP
+                    } else {
+                        t.refresh_room(cx)
+                    }
                 }
                 Err(e) => {
                     t.fail(e, cx);

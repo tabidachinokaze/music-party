@@ -1,5 +1,5 @@
-//! 接口自检。`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
-use music_party::core::{account, api::*, audio::Audio, room::Timeline};
+//! 接口自检。`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
+use music_party::core::{account, api::*, audio::Audio, room::{Pace, Timeline}};
 use std::time::{Duration, Instant};
 
 fn say<T>(name: &str, r: &Res<T>, f: impl Fn(&T) -> String) -> bool {
@@ -29,7 +29,7 @@ async fn nap(ms: u64) {
 }
 
 /// b 号建私密房 → 测试 → 退房。中途出错也会退房；风险提示会让程序停发一切请求，此时如实报告。
-async fn sync(b: &Api) {
+async fn sync(b: &Api, change: bool) {
     match b.room().await {
         Ok(None) => println!("PASS b 不在任何房间"),
         Ok(Some(_)) => return println!("STOP b 已在房间里，不动它"),
@@ -40,7 +40,8 @@ async fn sync(b: &Api) {
         return;
     }
     let room = made.unwrap();
-    if let Err(e) = steps(b, &room.id, &room.chat_id, room.now).await {
+    let done = if change { changes(b, &room.id, room.now).await } else { steps(b, &room.id, &room.chat_id, room.now).await };
+    if let Err(e) = done {
         println!("STOP {e}");
     }
     nap(500).await;
@@ -63,6 +64,36 @@ async fn follow(b: &Api, audio: &Audio, t: &Timeline) -> Res<()> {
         diffs.push(audio.position() as i64 - t.position(Instant::now()) as i64);
     }
     println!("{} 出声与房间的差（毫秒）{diffs:?}", if !audio.failed() && diffs.iter().all(|d| d.abs() < 1000) { "PASS" } else { "FAIL" });
+    Ok(())
+}
+
+/// 与界面相同的查看节奏：先切歌，再等这首自然放完
+async fn changes(b: &Api, id: &str, now: Option<Timeline>) -> Res<()> {
+    let mut cur = now.ok_or(Error::Unknown("没有时间线".into()))?;
+    say("推歌", &b.operate(id, Op::Push, 442760, 0).await, |m| m.clone());
+    if !say("切歌", &b.operate(id, Op::Skip, cur.song_id, cur.biz_id).await, |m| m.clone()) {
+        return Ok(());
+    }
+    let (mut pace, mut wait, mut beats) = (Pace::default(), Pace::AFTER_SKIP, 0);
+    pace.skipped();
+    let (mut name, mut from) = ("切歌", Instant::now());
+    while from.elapsed() < Duration::from_secs(420) {
+        tokio::time::sleep(wait).await;
+        let Some((tl, every)) = b.heartbeat(id).await? else { return Err(Error::Unknown("房间已结束".into())) };
+        beats += 1;
+        let Some(tl) = tl else { continue };
+        let (at, changed) = (Instant::now(), tl.biz_id != cur.biz_id);
+        if changed {
+            println!("PASS {name}后读到新歌：查了 {beats} 次，新歌此时已放 {} 毫秒，服务端间隔 {} 秒，新歌长 {} 秒", tl.position(at), every.as_secs(), tl.total_ms / 1000);
+            if name == "自然放完" {
+                return Ok(());
+            }
+            (name, from, beats) = ("自然放完", at, 0);
+        }
+        cur = tl;
+        wait = pace.next(every, Some(&cur), changed, at);
+    }
+    println!("FAIL {name}：7 分钟内没有换歌");
     Ok(())
 }
 
@@ -103,9 +134,10 @@ fn main() {
         let gap = || tokio::time::sleep(Duration::from_millis(900));
         let accounts = account::list();
         println!("账号 {} 个", accounts.len());
-        if std::env::args().any(|a| a == "room") {
+        let has = |w: &str| std::env::args().any(|a| a == w);
+        if has("room") || has("change") {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
-            return sync(&Api::new(Some(b))).await;
+            return sync(&Api::new(Some(b)), has("change")).await;
         }
         let Some((_, first)) = accounts.first() else { return };
         let a = Api::new(Some(first));
