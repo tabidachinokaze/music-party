@@ -329,7 +329,7 @@ impl Shell {
         })
     }
 
-    pub fn person_view(&mut self, drawer: bool, cx: &mut Context<Self>) -> Option<Div> {
+    pub fn person_view(&mut self, cx: &mut Context<Self>) -> Option<Div> {
         let p = self.person.as_ref()?;
         let (uid, picks, more, _) = (p.uid, p.picks.clone(), End::of(p.busy, p.bad, p.more.is_some()), p.busy);
         let room = self.room.as_ref()?;
@@ -365,13 +365,12 @@ impl Shell {
                 let art = self.cov(&p.cover, &p.title, 44., 12., cx);
                 let note = if p.biz_id == playing { format!("{}，正在放", p.artist) } else { p.artist.clone() };
                 let (key, title, whole) = (p.biz_id, p.title.clone(), p.clone());
-                let act = if wait && playing != key {
+                // 放过的和正在放的右边不放按钮，再推一次从右键菜单走
+                let act = (wait && playing != key).then(|| {
                     let q = p.clone();
                     hint(tint(num(("who-up", key), "top", p.ups, 40., format!("顶《{}》，已有 {} 次", p.title, p.ups), c(if p.upped { 0x8A4A12 } else { INK }))), format!("顶《{}》，已有 {} 次", p.title, p.ups)).on_click(cx.listener(move |t, _, _, cx| if q.upped { t.tell("已经顶过这首了", cx) } else { t.on_pick(Op::Up, &q, cx) }))
-                } else {
-                    hidden(ic(("who-push", key), "plus", format!("推《{}》", p.title), c(INK)), drawer).on_click(cx.listener(move |t, _, _, cx| t.operate(Op::Push, p.song_id, 0, cx)))
-                };
-                let r = row(("who", key)).child(art).child(pair(title, note)).child(act);
+                });
+                let r = row(("who", key)).child(art).child(pair(title, note)).children(act);
                 rows = rows.child(self.with_pick_menu(r, &whole, cx));
             }
         }

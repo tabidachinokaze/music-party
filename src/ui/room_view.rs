@@ -271,7 +271,7 @@ impl Shell {
             Tab::Queue => self.queue_tab(drawer, cx),
             Tab::Played => self.played_tab(cx),
             Tab::Chat => self.chat_tab(cx),
-            Tab::People => self.people_tab(drawer, cx),
+            Tab::People => self.people_tab(cx),
         };
         div().size_full().flex().flex_col().gap(px(6.)).child(head).child(body).into_any_element()
     }
@@ -343,8 +343,8 @@ impl Shell {
         div().flex_1().min_h_0().mx(px(-6.)).child(rows)
     }
 
-    fn people_tab(&mut self, drawer: bool, cx: &mut Context<Self>) -> Div {
-        if let Some(d) = self.person_view(drawer, cx) {
+    fn people_tab(&mut self, cx: &mut Context<Self>) -> Div {
+        if let Some(d) = self.person_view(cx) {
             return d;
         }
         let (list, owner) = self.room.as_ref().map(|r| (r.members.clone(), r.owner)).unwrap_or_default();
