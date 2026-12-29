@@ -24,6 +24,12 @@ fn fits(want: u32, w: f32, h: f32) -> f32 {
     (want as f32 / 100.).min(w / 360.).min(h / 600.).max(0.5)
 }
 
+/// 两个窗口各用各的倍数，都在自己画之前定
+pub(super) fn zoom_to(z: f32, window: &mut Window) {
+    ZOOM.store((z * 1000.).round() as u32, Relaxed);
+    window.set_rem_size(gpui_kit::px(16. * z))
+}
+
 /// 自定义背景
 #[derive(Default)]
 pub struct Wall {
@@ -90,8 +96,7 @@ impl Shell {
     pub(super) fn rescale(&self, window: &mut Window) {
         let s = window.viewport_size();
         let z = fits(self.zoom, f32::from(s.width), f32::from(s.height));
-        ZOOM.store((z * 1000.).round() as u32, Relaxed);
-        window.set_rem_size(gpui_kit::px(16. * z))
+        zoom_to(z, window)
     }
     pub(super) fn set_zoom(&mut self, z: u32, cx: &mut Context<Self>) {
         if self.zoom != z {

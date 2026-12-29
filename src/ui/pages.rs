@@ -520,6 +520,7 @@ impl Shell {
                 t.tell(now, cx)
             })) })
             .child(tint(ic("p-full", "full", "全屏歌词", c(INK))).on_click(cx.listener(|t, _, _, cx| t.go(Page::Lyrics, cx))))
+            .child(tint(ic("p-mini", "mini", if self.mini.on { "关闭桌面歌词" } else { "桌面歌词小窗" }, c(if self.mini.on { 0x8A4A12 } else { INK }))).on_click(cx.listener(|t, _, _, cx| t.toggle_mini(cx))))
             .child(tint(ic("trans", "trans", if self.translate { "隐藏译文" } else { "显示译文" }, c(if self.translate { 0x8A4A12 } else { INK }))).on_click(cx.listener(|t, _, _, cx| {
                 t.translate = !t.translate;
                 cx.notify()
@@ -535,8 +536,8 @@ impl Shell {
         }
         let left = div()
             .flex_none()
-            // 和封面同宽；封面收得很小时，仍放得下一排六个按钮
-            .when_else(fit.phone(), |d| d.w_full(), |d| d.w(px(w.max(240.))))
+            // 和封面同宽；封面收得很小时，仍放得下一排七个按钮
+            .when_else(fit.phone(), |d| d.w_full(), |d| d.w(px(w.max(if fit.two() { 280. } else { 240. }))))
             .flex()
             .flex_col()
             .gap(px(12.))
@@ -736,6 +737,19 @@ impl Shell {
                     t.tray = !t.tray;
                     cx.notify()
                 })),
+        ).child(
+            div()
+                .id("set-mini")
+                .role(Role::CheckBox)
+                .aria_label("桌面歌词小窗，总在最前面")
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .h(px(44.))
+                .cursor_pointer()
+                .child(check(self.mini.on))
+                .child("桌面歌词小窗，总在最前面")
+                .on_click(cx.listener(|t, _, _, cx| t.toggle_mini(cx))),
         ).child(
             div()
                 .id("set-notify")

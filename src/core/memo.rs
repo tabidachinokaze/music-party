@@ -20,6 +20,9 @@ pub struct Prefs {
     pub notify: bool,
     /// 哪些账号打开了“把听歌时长报给网易云”，默认都不报
     pub report: Vec<u64>,
+    /// 桌面歌词小窗开着没有，左上角在哪
+    pub mini: bool,
+    pub mini_at: Option<[i32; 2]>,
     /// 0 浅色，1 深色，2 跟随系统
     pub theme: u8,
     /// 界面缩放，百分比
@@ -33,7 +36,7 @@ pub struct Prefs {
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, tray: true, told: false, notify: true, report: vec![], theme: 0, zoom: 100, blur: 1, veil: 1, recent: vec![], uid: String::new() }
+        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, tray: true, told: false, notify: true, report: vec![], mini: false, mini_at: None, theme: 0, zoom: 100, blur: 1, veil: 1, recent: vec![], uid: String::new() }
     }
 }
 

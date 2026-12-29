@@ -315,6 +315,8 @@ pub struct Shell {
     pub(super) resume_at: u64,
     /// 关窗后留在托盘继续放
     pub tray: bool,
+    pub(super) mini: super::mini::Held,
+    home: AnyWindowHandle,
     desk: Option<Desk>,
     shown_look: Look,
     /// 上次写入的偏好与队列特征，变了才写
@@ -593,6 +595,8 @@ impl Shell {
             ready: false,
             resume_at: 0,
             tray: prefs.tray,
+            mini: super::mini::Held::new(prefs.mini_at),
+            home: window.window_handle(),
             desk: None,
             shown_look: Look::default(),
             kept: 0,
@@ -635,6 +639,9 @@ impl Shell {
         }
         if t.acc.is_some() { t.boot(cx) } else { t.start_login(cx) }
         t.ticker(window, cx);
+        if t.prefs.mini {
+            t.open_mini(cx)
+        }
         if demo {
             t.preview(window, cx)
         }
@@ -651,6 +658,21 @@ impl Shell {
                 for w in want.split_whitespace() {
                     match w {
                         "home" => t.go(Page::Home, cx),
+                        "mini" => t.open_mini(cx),
+                        // 换成两行才放得下的句子
+                        "mini-long" => cx.spawn(async move |this, cx| {
+                            cx.background_executor().timer(Duration::from_millis(1800)).await;
+                            let _ = this.update(cx, |t, cx| {
+                                for l in &mut t.lines {
+                                    l.text = "一盏一盏的灯沿着河岸亮起来 等最后一班船慢慢靠到桥边".into();
+                                    let half = l.text.char_indices().nth(16).map_or(0, |c| c.0);
+                                    l.words = vec![lyric::Word { part: 0..half, at: 0, end: 1 }, lyric::Word { part: half..l.text.len(), at: u64::MAX - 1, end: u64::MAX }]
+                                }
+                                cx.notify()
+                            });
+                        })
+                        .detach(),
+                        "mini-over" => t.mini.over = true,
                         "search" => t.go(Page::Search, cx),
                         "hit" => {
                             t.go(Page::Search, cx);
@@ -1037,7 +1059,7 @@ impl Shell {
             Some(a) if std::env::var_os("MP_ACCOUNT").is_none() => a.uid.clone(),
             _ => self.prefs.uid.clone(),
         };
-        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, tray: self.tray, told: self.prefs.told, notify: self.notify, report: self.report.clone(), theme: self.theme, zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
+        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, tray: self.tray, told: self.prefs.told, notify: self.notify, report: self.report.clone(), mini: self.mini.on, mini_at: self.mini.at, theme: self.theme, zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
         if p != self.prefs {
             memo::save_prefs(&p);
             self.prefs = p
@@ -1063,10 +1085,25 @@ impl Shell {
         })
         .detach();
     }
+    /// 把主窗口叫到前面
+    pub(super) fn come_back(&mut self, cx: &mut Context<Self>) {
+        match &self.desk {
+            Some(d) => d.show_main(),
+            None => {
+                let w = self.home;
+                cx.defer(move |cx| {
+                    let _ = w.update(cx, |_, w, _| w.activate_window());
+                })
+            }
+        }
+    }
     /// 返回是否真的关闭
     fn closing(&mut self, cx: &mut Context<Self>) -> bool {
         let stay = self.tray && self.desk.is_some();
-        if !stay { self.abandon_entry(); }
+        if !stay {
+            self.abandon_entry();
+            self.drop_mini(cx)
+        }
         if let (true, Some(d)) = (stay, &self.desk) {
             d.hide_main();
             if !self.prefs.told {
@@ -1098,6 +1135,7 @@ impl Shell {
                 }
                 _ => {}
             },
+            Act::Mini => self.toggle_mini(cx),
             Act::Quit => {
                 self.abandon_entry();
                 self.save(cx);
@@ -1110,7 +1148,7 @@ impl Shell {
     fn show_look(&mut self) {
         let Some(d) = &self.desk else { return };
         let s = self.now().cloned().unwrap_or_default();
-        let l = Look { title: s.name, artist: s.artist, cover: s.cover, playing: self.playing, in_room: self.mode == Mode::Room };
+        let l = Look { title: s.name, artist: s.artist, cover: s.cover, playing: self.playing, in_room: self.mode == Mode::Room, mini: self.mini.on };
         if l != self.shown_look {
             d.look(l.clone());
             self.shown_look = l
@@ -1122,7 +1160,7 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(33)).await;
-                if this.update(cx, |t, cx| if t.singing() { cx.notify() }).is_err() {
+                if this.update(cx, |t, cx| if t.singing() { cx.notify() } else { t.stir_mini(cx) }).is_err() {
                     return;
                 }
             }
@@ -1235,8 +1273,11 @@ impl Shell {
     }
     /// 眼前这句有逐字时间并且还没唱完
     fn singing(&self) -> bool {
-        self.words_at.get().is_some_and(|t| t.elapsed() < Duration::from_millis(600))
-            && (self.playing || self.mode == Mode::Room)
+        self.words_at.get().is_some_and(|t| t.elapsed() < Duration::from_millis(600)) && self.moving()
+    }
+    /// 这一句有逐字时间，正唱着
+    pub(super) fn moving(&self) -> bool {
+        (self.playing || self.mode == Mode::Room)
             && self.line().is_some_and(|i| self.lines[i].moving(self.heard_at()))
     }
 

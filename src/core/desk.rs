@@ -26,6 +26,8 @@ pub enum Act {
     Prev,
     /// 房间里请求切歌，只从托盘菜单发出
     Skip,
+    /// 开关桌面歌词
+    Mini,
     Quit,
     /// 点了提醒
     Told,
@@ -39,6 +41,8 @@ pub struct Look {
     pub cover: String,
     pub playing: bool,
     pub in_room: bool,
+    /// 桌面歌词开着
+    pub mini: bool,
 }
 
 enum Cmd {
@@ -77,6 +81,12 @@ impl Desk {
     pub fn tell(&self, s: &str) {
         self.send(Cmd::Tell(s.into()))
     }
+    /// 把主窗口叫出来，收在托盘里也行
+    pub fn show_main(&self) {
+        unsafe {
+            let _ = PostMessageW(Some(HWND(self.hwnd as _)), SHOW, WPARAM(0), LPARAM(0));
+        }
+    }
     pub fn hide_main(&self) {
         self.send(Cmd::Hide)
     }
@@ -90,6 +100,16 @@ impl Drop for Desk {
 /// 指定账号启动的窗口各算各的
 fn class() -> HSTRING {
     HSTRING::from(format!("music-party-tray{}", std::env::var("MP_ACCOUNT").map(|a| format!("-{a}")).unwrap_or_default()))
+}
+
+/// 小窗去掉系统边框，放到指定的地方。不抢焦点。单位是屏幕像素
+pub fn bare(hwnd: isize, (x, y, w, h): (i32, i32, i32, i32)) {
+    let win = HWND(hwnd as _);
+    unsafe {
+        let style = GetWindowLongPtrW(win, GWL_STYLE) as u32;
+        SetWindowLongPtrW(win, GWL_STYLE, ((style & !(WS_CAPTION.0 | WS_THICKFRAME.0)) | WS_POPUP.0) as i32 as isize);
+        let _ = SetWindowPos(win, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
 }
 
 /// 已经开着一个时，把它叫到前面
@@ -222,7 +242,7 @@ fn show_main() {
     }
 }
 
-const ITEMS: [(usize, Act); 5] = [(1, Act::Toggle), (2, Act::Prev), (3, Act::Next), (4, Act::Skip), (5, Act::Quit)];
+const ITEMS: [(usize, Act); 6] = [(6, Act::Mini), (1, Act::Toggle), (2, Act::Prev), (3, Act::Next), (4, Act::Skip), (5, Act::Quit)];
 const OPEN: usize = 9;
 
 fn menu(hwnd: HWND) {
@@ -252,6 +272,7 @@ fn menu(hwnd: HWND) {
             }
             line()
         }
+        let _ = AppendMenuW(m, MF_STRING | if l.mini { MF_CHECKED } else { MF_UNCHECKED }, 6, &HSTRING::from("桌面歌词"));
         add(OPEN, "打开窗口");
         add(5, "退出");
         let mut at = POINT::default();

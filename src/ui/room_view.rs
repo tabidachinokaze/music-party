@@ -65,7 +65,9 @@ impl Shell {
         let who = song.as_ref().map(|s| self.singers("room-ar".into(), &s.singers(), &format!("，{}", by.unwrap_or_default()), 13., cx));
         let name = div().text_size(px(if phone { 19. } else { 22. })).line_height(relative(1.35)).font_weight(FontWeight::BOLD).truncate().child(song.as_ref().map_or("正在等第一首歌".into(), |s| s.name.clone()));
         let name = div().min_w_0().child(name).child(div().flex().children(who));
-        let mut tools = div().flex().flex_none().gap(px(8.)).when(!away, |d| d.child(tint(ic("full", "full", "全屏看歌词", c(INK))).on_click(cx.listener(|t, _, _, cx| t.go(Page::Lyrics, cx)))));
+        let mut tools = div().flex().flex_none().gap(px(8.)).when(!away, |d| d.child(tint(ic("full", "full", "全屏看歌词", c(INK))).on_click(cx.listener(|t, _, _, cx| t.go(Page::Lyrics, cx)))))
+            // 窄屏这一行还要放歌名，从托盘和设置里开
+            .when(!phone, |d| d.child(tint(ic("room-mini", "mini", if self.mini.on { "关闭桌面歌词" } else { "桌面歌词小窗" }, c(if self.mini.on { 0x8A4A12 } else { INK }))).on_click(cx.listener(|t, _, _, cx| t.toggle_mini(cx)))));
         if let Some(s) = song {
             let one = s.clone();
             tools = tools

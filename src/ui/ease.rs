@@ -54,7 +54,7 @@ fn span(tall: &[f32], gap: f32, room: f32, at: usize, follow: bool) -> Range<usi
 
 /// 当前句：唱过的字亮，没唱到的字淡，正在唱的那个慢慢变亮。字的大小位置都不动。
 /// 淡色由外层给，而且不能半透明：叠色时透明度取的是底下那层
-fn sung(l: &Line, ms: u64, ink: Hsla) -> StyledText {
+pub(super) fn sung(l: &Line, ms: u64, ink: Hsla) -> StyledText {
     let (done, part) = l.sung(ms);
     let paint = |color: Hsla| HighlightStyle { color: Some(color), ..Default::default() };
     let past = (done > 0).then(|| (0..done, paint(ink)));
