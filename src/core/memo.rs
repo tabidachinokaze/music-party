@@ -76,9 +76,46 @@ pub fn save_queue(uid: u64, songs: &[Song], idx: usize) {
     let _ = write(&format!("queue-{uid}.json"), &Kept { songs: songs.to_vec(), idx });
 }
 
+/// 听过的一首歌和时间（毫秒）
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Heard {
+    pub song: Song,
+    pub at: u64,
+}
+/// 合并两份记录：同一首只留最近一次，新的在前，最多 300 首
+pub fn merge(a: Vec<Heard>, b: Vec<Heard>) -> Vec<Heard> {
+    let mut all: Vec<_> = a.into_iter().chain(b).collect();
+    all.sort_by_key(|h| std::cmp::Reverse(h.at));
+    let mut seen = std::collections::HashSet::new();
+    all.retain(|h| seen.insert(h.song.id));
+    all.truncate(300);
+    all
+}
+pub fn heard(uid: u64) -> Vec<Heard> {
+    read(&format!("heard-{uid}.json"))
+}
+pub fn save_heard(uid: u64, l: &[Heard]) {
+    let _ = write(&format!("heard-{uid}.json"), &l);
+}
+/// 退出登录时删掉这个账号留在本机的记录
+pub fn forget(uid: u64) {
+    for name in ["queue", "heard"] {
+        let _ = std::fs::remove_file(dir().join(format!("{name}-{uid}.json")));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heard_keeps_the_latest() {
+        let h = |id, at| Heard { song: Song { id, ..Default::default() }, at };
+        let l = merge(vec![h(1, 50), h(2, 40)], vec![h(2, 60), h(3, 10), h(1, 20)]);
+        assert_eq!(l.iter().map(|h| (h.song.id, h.at)).collect::<Vec<_>>(), [(2, 60), (1, 50), (3, 10)]);
+        assert_eq!(merge((0..400).map(|i| h(i, i)).collect(), vec![]).len(), 300);
+    }
 
     #[test]
     fn old_or_partial_files_still_load() {

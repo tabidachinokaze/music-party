@@ -65,6 +65,14 @@ pub fn list() -> Vec<(String, Account)> {
     out
 }
 
+/// 删掉一个账号保存的登录。按 uid 找，不会误删别的账号
+pub fn remove(uid: &str) -> Result<()> {
+    for (slot, _) in list().into_iter().filter(|(_, a)| a.uid == uid) {
+        fs::remove_file(file(&slot)?)?
+    }
+    Ok(())
+}
+
 /// 保存：同一账号沿用原槽位；目录只允许当前 Windows 用户访问。
 pub fn save(acc: &Account) -> Result<String> {
     let known = list();

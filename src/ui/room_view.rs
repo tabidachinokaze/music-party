@@ -589,6 +589,11 @@ impl Shell {
                         .child(btn("risk-yes", "同意并继续", Tone::Primary).flex_1().on_click(cx.listener(|t, _, _, cx| t.agree_risk(cx)))),
                 ),
             Dialog::Add => self.add_body(box_, title("加到歌单"), cx),
+            Dialog::NewList => self.making_body(box_, title("新建歌单"), cx),
+            Dialog::Logout => {
+                let who = format!("退出“{}”？", self.my_name());
+                self.logout_body(box_, title(&who), cx)
+            }
             Dialog::Leave => {
                 let mine = self.room.as_ref().map_or(0, |r| r.upcoming().filter(|p| p.by_uid == self.api.me).count());
                 let note = if mine > 0 { format!("也可以先收起来，边逛边听。你推的 {mine} 首歌还在排队。离开后，房间里的歌会转成你自己的队列接着放。") } else { "也可以先收起来，边逛边听。离开后，房间里的歌会转成你自己的队列接着放。".into() };

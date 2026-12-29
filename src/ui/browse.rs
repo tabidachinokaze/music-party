@@ -70,8 +70,15 @@ impl Shell {
         }
     }
     pub fn back(&mut self, cx: &mut Context<Self>) {
+        // 已登录时不退回登录页
+        while self.acc.is_some() && self.trail.last() == Some(&Page::Login) {
+            self.trail.pop();
+        }
         self.page = self.trail.pop().unwrap_or(Page::Home);
-        self.sel = None;
+        (self.sel, self.tidy, self.drawer, self.smiling) = (None, None, false, false);
+        if self.page == Page::Player {
+            self.load_extra(cx)
+        }
         self.shown = 60;
         if let Some(s) = (self.page == Page::List).then(|| self.seen.pop()).flatten() {
             (self.open, self.list, self.shown, self.list_scroll) = (s.open, s.list, s.shown, s.scroll);
@@ -103,7 +110,7 @@ impl Shell {
             self.leave_page()
         }
         self.go(Page::List, cx);
-        (self.open, self.list, self.list_scroll) = ((kind, id), None, ScrollHandle::new());
+        (self.open, self.list, self.list_scroll, self.anchor) = ((kind, id), None, ScrollHandle::new(), None);
         self.fetch_list(cx)
     }
     fn fetch_list(&mut self, cx: &mut Context<Self>) {
@@ -200,7 +207,7 @@ impl Shell {
         }
         cx.notify()
     }
-    fn add_to(&mut self, card: Card, cx: &mut Context<Self>) {
+    pub(super) fn add_to(&mut self, card: Card, cx: &mut Context<Self>) {
         let Some(song) = self.adding.as_ref().map(|a| a.song.clone()) else { return };
         // 一次只加一个歌单
         if !self.busy.insert("add".into()) {
@@ -214,12 +221,12 @@ impl Shell {
             match r {
                 Ok(true) => {
                     if let Some(c) = t.own.iter_mut().find(|c| c.id == card.id) {
-                        c.note = one_more(&c.note)
+                        c.note = bump(&c.note, 1)
                     }
                     if let Some(l) = t.list.as_mut().filter(|_| t.open == (Kind::List, card.id)) {
                         l.songs.insert(0, song);
                         l.total += 1;
-                        l.card.note = one_more(&l.card.note)
+                        l.card.note = bump(&l.card.note, 1)
                     }
                     if same && t.dialog == Some(Dialog::Add) {
                         t.dialog = None
@@ -252,7 +259,7 @@ impl Shell {
             list = list.child(sub(if self.busy.contains("own") {
                 "正在取歌单…"
             } else if all.is_empty() {
-                "还没有自己建的歌单，先在网易云里建一个。"
+                "还没有自己建的歌单，先建一个吧。"
             } else {
                 "没有叫这个名字的歌单"
             }));
@@ -265,7 +272,11 @@ impl Shell {
                 row(("add", card.id)).role(Role::Button).aria_label(format!("加到《{}》", card.name)).child(art).child(pair(card.name.clone(), card.note.clone())).when(!mark.is_empty(), |d| d.child(sub(mark).flex_none())).when(!had, |d| d.cursor_pointer().on_click(cx.listener(move |t, _, _, cx| t.add_to(card.clone(), cx)))),
             );
         }
-        box_.child(head).when(all.len() > 6, |d| d.child(div().flex().child(field(&self.add_in, "找歌单").bg(ca(RIVER, 0.08))))).child(list)
+        box_.child(head).when(all.len() > 6, |d| d.child(div().flex().child(field(&self.add_in, "找歌单").bg(ca(RIVER, 0.08))))).child(list).child(div().flex().child(txt("add-make", "新建歌单").on_click(cx.listener(|t, _, w, cx| {
+            // 没找到的名字直接拿来用
+            let name = t.add_in.read(cx).value().trim().to_string();
+            t.start_making(name, true, w, cx)
+        }))))
     }
 
     // —— 翻看歌词 ——
@@ -297,13 +308,13 @@ impl Shell {
 }
 
 /// “12 首”变“13 首”；看不懂就不动
-fn one_more(note: &str) -> String {
-    note.strip_suffix(" 首").and_then(|n| n.parse::<u64>().ok()).map_or(note.into(), |n| format!("{} 首", n + 1))
+pub(super) fn bump(note: &str, by: i64) -> String {
+    note.strip_suffix(" 首").and_then(|n| n.parse::<u64>().ok()).map_or(note.into(), |n| format!("{} 首", n.saturating_add_signed(by)))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Hit, Hits, Song, one_more};
+    use super::{Hit, Hits, Song, bump};
 
     fn page(ids: std::ops::Range<u64>, total: usize) -> Hit {
         Hit { songs: ids.map(|id| Song { id, ..Default::default() }).collect(), total, ..Default::default() }
@@ -326,6 +337,6 @@ mod tests {
     }
     #[test]
     fn counts() {
-        assert_eq!((one_more("97 首"), one_more("2019 年，5 首")), ("98 首".into(), "2019 年，5 首".into()));
+        assert_eq!((bump("97 首", 1), bump("97 首", -1), bump("0 首", -1), bump("2019 年，5 首", 1)), ("98 首".into(), "96 首".into(), "0 首".into(), "2019 年，5 首".into()));
     }
 }

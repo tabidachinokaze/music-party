@@ -2,6 +2,7 @@
 //! 不携带 checkToken：建房和房内操作实测不需要；加入房间需要，因此不提供，由官方客户端完成。
 use super::{
     account::Account,
+    memo::Heard,
     model::*,
     room::{self, Member, Pick, Room, Sticker, Talk, Timeline},
 };
@@ -335,13 +336,47 @@ impl Api {
             Err(e) => Err(e),
         }
     }
+    /// 从自己建的歌单移除。返回 false 表示本来就没有。没得到明确结果时查一次歌单，不重发。
+    pub async fn cut_from_list(&self, list: u64, song: u64) -> Res<bool> {
+        if !self.list_has(list, song).await? {
+            return Ok(false);
+        }
+        let data = json!({"op": "del", "pid": list, "trackIds": json!([song]).to_string(), "imme": "true"});
+        match self.call_by(CryptoType::Weapi, "/api/playlist/manipulate/tracks", data).await {
+            Ok(v) if v["data"] == false || v["data"]["result"] == false => Err(Error::Denied("网易云没有确认移除，歌单没有变化".into())),
+            Ok(_) => Ok(true),
+            Err(e @ Error::Unknown(_)) => if self.list_has(list, song).await? { Err(e) } else { Ok(true) },
+            Err(e) => Err(e),
+        }
+    }
+    /// 新建歌单。`known` 是已有的歌单；没得到明确结果时看看有没有多出同名的，不重发。
+    pub async fn create_list(&self, name: &str, private: bool, known: &[u64]) -> Res<Card> {
+        let data = json!({"name": name, "privacy": if private { "10" } else { "0" }, "type": "NORMAL"});
+        match self.call_by(CryptoType::Weapi, "/api/playlist/create", data).await {
+            Ok(v) => {
+                let id = [&v["id"], &v["playlist"]["id"]].into_iter().map(num).find(|i| *i != 0).ok_or(Error::Unknown("没有拿到新歌单".into()))?;
+                Ok(Card { id, name: Some(text(&v["playlist"]["name"])).filter(|s| !s.is_empty()).unwrap_or(name.into()), note: "0 首".into(), cover: text(&v["playlist"]["coverImgUrl"]) })
+            }
+            Err(e @ Error::Unknown(_)) => self.my_playlists().await?.0.into_iter().find(|c| c.name == name && !known.contains(&c.id)).ok_or(e),
+            Err(e) => Err(e),
+        }
+    }
+    /// 网易云记下的最近播放，只含官方客户端放过的
+    pub async fn recent(&self) -> Res<Vec<Heard>> {
+        let v = self.call_by(CryptoType::Weapi, "/api/play-record/song/list", json!({"limit": 100})).await?;
+        Ok(v["data"]["list"].as_array().map(|l| l.iter().map(|x| Heard { song: Song::parse(&x["data"], None), at: num(&x["playTime"]) }).filter(|h| h.song.id != 0).collect()).unwrap_or_default())
+    }
+    /// 让网易云作废这次登录
+    pub async fn logout(&self) -> Res<()> {
+        self.call("/api/logout", json!({})).await.map(drop)
+    }
     async fn list_has(&self, list: u64, song: u64) -> Res<bool> {
         let p = &self.call("/api/v6/playlist/detail", json!({"id": list, "n": 0, "s": 0})).await?["playlist"];
         if self.me == 0 || num(&p["creator"]["userId"]) != self.me {
-            return Err(Error::Denied("只能加到自己建的歌单".into()));
+            return Err(Error::Denied("只能改自己建的歌单".into()));
         }
         if num(&p["specialType"]) == 5 {
-            return Err(Error::Denied("加到“我喜欢的”请点红心".into()));
+            return Err(Error::Denied("“我喜欢的”请用红心来改".into()));
         }
         let ids = p["trackIds"].as_array().ok_or(Error::Unknown("没有取到歌单里的歌".into()))?;
         Ok(ids.iter().any(|t| num(&t["id"]) == song))
@@ -439,7 +474,14 @@ impl Api {
         let v = self.call("/api/msg/private/history", json!({"userId": peer, "time": 0, "limit": 40, "total": "true"})).await?;
         let mut out: Vec<_> = v["msgs"]
             .as_array()
-            .map(|l| l.iter().map(|m| Message { id: num(&m["id"]), mine: num(&m["fromUser"]["userId"]) == self.me, text: message_text(&m["msg"]), time: num(&m["time"]) }).collect())
+            .map(|l| {
+                l.iter()
+                    .map(|m| {
+                        let (shared, text) = Shared::parse(&m["msg"]).map_or_else(|| (None, message_text(&m["msg"])), |(s, t)| (Some(s), t));
+                        Message { id: num(&m["id"]), mine: num(&m["fromUser"]["userId"]) == self.me, text, time: num(&m["time"]), shared }
+                    })
+                    .collect()
+            })
             .unwrap_or_default();
         out.sort_by_key(|m| (m.time, m.id));
         Ok(out)
@@ -773,6 +815,12 @@ mod tests {
             assert_eq!(a.add_to_list(9011, 4999).await, Ok(true));
             let other = Api { me: 1102, ..Api::demo() };
             assert!(matches!(other.add_to_list(9011, 4999).await, Err(Error::Denied(_))));
+            assert_eq!(a.cut_from_list(9011, 4101).await, Ok(true));
+            assert_eq!(a.cut_from_list(9011, 4999).await, Ok(false));
+            assert!(matches!(other.cut_from_list(9011, 4101).await, Err(Error::Denied(_))));
+            assert_eq!(a.create_list("新的", false, &[]).await.unwrap().id, 9099);
+            assert_eq!(a.recent().await.unwrap()[0].at, 1_700_000_000_000);
+            assert_eq!(a.history(1102).await.unwrap().iter().filter(|m| m.shared.is_some()).count(), 2);
             let l = a.open(Kind::Album, 1).await.unwrap();
             assert_eq!((l.card.name.as_str(), l.card.note.as_str(), l.by, l.songs[0].album_id), ("末班站台", "2019 年，5 首", 5101, 1));
             assert_eq!(a.my_albums().await.unwrap()[0].note, "纸飞机");

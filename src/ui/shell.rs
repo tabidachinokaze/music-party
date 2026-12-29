@@ -13,6 +13,7 @@ use crate::core::{
 };
 use super::{
     browse::{Adding, Found, Seen},
+    extra::{Making, Tidy},
     look::Wall,
     talk::{Person, Stickers},
 };
@@ -65,6 +66,8 @@ pub enum Dialog {
     Leave,
     Risk,
     Add,
+    NewList,
+    Logout,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Repeat {
@@ -116,6 +119,17 @@ pub struct Shell {
     pub adding: Option<Adding>,
     pub add_at: u64,
     pub add_in: Entity<InputState>,
+    pub name_in: Entity<InputState>,
+    pub making: Making,
+    /// 正在整理打开的歌单
+    pub tidy: Option<Tidy>,
+    /// 列表里正在放的那一行，用来滚过去
+    pub anchor: Option<ScrollAnchor>,
+    /// 刚清掉的队列和当时的位置
+    pub wiped: Option<(Vec<Song>, usize)>,
+    pub heard: Vec<memo::Heard>,
+    /// 已记进最近播放的那一次播放
+    pub heard_for: u64,
     /// 正在翻看歌词：首句位置和最后一次滚动的时刻
     pub peek: Option<(f32, Instant)>,
     pub chats: Vec<Chat>,
@@ -152,8 +166,8 @@ pub struct Shell {
     active: bool,
     told_at: Option<Go>,
     /// 私信通知；在不在线决定定时查询的快慢
-    notice: Option<Task<()>>,
-    notice_on: bool,
+    pub(super) notice: Option<Task<()>>,
+    pub(super) notice_on: bool,
     /// 读过一次私信列表后，新增的未读才提醒
     chats_known: bool,
     /// 已看过的聊天时间，之后的 @ 才提醒
@@ -213,7 +227,7 @@ pub struct Shell {
     pub translate: bool,
     pub level: &'static str,
     /// 当前歌已交给播放线程；没有时从 resume_at 开始放
-    ready: bool,
+    pub(super) ready: bool,
     resume_at: u64,
     /// 关窗后留在托盘继续放
     pub tray: bool,
@@ -224,7 +238,7 @@ pub struct Shell {
     kept: u64,
     audio: Audio,
     ended: u64,
-    seq: u64,
+    pub(super) seq: u64,
     pub covers: HashMap<String, Option<PathBuf>>,
     pub busy: HashSet<String>,
     pub toast: Option<(String, u64)>,
@@ -267,6 +281,7 @@ impl Shell {
         let link = input("粘贴朋友发来的邀请链接", window, cx);
         let seed_in = input("搜一首歌来开场", window, cx);
         let add_in = input("找歌单", window, cx);
+        let name_in = input("给歌单起个名字", window, cx);
         let vol = cx.new(|_| SliderState::new().min(0.).max(100.).step(1.).default_value(prefs.volume));
         let seek = cx.new(|_| SliderState::new().min(0.).max(1000.).step(1.).default_value(0.));
         let subs = vec![
@@ -282,6 +297,7 @@ impl Shell {
                     t.find_picks(w, cx)
                 }
             }),
+            cx.subscribe(&name_in, |t, _, e: &InputEvent, cx| if let InputEvent::PressEnter { .. } = e { t.make_list(cx) }),
             cx.subscribe(&add_in, |_, _, e: &InputEvent, cx| if let InputEvent::Change = e { cx.notify() }),
             cx.subscribe(&link, |t, s, e: &InputEvent, cx| {
                 if let InputEvent::Change = e {
@@ -353,6 +369,13 @@ impl Shell {
             adding: None,
             add_at: 0,
             add_in,
+            name_in,
+            making: Making::default(),
+            tidy: None,
+            anchor: None,
+            wiped: None,
+            heard: vec![],
+            heard_for: 0,
             peek: None,
             chats: vec![],
             peer: None,
@@ -542,6 +565,20 @@ impl Shell {
                             t.seed = t.daily.last().cloned()
                         }
                         "comments" => t.side = Side::Comments,
+                        "mine" => t.open_list(9011, Kind::List, cx),
+                        "tidy" => t.tidy = Some(Tidy { asked: 4103 }),
+                        "newlist" => t.dialog = Some(Dialog::NewList),
+                        "newadd" => {
+                            t.making.then_add = true;
+                            t.dialog = Some(Dialog::NewList)
+                        }
+                        "logout" => t.dialog = Some(Dialog::Logout),
+                        "heard" => {
+                            t.lib_tab = 3;
+                            #[cfg(feature = "shot")]
+                            t.fake_heard()
+                        }
+                        "wiped" => t.wipe_queue(cx),
                         "pick" => t.sel = Some(t.daily.iter().take(2).map(|s| s.id).collect()),
                         "empty" => t.drop_room(cx),
                         "open" => t.open_room = true,
@@ -653,7 +690,7 @@ impl Shell {
         self.drawer = false;
         self.smiling = false;
         self.shown = 60;
-        self.sel = None;
+        (self.sel, self.tidy) = (None, None);
         match p {
             Page::Messages => self.load_chats(cx),
             Page::Room if self.room.is_none() => self.find_room(cx),
@@ -928,7 +965,8 @@ impl Shell {
             }
         }
         if n % 4 == 0 {
-            self.preload(cx)
+            self.preload(cx);
+            self.note_heard()
         }
         // 没有房间时低频查看：在官方客户端加入后自动接管
         let often = if self.joining && Instant::now() < self.join_until { 20 } else { 60 };
@@ -1104,6 +1142,7 @@ impl Shell {
     }
     pub fn play_list(&mut self, songs: Vec<Song>, at: usize, cx: &mut Context<Self>) {
         let want = songs.get(at).map(|s| s.id);
+        self.wiped = None;
         self.queue = songs.into_iter().filter(|s| !s.dead).collect();
         let Some(i) = self.queue.iter().position(|s| Some(s.id) == want).or((!self.queue.is_empty()).then_some(0)) else {
             return self.tell("这些歌暂时没有音源", cx);
@@ -1142,7 +1181,7 @@ impl Shell {
         self.go(Page::Room, cx)
     }
 
-    fn load_extra(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn load_extra(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.now().map(|s| s.id).filter(|i| *i != self.extra_for) else { return };
         self.extra_for = id;
         self.comments.clear();
@@ -1417,7 +1456,7 @@ impl Shell {
         self.talks = c
     }
 
-    fn read_invite(&mut self, words: String, cx: &mut Context<Self>) {
+    pub(super) fn read_invite(&mut self, words: String, cx: &mut Context<Self>) {
         self.invite_in = None;
         cx.notify();
         if words.is_empty() {
@@ -1811,13 +1850,21 @@ impl Shell {
             return self.go(Page::Room, cx);
         }
         self.save(cx);
+        self.clear_account(cx);
+        self.api = if self.api.offline { Api::demo() } else { Api::new(Some(&acc)) };
+        self.acc = Some(acc);
+        self.page = Page::Room;
+        self.restore_queue(cx);
+        self.boot(cx);
+        cx.notify()
+    }
+    /// 放下当前账号的一切：停声音、出房间、清掉显示的内容
+    pub(super) fn clear_account(&mut self, cx: &mut Context<Self>) {
         self.queue.clear();
         self.drop_room(cx);
         self.playing = false;
         self.seq += 1;
         self.hush();
-        self.api = if self.api.offline { Api::demo() } else { Api::new(Some(&acc)) };
-        self.acc = Some(acc);
         (self.queue, self.idx, self.mode, self.room_checked) = (vec![], 0, Mode::Room, false);
         (self.daily, self.recs, self.tops, self.own, self.saved, self.chats) = Default::default();
         (self.history, self.peer, self.list, self.seed) = Default::default();
@@ -1831,9 +1878,7 @@ impl Shell {
         self.trail.clear();
         self.seen.clear();
         (self.albums, self.adding, self.dialog) = Default::default();
-        self.page = Page::Room;
-        self.restore_queue(cx);
-        self.boot(cx);
+        (self.tidy, self.anchor, self.wiped, self.heard) = Default::default();
         cx.notify()
     }
 

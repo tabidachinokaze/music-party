@@ -153,6 +153,44 @@ pub struct Message {
     pub mine: bool,
     pub text: String,
     pub time: u64,
+    /// 分享的歌曲、歌单、专辑、歌手
+    pub shared: Option<Shared>,
+}
+
+/// 私信里分享的东西，可以点开；`kind` 为空表示一首歌
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Shared {
+    pub kind: Option<Kind>,
+    pub card: Card,
+}
+impl Shared {
+    /// 返回卡片和随卡片写的话
+    pub fn parse(raw: &Value) -> Option<(Self, String)> {
+        let parsed;
+        let v = match raw {
+            Value::String(s) => {
+                parsed = serde_json::from_str::<Value>(s).ok()?;
+                &parsed
+            }
+            v => v,
+        };
+        for (key, kind) in [("song", None), ("album", Some(Kind::Album)), ("playlist", Some(Kind::List)), ("artist", Some(Kind::Artist))] {
+            let x = &v[key];
+            let (id, name) = (num(&x["id"]), text(&x["name"]));
+            if id == 0 || name.is_empty() {
+                continue;
+            }
+            let card = if kind.is_none() {
+                let s = Song::parse(x, None);
+                Card { id, name, note: s.artist, cover: s.cover }
+            } else {
+                let note = if kind == Some(Kind::Album) { text(&x["artist"]["name"]) } else { text(&x["creator"]["nickname"]) };
+                Card { id, name, note, cover: ["coverImgUrl", "picUrl", "img1v1Url"].iter().map(|k| text(&x[*k])).find(|s| !s.is_empty()).unwrap_or_default() }
+            };
+            return Some((Self { kind, card }, text(&v["msg"])));
+        }
+        None
+    }
 }
 
 /// 私信内容：文字直接显示；资源类只给出可确认的名称
@@ -200,6 +238,11 @@ mod tests {
         assert_eq!(message_text(&json!("{\"msg\":\"你好\"}")), "你好");
         assert_eq!(message_text(&json!({"album": {"name": "沿河散步"}})), "[专辑] 沿河散步");
         assert_eq!(message_text(&json!("纯文字")), "纯文字");
+        let (s, words) = Shared::parse(&json!("{\"msg\":\"听听\",\"song\":{\"id\":7,\"name\":\"歌\",\"artists\":[{\"name\":\"人\"}],\"album\":{\"picUrl\":\"u\"}}}")).unwrap();
+        assert_eq!((s.kind, s.card, words.as_str()), (None, Card { id: 7, name: "歌".into(), note: "人".into(), cover: "u".into() }, "听听"));
+        assert_eq!(Shared::parse(&json!({"playlist": {"id": 9, "name": "单"}})).unwrap().0.kind, Some(Kind::List));
+        // 没有编号就不能点开，仍按文字显示
+        assert!(Shared::parse(&json!({"album": {"name": "沿河散步"}})).is_none() && Shared::parse(&json!("纯文字")).is_none());
         assert_eq!(message_text(&json!({"type": 9})), "[暂不支持显示的消息]");
     }
 }

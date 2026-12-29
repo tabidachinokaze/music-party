@@ -1556,6 +1556,45 @@
     },
     "time": 1700000180000,
     "msg": "{\"msg\": \"这首歌的专辑也值得听。\"}"
+   },
+   {
+    "id": 4,
+    "fromUser": {
+     "userId": 1102,
+     "nickname": "南桥",
+     "avatarUrl": ""
+    },
+    "toUser": {
+     "userId": 1101
+    },
+    "time": 1700000200000,
+    "msg": "{\"msg\": \"先听这首\", \"song\": {\"id\": 4106, \"name\": \"林中小憩\", \"ar\": [{\"id\": 5106, \"name\": \"林间电台\"}], \"al\": {\"id\": 1, \"name\": \"天亮以前\", \"picUrl\": \"\"}, \"dt\": 310000, \"privilege\": {\"id\": 4106, \"st\": 0, \"pl\": 320000}}}"
+   },
+   {
+    "id": 5,
+    "fromUser": {
+     "userId": 1102,
+     "nickname": "南桥",
+     "avatarUrl": ""
+    },
+    "toUser": {
+     "userId": 1101
+    },
+    "time": 1700000210000,
+    "msg": "{\"msg\": \"\", \"playlist\": {\"id\": 9001, \"name\": \"夜里慢慢走\", \"creator\": {\"nickname\": \"北岸\"}, \"coverImgUrl\": \"\"}}"
+   },
+   {
+    "id": 6,
+    "fromUser": {
+     "userId": 1102,
+     "nickname": "南桥",
+     "avatarUrl": ""
+    },
+    "toUser": {
+     "userId": 1101
+    },
+    "time": 1700000220000,
+    "msg": "{\"msg\": \"来听歌 https://st.music.163.com/listen-together/multishare/index.html?roomId=room_demo&inviterUid=1102&isFLT=false\"}"
    }
   ],
   "code": 200
@@ -2283,6 +2322,49 @@
   "hasMore": false
  },
  "/api/playlist/manipulate/tracks": {
+  "code": 200
+ },
+ "/api/playlist/create": {
+  "code": 200,
+  "id": 9099,
+  "playlist": {
+   "id": 9099,
+   "name": "新的歌单"
+  }
+ },
+ "/api/play-record/song/list": {
+  "code": 200,
+  "data": {
+   "list": [
+    {
+     "resourceId": "4106",
+     "playTime": 1700000000000,
+     "data": {
+      "id": 4106,
+      "name": "林中小憩",
+      "ar": [
+       {
+        "id": 5106,
+        "name": "林间电台"
+       }
+      ],
+      "al": {
+       "id": 1,
+       "name": "天亮以前",
+       "picUrl": ""
+      },
+      "dt": 310000,
+      "privilege": {
+       "id": 4106,
+       "st": 0,
+       "pl": 320000
+      }
+     }
+    }
+   ]
+  }
+ },
+ "/api/logout": {
   "code": 200
  }
 }
