@@ -1,5 +1,5 @@
 //! 聊天输入：表情面板、@ 候选，房间聊天与私信共用；以及某个人推过的歌。
-use super::{room_view::bubble, shell::*, widgets::*};
+use super::{ease::End, room_view::bubble, shell::*, widgets::*};
 use super::widgets::px;
 use crate::core::{
     api::Op,
@@ -19,6 +19,7 @@ pub struct Stickers {
     todo: Vec<(String, String)>,
     pub busy: bool,
     asked: bool,
+    bad: bool,
 }
 
 /// 正在看谁推的歌
@@ -27,6 +28,7 @@ pub struct Person {
     pub picks: Vec<(Pick, bool)>,
     pub more: Option<String>,
     pub busy: bool,
+    pub bad: bool,
     /// 读取时这个人的推歌数，变了就重读
     pub pushed: u64,
 }
@@ -66,7 +68,7 @@ impl Shell {
             });
         }
         let Some((group, cursor)) = self.stickers.todo.pop() else { return };
-        self.stickers.busy = true;
+        (self.stickers.busy, self.stickers.bad) = (true, false);
         self.run(cx, async move { (a.stickers(&group, &cursor).await, group, cursor) }, |t, (r, group, cursor), cx| {
             t.stickers.busy = false;
             match r {
@@ -80,6 +82,7 @@ impl Shell {
                     }
                 }
                 Err(e) => {
+                    t.stickers.bad = true;
                     t.stickers.todo.push((group, cursor));
                     t.fail(e, cx)
                 }
@@ -110,14 +113,9 @@ impl Shell {
                 g = g.child(div().id(("sticker", i)).role(Role::Button).aria_label(format!("发送{}", s.name)).h(px(68.)).flex().items_center().justify_center().rounded(px(12.)).cursor_pointer().hover(|s| s.bg(ca(RIVER, 0.11))).child(art).on_click(cx.listener(move |t, _, _, cx| t.send_sticker(s.clone(), cx))));
             }
             body = body.child(g);
-            if self.stickers.busy {
-                body = body.child(sub("正在取表情…"));
-            } else if !self.stickers.todo.is_empty() {
-                body = body.child(div().flex().child(txt("sticker-more", "更多").on_click(cx.listener(|t, _, _, cx| {
-                    t.more_stickers(cx);
-                    cx.notify()
-                }))));
-            } else if self.stickers.list.is_empty() {
+            let end = End::of(self.stickers.busy, self.stickers.bad, !self.stickers.todo.is_empty());
+            body = body.children(self.end("sticker-more", end, |t, cx| t.more_stickers(cx), cx));
+            if end == End::Done && self.stickers.list.is_empty() {
                 body = body.child(sub("这个账号还没有能用的图片表情"));
             }
         } else {
@@ -290,7 +288,7 @@ impl Shell {
     pub fn open_person(&mut self, uid: u64, cx: &mut Context<Self>) {
         let pushed = self.room.as_ref().and_then(|r| r.members.iter().find(|m| m.uid == uid)).map_or(0, |m| m.pushed);
         self.tab = Tab::People;
-        self.person = Some(Person { uid, picks: vec![], more: None, busy: false, pushed });
+        self.person = Some(Person { uid, picks: vec![], more: None, busy: false, bad: false, pushed });
         self.load_person(None, cx);
         cx.notify()
     }
@@ -308,7 +306,7 @@ impl Shell {
         if p.busy {
             return;
         }
-        p.busy = true;
+        (p.busy, p.bad) = (true, false);
         let (a, id, uid) = (self.api.clone(), room.id.clone(), p.uid);
         let at = cursor.clone().unwrap_or_default();
         self.run(cx, async move { a.picks_by(&id, uid, &at).await }, move |t, r, cx| {
@@ -319,17 +317,21 @@ impl Shell {
                     if cursor.is_none() {
                         p.picks.clear()
                     }
+                    let old = p.picks.len();
                     l.into_iter().for_each(|x| if !p.picks.iter().any(|y| y.0.biz_id == x.0.biz_id) { p.picks.push(x) });
-                    p.more = more
+                    p.more = more.filter(|_| p.picks.len() > old)
                 }
-                Err(e) => t.fail(e, cx),
+                Err(e) => {
+                    p.bad = true;
+                    t.fail(e, cx)
+                }
             }
         })
     }
 
     pub fn person_view(&mut self, drawer: bool, cx: &mut Context<Self>) -> Option<Div> {
         let p = self.person.as_ref()?;
-        let (uid, picks, more, busy) = (p.uid, p.picks.clone(), p.more.clone(), p.busy);
+        let (uid, picks, more, _) = (p.uid, p.picks.clone(), End::of(p.busy, p.bad, p.more.is_some()), p.busy);
         let room = self.room.as_ref()?;
         let m = room.members.iter().find(|m| m.uid == uid)?.clone();
         let (owner, playing) = (room.owner, room.now.as_ref().map_or(0, |n| n.biz_id));
@@ -373,17 +375,11 @@ impl Shell {
                 rows = rows.child(self.with_pick_menu(r, &whole, cx));
             }
         }
-        if busy && picks.is_empty() {
-            rows = rows.child(div().pt(px(8.)).child(sub("正在取…")));
-        } else if picks.is_empty() {
+        if picks.is_empty() && more == End::Done {
             rows = rows.child(div().pt(px(8.)).child(sub("在这间房还没推过歌")));
         }
-        if let Some(at) = more {
-            rows = rows.child(div().flex().child(txt("who-more", if busy { "正在取…" } else { "更早的" }).on_click(cx.listener(move |t, _, _, cx| {
-                t.load_person(Some(at.clone()), cx);
-                cx.notify()
-            }))));
-        }
+        // 正在重读第一页时，已有的照常显示
+        rows = rows.children(self.end("who-more", more, |t, cx| t.load_person(t.person.as_ref().and_then(|p| p.more.clone()), cx), cx));
         Some(div().flex().flex_col().flex_1().min_h_0().child(head).child(rows))
     }
     pub fn about(m: &Member, owner: u64) -> String {

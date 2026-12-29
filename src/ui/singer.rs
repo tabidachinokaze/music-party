@@ -1,7 +1,7 @@
 //! 歌手页：歌曲、专辑、相似歌手三个标签，以及左栏的粉丝数和介绍。
 //! 歌曲始终放在 `Shell::list` 里，长列表、定位、挑歌和歌单页共用。
 use super::widgets::px;
-use super::{browse::Hits, profile::small, shell::*, widgets::*};
+use super::{ease::End, browse::Hits, profile::small, shell::*, widgets::*};
 use crate::core::{
     api::{ALBUMS, SONGS},
     model::{Card, Kind, Playlist},
@@ -168,7 +168,7 @@ impl Shell {
         if h.busy || (h.ready && !h.more()) {
             return;
         }
-        h.busy = true;
+        (h.busy, h.bad) = (true, false);
         let (a, from) = (self.api.clone(), h.next);
         self.run(cx, async move { a.artist_albums(id, from).await }, move |t, r, cx| {
             t.each_singer(id, |s| {
@@ -178,7 +178,7 @@ impl Shell {
                 }
                 match &r {
                     Ok(p) => h.add(p.clone(), ALBUMS),
-                    Err(_) => h.busy = false,
+                    Err(_) => (h.busy, h.bad) = (false, true),
                 }
             });
             if let Err(e) = r { t.fail(e, cx) }
@@ -216,17 +216,17 @@ impl Shell {
             Part::Songs => {
                 let new = self.singer.new;
                 let sorts = small(vec![("sg-hot", "热门".into(), !new), ("sg-new", "最新".into(), new)], |i, t: &mut Self, cx| t.see_new(i == 1, cx), cx);
-                out.child(div().flex().items_center().h(px(44.)).child(sorts)).child(self.song_rows(l, fit, cx))
+                out.child(self.sort_bar(sorts, fit, cx)).child(self.song_rows(l, fit, cx))
             }
             Part::Albums => {
                 let h = &self.singer.albums;
-                let (cards, more, busy, ready) = (h.got.cards.clone(), h.more(), h.busy, h.ready);
+                let (cards, ready) = (h.got.cards.clone(), h.ready);
+                let end = End::of(h.busy, h.bad || !ready, h.more());
                 if ready && cards.is_empty() {
                     return out.child(sub("还没有专辑"));
                 }
-                let end = if busy { Some("正在取…") } else if !ready { Some("没有取到，再试一次") } else if more { Some("继续显示") } else { None };
                 let grid = self.grid("sg-al", &cards, side, Kind::Album, cx);
-                out.pt(px(8.)).when(ready, |d| d.child(grid)).children(end.map(|w| div().flex().mt(px(8.)).child(txt("sg-more", w).on_click(cx.listener(|t, _, _, cx| t.more_albums(cx))))))
+                out.pt(px(8.)).when(ready, |d| d.child(grid)).children(self.end("sg-more", end, |t, cx| t.more_albums(cx), cx))
             }
             Part::Alike => match self.singer.alike.clone() {
                 Some(l) if l.is_empty() => out.child(sub("没有找到相似的歌手")),

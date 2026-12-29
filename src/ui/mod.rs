@@ -1,5 +1,6 @@
 mod browse;
 mod dock;
+mod ease;
 mod extra;
 mod handy;
 mod notes;

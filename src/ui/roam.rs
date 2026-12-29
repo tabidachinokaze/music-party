@@ -65,6 +65,19 @@ impl Shell {
             _ => false,
         }
     }
+    /// 正在放的那行就在眼前，不用再定位
+    fn in_view(&self) -> bool {
+        let row = ROW * zoom();
+        let see = |s: &ScrollHandle, y: f32| {
+            let at = y + f32::from(s.offset().y);
+            at >= 0. && at + row < high(s) - 150. * zoom()
+        };
+        match self.page {
+            _ if self.on_songs() => self.here().is_some_and(|i| see(&self.list_scroll, self.list_top.get() + row * i as f32)),
+            Page::Search => self.now().and_then(|n| self.found.hits[0].got.songs.iter().position(|s| s.id == n.id)).is_some_and(|i| see(&self.search_scroll, row * i as f32)),
+            _ => false,
+        }
+    }
     /// 滚到正在放的那首，停在窗口偏上的位置
     pub(super) fn locate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.now().map(|s| s.id) else { return };
@@ -186,7 +199,7 @@ impl Shell {
             _ => return None,
         }
         .clone();
-        let (find, far) = (self.findable(), f32::from(scroll.offset().y) < -480. * zoom());
+        let (find, far) = (self.findable() && !self.in_view(), f32::from(scroll.offset().y) < -480. * zoom());
         if !find && !far {
             return None;
         }

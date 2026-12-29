@@ -1,6 +1,6 @@
 //! 主页：自己的和别人的共用一套版面。左边是人，右边是听的东西。
 use super::widgets::px;
-use super::{pages::{body, room_below}, shell::*, singer::Part, widgets::*};
+use super::{ease::End, pages::{body, room_below}, shell::*, singer::Part, widgets::*};
 use crate::core::model::{Card, Chat, Friend, Kind, Playlist, Profile, Shelf, Song};
 use gpui_kit::{prelude::*, *};
 use std::{
@@ -475,11 +475,7 @@ impl Shell {
         }
         // 图标固定在圆心，圆底悬停才显示；左右两个一样大
         let mut acts = div().flex().flex_none().gap(px(8.));
-        if mine {
-            acts = acts
-                .child(tint(ic("make", "add", "新建歌单", c(INK))).on_click(cx.listener(|t, _, w, cx| t.start_making(String::new(), false, w, cx))))
-                .child(tint(ic("to-settings", "gear", "设置与账号", c(INK))).on_click(cx.listener(|t, _, _, cx| t.go(Page::Settings, cx))));
-        } else {
+        if !mine {
             if let Some(p) = &info {
                 let (uid, on, who) = (p.who.uid, p.who.followed, name.clone());
                 let wait = self.busy.contains("follow-user");
@@ -503,7 +499,7 @@ impl Shell {
             // 数字和图标一行，省出高度
             return div().flex().flex_none().flex_col().gap(px(10.)).child(div().flex().items_center().gap(px(16.)).child(art).child(lines)).children(sign).child(div().flex().items_center().child(nums).child(div().flex_1()).child(acts));
         }
-        div().flex().flex_col().items_start().gap(px(14.)).child(art).child(lines.w_full().flex_none()).children(sign.map(|s| s.w_full())).child(nums).child(acts)
+        div().flex().flex_col().items_start().gap(px(14.)).child(art).child(lines.w_full().flex_none()).children(sign.map(|s| s.w_full())).child(nums).when(!mine, |d| d.child(acts))
     }
 
     fn who_tabs(&mut self, fit: Fit, cx: &mut Context<Self>) -> Option<Div> {
@@ -540,7 +536,7 @@ impl Shell {
     fn song_bar(&mut self, l: &Playlist, left: Div, fit: Fit, cx: &mut Context<Self>) -> Div {
         // 排行带次数时，最后还多一列
         let more = if self.plays().is_some_and(|n| n.iter().any(|n| *n > 0)) { 68. } else { 0. };
-        let (songs, rest, picking) = (l.songs.clone(), l.rest.clone(), self.sel.is_some());
+        let (songs, rest) = (l.songs.clone(), l.rest.clone());
         div()
             .flex()
             .flex_none()
@@ -552,12 +548,22 @@ impl Shell {
             .child(left)
             .child(div().flex_1())
             .when(!l.songs.is_empty(), |d| d.child(tint(ic("play-all", "play", "播放全部", c(INK))).on_click(cx.listener(move |t, _, _, cx| t.want_all((*songs).clone(), 0, rest.clone(), cx)))))
-            .when(self.room.is_some(), |d| {
-                d.child(tint(ic("choose", if picking { "x" } else { "push" }, if picking { "取消挑选" } else { "挑几首推到房间" }, c(INK))).on_click(cx.listener(|t, _, _, cx| {
-                    t.sel = if t.sel.is_some() { None } else { Some(BTreeSet::new()) };
-                    cx.notify()
-                })))
-            })
+            .children(self.pick_btn(cx))
+    }
+    /// 挑几首推到房间；不在房间里就没有
+    pub(super) fn pick_btn(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let on = self.sel.is_some();
+        self.room.is_some().then(|| {
+            tint(ic("choose", if on { "x" } else { "picks" }, if on { "取消挑选" } else { "挑几首推到房间" }, c(INK))).on_click(cx.listener(|t, _, _, cx| {
+                t.sel = if t.sel.is_some() { None } else { Some(BTreeSet::new()) };
+                t.tidy = None;
+                cx.notify()
+            }))
+        })
+    }
+    /// 歌手的歌上面一行：排序，右边挑几首，和下面各行的图标对齐
+    pub(super) fn sort_bar(&self, left: Div, fit: Fit, cx: &mut Context<Self>) -> Div {
+        div().flex().flex_none().items_center().h(px(44.)).pr(px(if fit.phone() { 0. } else { 52. })).child(left).child(div().flex_1()).children(self.pick_btn(cx))
     }
 
     fn who_body(&mut self, fit: Fit, cx: &mut Context<Self>) -> Div {
@@ -565,10 +571,10 @@ impl Shell {
         let out = div().flex_1().min_w_0().when(fit.phone(), |d| d.w_full());
         if let Some(i) = self.who.view.crowd() {
             let k = &self.who.crowd[i];
-            let (list, end) = (k.list.clone(), if k.busy { Some("正在取…") } else if k.bad { Some("没有取到，再试一次") } else if k.next.is_some() { Some("继续显示") } else { None });
-            let none = list.is_empty() && end.is_none();
+            let (list, end) = (k.list.clone(), End::of(k.busy, k.bad, k.next.is_some()));
+            let none = list.is_empty() && end == End::Done;
             let rows = self.people("friend", &list, cx);
-            return out.child(rows).when(none, |d| d.child(sub(if i == 0 { "还没有关注的人" } else { "还没有粉丝" }))).children(end.map(|w| div().flex().child(txt("crowd-more", w).on_click(cx.listener(|t, _, _, cx| t.more_crowd(cx))))));
+            return out.child(rows).when(none, |d| d.child(sub(if i == 0 { "还没有关注的人" } else { "还没有粉丝" }))).children(self.end("crowd-more", end, |t, cx| t.more_crowd(cx), cx));
         }
         let retry = |label: &'static str| div().flex().child(txt("who-retry", label).on_click(cx.listener(|t, _, _, cx| if t.page == Page::Library { t.load_own(cx) } else { t.load_who(cx) })));
         // 歌单还没取到
@@ -606,7 +612,7 @@ impl Shell {
             }
             View::Heard => {
                 let (n, rows) = (self.heard.len(), self.heard_rows(fit, cx));
-                out.child(rows).when(self.shown < n, |d| d.child(self.show_more("继续显示".into(), cx)))
+                out.child(rows).children(self.end("heard-more", End::of(false, false, self.shown < n), |t, cx| t.show_more(cx), cx))
             }
             v => {
                 let shelf = self.who.shelf.clone().unwrap_or_default();
@@ -632,6 +638,9 @@ impl Shell {
                     let kinds = [View::Saved, View::Albums, View::Stars];
                     let tabs = kinds.into_iter().zip([("sv-list", "歌单"), ("sv-album", "专辑"), ("sv-star", "歌手")]).map(|(k, (id, name))| (id, name.to_string(), k == v)).collect();
                     out.child(div().flex().items_center().h(px(44.)).child(small(tabs, move |i, t: &mut Self, cx| t.see(kinds[i], cx), cx)))
+                } else if mine {
+                    // 和“喜欢的音乐”上面那一行一样：左边数目，右边按钮
+                    out.child(div().flex().items_center().h(px(44.)).child(sub(format!("{} 个", cards.len()))).child(div().flex_1()).child(tint(ic("make", "plus", "新建歌单", c(INK))).on_click(cx.listener(|t, _, w, cx| t.start_making(String::new(), false, w, cx)))))
                 } else {
                     out
                 };
@@ -640,17 +649,10 @@ impl Shell {
                 }
                 let n = self.shown.min(cards.len());
                 let grid = self.grid("mine", &cards[..n], fit, kind, cx);
-                out.child(grid).when(n < cards.len(), |d| d.child(self.show_more(format!("再看 {} 个", (cards.len() - n).min(60)), cx)))
+                out.child(grid).children(self.end("cards-more", End::of(false, false, n < cards.len()), |t, cx| t.show_more(cx), cx))
             }
         }
     }
-    fn show_more(&self, label: String, cx: &mut Context<Self>) -> Div {
-        div().flex().child(txt("lib-more", label).on_click(cx.listener(|t, _, _, cx| {
-            t.shown += 60;
-            cx.notify()
-        })))
-    }
-
     pub(super) fn who_page(&mut self, fit: Fit, cx: &mut Context<Self>) -> AnyElement {
         let back = (self.page == Page::User).then(|| self.back_link(cx));
         let card = self.who_card(fit, cx);

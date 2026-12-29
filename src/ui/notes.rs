@@ -1,6 +1,6 @@
 //! 歌曲评论：看、写、点赞、删自己的。
 use super::widgets::px;
-use super::{roam::up_btn, shell::*, widgets::*};
+use super::{ease::End, roam::up_btn, shell::*, widgets::*};
 use crate::core::{api::Error, model::Comment};
 use gpui_kit::{prelude::*, *};
 
@@ -17,11 +17,11 @@ pub struct Notes {
     pub more: bool,
     pub busy: bool,
     pub bad: bool,
-    next: usize,
+    pub(super) next: usize,
     /// 每次重新开始取就加一，旧结果据此丢掉
-    seq: u64,
+    pub(super) seq: u64,
     /// 点了删除、等确认的那条
-    asked: u64,
+    pub(super) asked: u64,
 }
 
 impl Shell {
@@ -46,10 +46,12 @@ impl Shell {
             match r {
                 Ok((l, total, more)) => {
                     n.next += 20;
-                    n.more = more && !l.is_empty();
                     n.total = n.total.max(total);
                     let have: std::collections::HashSet<_> = n.list.iter().map(|m| m.id).collect();
-                    n.list.extend(l.into_iter().filter(|m| !have.contains(&m.id)))
+                    let old = n.list.len();
+                    n.list.extend(l.into_iter().filter(|m| !have.contains(&m.id)));
+                    // 一条新的都没有就当到底了
+                    n.more = more && n.list.len() > old
                 }
                 Err(_) => n.bad = true,
             }
@@ -175,7 +177,7 @@ impl Shell {
                 }
             })))
         }
-        let quote = m.quote.clone().map(|(who, said)| div().mt(px(4.)).pl(px(10.)).border_l_2().border_color(ca(RIVER, 0.3)).text_size(px(13.)).text_color(c(SUB)).line_clamp(3).child(format!("{who}：{said}")));
+        let quote = m.quote.clone().map(|(who, said)| div().mt(px(4.)).pl(px(10.)).border_l_2().border_color(ca(RIVER, 0.3)).text_size(px(13.)).text_color(c(SUB)).line_clamp(3).text_ellipsis().child(format!("{who}：{said}")));
         div().flex().flex_none().items_start().gap(px(12.)).child(face).child(
             div().flex_1().min_w_0().child(div().flex().child(name)).child(div().mt(px(1.)).child(m.text.clone())).children(quote).child(foot.child(div().flex_1()).child(heart)),
         )
@@ -193,10 +195,9 @@ impl Shell {
         for (i, m) in self.notes.list.clone().iter().enumerate() {
             list = list.child(self.note_row(i, m, cx))
         }
-        let end = if busy { Some("正在取…") } else if bad { Some("没有取到，再试一次") } else if more { Some("继续显示") } else { None };
-        if let Some(words) = end {
-            list = list.child(div().flex().flex_none().child(txt("notes-more", words).on_click(cx.listener(|t, _, _, cx| t.more_notes(cx)))))
-        } else if self.notes.list.is_empty() {
+        let end = End::of(busy, bad, more);
+        list = list.children(self.end("notes-more", end, |t, cx| t.more_notes(cx), cx));
+        if end == End::Done && self.notes.list.is_empty() {
             list = list.child(sub("还没有评论，来写第一条吧"))
         }
         let sending = self.busy.contains("note");

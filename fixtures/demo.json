@@ -1920,6 +1920,15 @@
   },
   "code": 200
  },
+ "/api/listen/together/multi/played/song/info": {
+  "code": 200,
+  "data": {
+   "liked": false,
+   "songInfo": {
+    "zanCnt": 2
+   }
+  }
+ },
  "/api/listen/together/multi/match/played/song/list": {
   "data": {
    "songLists": [

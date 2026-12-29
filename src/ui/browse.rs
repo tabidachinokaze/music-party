@@ -9,7 +9,7 @@ use gpui_kit::{prelude::*, *};
 use std::{
     collections::HashSet,
     sync::Arc,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 /// 搜索的五类结果
@@ -26,6 +26,8 @@ pub struct Hits {
     pub busy: bool,
     /// 至少取到过一页
     pub ready: bool,
+    /// 上一次没取到，等用户点了再试
+    pub bad: bool,
     pub(super) next: usize,
     pub got: Hit,
 }
@@ -33,17 +35,20 @@ impl Hits {
     pub fn more(&self) -> bool {
         self.next < self.got.total
     }
-    /// 接上一页。空页表示到底；翻页期间排名会变，重复的不要
+    fn count(&self) -> usize {
+        self.got.songs.len() + self.got.cards.len() + self.got.people.len()
+    }
+    /// 接上一页。没有新内容表示到底；翻页期间排名会变，重复的不要
     pub(super) fn add(&mut self, page: Hit, size: usize) {
-        let empty = page.songs.is_empty() && page.cards.is_empty() && page.people.is_empty();
+        let old = self.count();
         let (s, c): (HashSet<_>, HashSet<_>) = (self.got.songs.iter().map(|s| s.id).collect(), self.got.cards.iter().map(|c| c.id).collect());
         self.got.songs.extend(page.songs.into_iter().filter(|x| !s.contains(&x.id)));
         self.got.cards.extend(page.cards.into_iter().filter(|x| !c.contains(&x.id)));
         let p: HashSet<_> = self.got.people.iter().map(|f| f.uid).collect();
         self.got.people.extend(page.people.into_iter().filter(|x| !p.contains(&x.uid)));
         self.next += size;
-        self.got.total = if empty { 0 } else { page.total };
-        (self.busy, self.ready) = (false, true);
+        self.got.total = if self.count() == old { 0 } else { page.total };
+        (self.busy, self.ready, self.bad) = (false, true, false);
     }
 }
 
@@ -85,6 +90,7 @@ impl Shell {
         while self.acc.is_some() && self.trail.last() == Some(&Page::Login) {
             self.trail.pop();
         }
+        self.drop_notes();
         self.page = self.trail.pop().unwrap_or(Page::Home);
         (self.sel, self.tidy, self.drawer, self.smiling) = (None, None, false, false);
         if self.page == Page::Player {
@@ -180,7 +186,7 @@ impl Shell {
         if h.busy || (h.ready && !h.more()) {
             return;
         }
-        h.busy = true;
+        (h.busy, h.bad) = (true, false);
         let (a, w, from) = (self.api.clone(), word.clone(), h.next);
         self.run(cx, async move { a.search(&w, tab, from).await }, move |t, r, cx| {
             let same = t.found.word == word;
@@ -191,7 +197,7 @@ impl Shell {
             match r {
                 Ok(p) => h.add(p, PER_PAGE[tab]),
                 Err(e) => {
-                    h.busy = false;
+                    (h.busy, h.bad) = (false, true);
                     t.fail(e, cx)
                 }
             }
@@ -403,23 +409,6 @@ impl Shell {
 
     // —— 翻看歌词 ——
 
-    /// 从第几句开始显示：平时跟着当前句，滚过滚轮就停在那里
-    pub(super) fn first_line(&self, n: usize) -> usize {
-        let end = self.lines.len().saturating_sub(n);
-        match self.peek {
-            Some((at, _)) => (at.round().max(0.) as usize).min(end),
-            None => self.line().unwrap_or(0).saturating_sub(1).min(end),
-        }
-    }
-    pub(super) fn roll(n: usize, cx: &mut Context<Self>) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static {
-        cx.listener(move |t: &mut Self, e: &ScrollEvent, _, cx| {
-            let end = t.lines.len().saturating_sub(n) as f32;
-            let by = f32::from(e.delta.pixel_delta(gpui_kit::px(20.)).y) / 40.;
-            let at = t.peek.map_or(t.first_line(n) as f32, |p| p.0);
-            t.peek = (end > 0.).then(|| ((at - by).clamp(0., end), Instant::now()));
-            cx.notify()
-        })
-    }
     /// 滚过之后 4 秒没再动，回到当前句
     pub(super) fn settle(&mut self, cx: &mut Context<Self>) {
         if self.peek.is_some_and(|p| p.1.elapsed() > Duration::from_secs(4)) {

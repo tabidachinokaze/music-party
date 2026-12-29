@@ -1,5 +1,5 @@
 //! 悬浮坞：全程序唯一的“玻璃”。左边导航，右边正在播放。
-use super::{shell::*, widgets::*};
+use super::{handy::Origin, shell::*, widgets::*};
 use super::widgets::px;
 use crate::core::{api::Op, model::clock};
 use gpui_kit::component::slider::Slider;
@@ -11,11 +11,10 @@ impl Shell {
         let blue = if dark { c(0xD3E4EB) } else { c(RIVER) };
         let over = if dark { wt(0.14) } else { wt(0.7) };
         let unread: u64 = self.chats.iter().map(|c| c.unread).sum();
-        let items = [(Page::Room, "room", "围坐"), (Page::Home, "home", "发现"), (Page::Search, "search", "搜索"), (Page::Library, "user", "我的"), (Page::Messages, "talk", "私信")];
+        let items = [(Page::Room, "room", "围坐"), (Page::Home, "home", "发现"), (Page::Search, "search", "搜索"), (Page::Library, "user", "我的"), (Page::Messages, "talk", "私信"), (Page::Settings, "gear", "设置与账号")];
         let here = match self.page {
             Page::Lyrics if self.mode == Mode::Room => Page::Room,
             Page::Player | Page::Lyrics => Page::Library,
-            Page::Settings => Page::Library,
             Page::List | Page::User => self.trail.iter().rev().copied().find(|p| items.iter().any(|i| i.0 == *p)).unwrap_or(Page::Home),
             p => p,
         };
@@ -44,7 +43,7 @@ impl Shell {
             Some(_) => format!("{} / {}，已同步", clock(pos), clock(total)),
         };
         let mut play = div().flex().items_center().gap(px(10.)).min_w_0();
-        if solo && fit.w >= 740. {
+        if solo && fit.w >= 800. {
             play = play.child(ic("prev", "prev", "上一首", fg).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(|t, _, _, cx| t.step(-1, cx))));
         }
         let say = match (solo, self.playing) {
@@ -61,50 +60,57 @@ impl Shell {
         if solo {
             play = play.child(ic("next", "next", "下一首", fg).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(|t, _, _, cx| t.step(1, cx))));
         }
-        play = play.child(
-            div()
+        let name = div()
                 .id("now")
                 .role(Role::Button)
                 .aria_label("正在播放")
-                .when_else(fit.phone(), |d| d.flex_1(), |d| d.w(px(156.)))
+                .when_else(fit.phone(), |d| d.flex_1(), |d| d.w(px(if fit.w < 720. { (fit.w - 525.).clamp(100., 156.) } else { 156. })))
                 .min_w_0()
                 .cursor_pointer()
                 .text_color(fg)
                 .on_click(cx.listener(|t, _, _, cx| if t.mode == Mode::Solo { t.go(Page::Player, cx) } else { t.go(Page::Room, cx) }))
                 .child(div().font_weight(FontWeight::BOLD).truncate().child(title))
-                .child(div().text_size(px(12.)).text_color(if dark { c(0xD3E1E7) } else { c(SUB) }).truncate().child(note)),
-        );
+                .child(div().text_size(px(12.)).text_color(if dark { c(0xD3E1E7) } else { c(SUB) }).truncate().child(note));
+        // 正在放的歌也能点右键
+        play = play.child(match &song {
+            Some(s) => self.with_menu(name, s.clone(), Origin::One, cx),
+            None => name,
+        });
         if solo {
             if self.room.is_some() {
-                play = play.child(btn("live", "回到现场", Tone::Lamp).on_click(cx.listener(|t, _, _, cx| t.to_room(cx))));
+                let b = if !fit.phone() && fit.w < 720. { ic("live", "room", "回到现场", c(LAMP_INK)).size(px(46.)).bg(c(LAMP)).hover(|s| s.bg(c(0xF4B880))) } else { btn("live", "回到现场", Tone::Lamp) };
+                play = play.child(b.on_click(cx.listener(|t, _, _, cx| t.to_room(cx))));
             }
         } else if let Some(s) = &song {
             let one = s.clone();
             let on = self.likes.contains(&s.id);
             let love = if dark { c(0xF2917A) } else { c(LOVE) };
             play = play.child(ic("like", if on { "heart*" } else { "heart" }, if on { "取消喜欢" } else { "喜欢" }, if on { love } else { fg }).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(move |t, _, _, cx| t.like(&one, cx))));
-            let lit = self.room.as_ref().and_then(|r| r.now.as_ref()).map_or(0, |n| n.lit);
+            let (lit, mine) = self.room.as_ref().and_then(|r| r.now.as_ref()).map_or((0, false), |n| (n.lit, self.lit.contains(&n.biz_id)));
+            // 点亮过是实心暖色；没点亮只有一层淡淡的底
+            let (face, over, mark) = if mine { (c(LAMP), c(0xF4B880), c(LAMP_INK)) } else if dark { (wt(0.13), wt(0.24), c(LAMP)) } else { (ca(LAMP, 0.26), ca(LAMP, 0.44), raw(0x8A4A12)) };
             play = play.child(
-                ic("lamp", "lamp", format!("点亮这首歌，已有 {lit} 次"), c(LAMP_INK))
+                ic("lamp", "lamp", if mine { format!("你点亮过，共 {lit} 次") } else { format!("点亮这首歌，已有 {lit} 次") }, mark)
                     .size(px(46.))
-                    .bg(c(LAMP))
-                    .hover(|s| s.bg(c(0xF4B880)))
+                    .bg(face)
+                    .hover(move |s| s.bg(over))
                     .when(lit > 0, |d| d.child(div().absolute().right(px(-1.)).top(px(-6.)).min_w(px(17.)).px(px(4.)).rounded(px(9.)).bg(if dark { wt(1.) } else { c(INK) }).text_color(if dark { raw(INK) } else { wt(1.) }).text_size(px(12.)).line_height(px(17.)).font_weight(FontWeight::BOLD).text_center().child(short(lit))))
                     .on_click(cx.listener(|t, _, _, cx| t.on_current(Op::Light, cx))),
             );
-            if fit.w >= 740. {
+            if fit.w >= 800. {
                 play = play.child(btn("skip", "请求切歌", if dark { Tone::Night } else { Tone::Plain }).on_click(cx.listener(|t, _, _, cx| t.on_current(Op::Skip, cx))));
             }
         }
         if fit.full() {
-            play = play.child(div().flex().items_center().gap(px(8.)).pr(px(8.)).child(icon("vol", 20., blue)).child(div().w(px(76.)).child(Slider::new(&self.vol).accessibility_label("我的音量").when(dark, |s| s.bg(c(LAMP))))));
+            play = play.child(div().flex().items_center().gap(px(8.)).h(px(46.)).pr(px(8.)).on_scroll(Self::vol_wheel(false, cx)).child(icon("vol", 20., blue)).child(div().w(px(76.)).child(Slider::new(&self.vol).accessibility_label("我的音量").when(dark, |s| s.bg(c(LAMP))))));
         } else if fit.w >= 860. {
             // 放不下滑块时收成按钮，点开调音量
             let open = self.vol_open;
-            let pop = open.then(|| div().absolute().right(px(0.)).bottom(px(66.)).occlude().px(px(20.)).h(px(46.)).flex().items_center().rounded_full().bg(c(0xF7FBFC)).shadow(shadow(10., 28., 0.28)).child(div().w(px(140.)).child(Slider::new(&self.vol).accessibility_label("我的音量").when(dark, |s| s.bg(c(LAMP))))));
+            let pop = open.then(|| div().absolute().right(px(0.)).bottom(px(66.)).occlude().on_scroll(Self::vol_wheel(true, cx)).px(px(20.)).h(px(46.)).flex().items_center().rounded_full().bg(c(0xF7FBFC)).shadow(shadow(10., 28., 0.28)).child(div().w(px(140.)).child(Slider::new(&self.vol).accessibility_label("我的音量").when(dark, |s| s.bg(c(LAMP))))));
             play = play.child(
                 div()
                     .id("vol-box")
+                    .on_scroll(Self::vol_wheel(true, cx))
                     .relative()
                     .flex_none()
                     .when(open, |d| d.on_mouse_down_out(cx.listener(|t, _, _, cx| {

@@ -156,6 +156,14 @@ pub struct Shell {
     pub unlike: Option<Song>,
     pub notes: Notes,
     pub note_in: Entity<InputState>,
+    /// 正在单独看哪首歌的评论；播放页原来的先放在 `notes_kept`
+    pub note_of: Option<Song>,
+    pub notes_kept: Notes,
+    /// 窄屏翻到了歌词那一面
+    pub flipped: bool,
+    pub flip_seq: u64,
+    /// 我点亮过的推荐
+    pub lit: HashSet<u64>,
     /// “接下来”显示几首
     pub aside_n: usize,
     pub vol_open: bool,
@@ -232,7 +240,6 @@ pub struct Shell {
     pub invite_in: Option<Result<(Invite, Peek), String>>,
     /// 看过有效邀请后，这段时间内查得勤一些
     join_until: Instant,
-    pub queue_all: bool,
     pub picking: bool,
     pub pick_busy: bool,
     pub picks: Vec<Song>,
@@ -273,7 +280,7 @@ pub struct Shell {
     pub lines: Vec<Line>,
     lines_for: u64,
     pub similar: Vec<Song>,
-    extra_for: u64,
+    pub(super) extra_for: u64,
     pub translate: bool,
     pub level: &'static str,
     /// 当前歌已交给播放线程；没有时从 resume_at 开始放
@@ -443,6 +450,11 @@ impl Shell {
             unlike: None,
             notes: Notes::default(),
             note_in,
+            note_of: None,
+            notes_kept: Notes::default(),
+            flipped: false,
+            flip_seq: 0,
+            lit: HashSet::new(),
             aside_n: 60,
             vol_open: false,
             about_open: false,
@@ -499,7 +511,6 @@ impl Shell {
             link,
             invite_in: None,
             join_until: Instant::now(),
-            queue_all: false,
             picking: false,
             pick_busy: false,
             picks: vec![],
@@ -655,6 +666,8 @@ impl Shell {
                             t.seed = t.daily.last().cloned()
                         }
                         "comments" => t.side = Side::Comments,
+                        "notes" => t.open_notes(t.daily[1].clone(), cx),
+                        "flip" => t.flipped = true,
                         "mine" => t.open_list(9011, Kind::List, cx),
                         "tidy" => t.tidy = Some(Tidy { asked: 4103 }),
                         "newlist" => t.dialog = Some(Dialog::NewList),
@@ -803,6 +816,7 @@ impl Shell {
                 _ => {}
             }
         }
+        self.drop_notes();
         self.drawer = false;
         self.smiling = false;
         self.shown = 60;
@@ -1335,7 +1349,8 @@ impl Shell {
         let Some(id) = self.now().map(|s| s.id).filter(|i| *i != self.extra_for) else { return };
         self.extra_for = id;
         self.similar.clear();
-        self.load_notes(id, false, cx);
+        // 正单独看着别的歌的评论，收起时再取
+        if self.note_of.is_some() { self.notes_kept = Notes::default() } else { self.load_notes(id, false, cx) }
         let a = self.api.clone();
         self.run(cx, async move { a.similar(id).await }, move |t, s, _| {
             if t.extra_for == id {
@@ -1404,6 +1419,7 @@ impl Shell {
     fn enter(&mut self, r: Room, cx: &mut Context<Self>) {
         self.epoch += 1;
         self.talks.clear();
+        self.lit.clear();
         (self.talked, self.person) = (None, None);
         // 自己没在放歌就转到房间
         if self.mode == Mode::Solo && !self.playing {
@@ -1537,6 +1553,7 @@ impl Shell {
         self.room = None;
         self.room_song = None;
         self.talks.clear();
+        self.lit.clear();
         (self.talked, self.person, self.smiling) = (None, None, false);
         self.dialog = None;
         self.drawer = false;
@@ -1550,8 +1567,24 @@ impl Shell {
         cx.notify()
     }
 
+    /// 换了推荐时查一次我点亮过没有；查不到就当没有
+    fn ask_lit(&self, biz: u64, cx: &mut Context<Self>) {
+        let Some(id) = self.room.as_ref().map(|r| r.id.clone()).filter(|_| !self.lit.contains(&biz)) else { return };
+        let (a, epoch) = (self.api.clone(), self.epoch);
+        self.run(cx, async move { a.my_light(&id, biz).await }, move |t, r, _| {
+            let (Ok((mine, n)), true) = (r, t.epoch == epoch) else { return };
+            if mine {
+                t.lit.insert(biz);
+            }
+            // 推送来的新歌不带点亮数
+            if let Some(now) = t.room.as_mut().and_then(|r| r.now.as_mut()).filter(|now| now.biz_id == biz) {
+                now.lit = now.lit.max(n)
+            }
+        })
+    }
     fn pull_song(&mut self, tl: Option<Timeline>, cx: &mut Context<Self>) {
         let Some(tl) = tl else { return };
+        self.ask_lit(tl.biz_id, cx);
         // 已提前取好资料：直接换歌
         if let Some(s) = self.ahead_song.take_if(|s| s.id == tl.song_id) {
             self.room_song = Some(s);
@@ -1756,6 +1789,7 @@ impl Shell {
                         Op::Skip => &m,
                     };
                     if op == Op::Light {
+                        t.lit.insert(biz);
                         if let Some(n) = t.room.as_mut().and_then(|r| r.now.as_mut()).filter(|n| n.biz_id == biz) {
                             n.lit += 1
                         }
@@ -2039,6 +2073,8 @@ impl Shell {
         (self.tidy, self.anchor, self.wiped, self.heard) = Default::default();
         (self.ups, self.menu) = (0, None);
         (self.follow, self.unlike, self.notes, self.extra_for) = Default::default();
+        (self.note_of, self.notes_kept) = Default::default();
+        self.lit.clear();
         (self.tail, self.ask_tail, self.singer) = Default::default();
         cx.notify()
     }

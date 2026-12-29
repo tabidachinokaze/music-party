@@ -1,5 +1,5 @@
 //! 围坐：左边圆桌，中间只放歌词，右边互动。没有房间时显示开房页。
-use super::{look, shell::*, widgets::*};
+use super::{ease::{LYRIC, Type}, look, shell::*, widgets::*};
 use super::widgets::px;
 use crate::core::{api::Op, model::clock, room::Pick};
 use gpui_kit::component::input::Input;
@@ -37,9 +37,45 @@ impl Shell {
                 cx.notify()
             })));
 
-        let (stage_w, side_w, gap) = if fit.phone() {
-            ((fit.w * 0.8).min(fit.h * 0.38), 0., 18.)
-        } else if fit.two() {
+        let phone = fit.phone();
+        // 窄屏放不下两行时，只留“接下来”，聊天在抽屉里
+        let short = phone && fit.h < 720.;
+        let strip = if !fit.two() { 0. } else if phone && !short { 100. } else { 48. };
+        // 标题与悬浮坞之间的高度都给这一块，太高时居中
+        let top = if phone { 16. } else { 28. };
+        let foot = if phone { 144. } else { 120. };
+        let tall = (fit.h - top - 58. - foot - if fit.two() { strip + 24. } else { 36. }).clamp(220., 820.);
+        // 自己在听别的：歌词换成一句说明，房间照常显示
+        let away = self.mode == Mode::Solo;
+        let song = self.room_song.clone();
+        let by = room.now.as_ref().map(|n| {
+            let who = room.members.iter().find(|m| m.uid == n.by_uid).map(|m| m.name.clone()).unwrap_or_default();
+            self.by(&Pick { by_uid: n.by_uid, by: who, ..Default::default() })
+        });
+        let who = song.as_ref().map(|s| self.singers("room-ar".into(), &s.singers(), &format!("，{}", by.unwrap_or_default()), 13., cx));
+        let name = div().text_size(px(if phone { 19. } else { 22. })).line_height(relative(1.35)).font_weight(FontWeight::BOLD).truncate().child(song.as_ref().map_or("正在等第一首歌".into(), |s| s.name.clone()));
+        let name = div().min_w_0().child(name).child(div().flex().children(who));
+        let mut tools = div().flex().flex_none().gap(px(8.)).when(!away, |d| d.child(tint(ic("full", "full", "全屏看歌词", c(INK))).on_click(cx.listener(|t, _, _, cx| t.go(Page::Lyrics, cx)))));
+        if let Some(s) = song {
+            let one = s.clone();
+            tools = tools
+                .child(tint(ic("room-notes", "note", "查看评论", c(INK))).on_click(cx.listener(move |t, _, _, cx| t.open_notes(one.clone(), cx))))
+                .child(tint(ic("room-add", "add", "加到歌单", c(INK))).on_click(cx.listener(move |t, _, w, cx| t.start_add(s.clone(), w, cx))));
+        }
+        let mine = away.then(|| self.now().map_or("你现在没有在听房间的声音，点“回到现场”就跟上。".to_string(), |s| format!("你正在自己听《{}》，房间里还在继续放。点“回到现场”就跟上。", s.name)));
+        let page = div().size_full().px(px(fit.pad)).pt(px(top)).pb(px(foot)).flex().flex_col().child(head).child(div().flex_1());
+        if phone {
+            // 上面一块翻面，下面歌名和按钮不动
+            let side = tall - 50. - 18. - if away { 44. } else { 0. };
+            let stage = self.stage((fit.w * 0.86).min(side), fit, cx).into_any_element();
+            let face = match mine {
+                Some(m) => div().flex().flex_col().gap(px(4.)).child(stage).child(div().h(px(40.)).text_center().child(sub(m))),
+                None => self.sides(fit.inner, side, stage, cx),
+            };
+            let line = div().flex().flex_none().items_center().gap(px(8.)).h(px(50.)).child(name.flex_1()).child(tools);
+            return page.child(face).child(line).child(div().flex_1()).child(self.strip(fit, short, cx)).into_any_element();
+        }
+        let (stage_w, side_w, gap) = if fit.two() {
             ((fit.inner - 36.) / 2., 0., 36.)
         } else if fit.w < 1080. {
             (300., 270., 28.)
@@ -48,43 +84,21 @@ impl Shell {
         } else {
             (400., 320., 52.)
         };
-        let stage = self.stage(stage_w.min(fit.h * 0.56), fit, cx);
-        // 自己在听别的：歌词换成一句说明，房间照常显示
-        let away = self.mode == Mode::Solo;
-        let words = if away {
-            let mine = self.now().map_or("你现在没有在听房间的声音，点“回到现场”就跟上。".to_string(), |s| format!("你正在自己听《{}》，房间里还在继续放。点“回到现场”就跟上。", s.name));
-            div().when(fit.phone(), |d| d.text_center()).child(sub(mine))
-        } else {
-            self.words(if fit.phone() { 3 } else { 5 }, fit.phone(), cx)
+        let stage_w = stage_w.min(tall);
+        let stage = self.stage(stage_w, fit, cx);
+        let mid_w = fit.inner - stage_w - gap - if fit.two() { 0. } else { side_w + gap };
+        // 歌名对着右栏的标签，按钮对着右栏的输入框
+        let words = match mine {
+            Some(m) => div().flex_1().child(sub(m)),
+            None => self.words(mid_w, tall - 50. - 46. - 40. - 7., LYRIC, cx),
         };
-        let song = self.room_song.clone();
-        let by = room.now.as_ref().map(|n| {
-            let who = room.members.iter().find(|m| m.uid == n.by_uid).map(|m| m.name.clone()).unwrap_or_default();
-            self.by(&Pick { by_uid: n.by_uid, by: who, ..Default::default() })
-        });
-        let who = song.as_ref().map(|s| self.singers("room-ar".into(), &s.singers(), &format!("，{}", by.unwrap_or_default()), 13., cx));
-        let mut mid = div().flex_1().min_w_0().flex().flex_col().gap(px(22.));
-        if !fit.phone() {
-            mid = mid.child(
-                div()
-                    .child(div().text_size(px(22.)).line_height(relative(1.35)).font_weight(FontWeight::BOLD).truncate().child(song.as_ref().map_or("正在等第一首歌".into(), |s| s.name.clone())))
-                    .child(div().flex().children(who)),
-            );
-        }
-        mid = mid.child(words);
-        if !fit.phone() {
-            mid = mid.child(div().flex().gap(px(8.)).when(!away, |d| d.child(tint(ic("full", "full", "全屏看歌词", c(INK))).on_click(cx.listener(|t, _, _, cx| t.go(Page::Lyrics, cx))))).children(song.map(|s| tint(ic("room-add", "add", "加到歌单", c(INK))).on_click(cx.listener(move |t, _, w, cx| t.start_add(s.clone(), w, cx))))));
-        }
-        let mut tri = div().flex().flex_none().items_center().gap(px(gap)).when(fit.phone(), |d| d.flex_col());
-        tri = tri.child(stage).child(if fit.phone() { mid.flex_none().w_full() } else { mid });
+        let mid = div().flex_1().min_w_0().h_full().pt(px(7.)).flex().flex_col().gap(px(20.)).child(name.flex_none()).child(words).child(tools.h(px(46.)).items_center());
+        let mut tri = div().flex().flex_none().items_center().h(px(tall)).gap(px(gap)).child(stage).child(mid);
         if !fit.two() {
-            tri = tri.child(div().flex_none().w(px(side_w)).h(px(420.)).child(self.panel(false, cx)));
+            tri = tri.child(div().flex_none().w(px(side_w)).h_full().child(self.panel(false, cx)));
         }
-        let mut page = div().size_full().px(px(fit.pad)).pt(px(if fit.phone() { 16. } else { 28. })).pb(px(if fit.phone() { 144. } else { 120. })).flex().flex_col().child(head).child(div().flex_1()).child(tri).child(div().flex_1());
-        if fit.two() {
-            page = page.child(self.strip(fit, cx));
-        }
-        page.into_any_element()
+        let page = page.child(tri).child(div().flex_1());
+        if fit.two() { page.child(self.strip(fit, false, cx)) } else { page }.into_any_element()
     }
 
     fn stage(&mut self, w: f32, fit: Fit, cx: &mut Context<Self>) -> Div {
@@ -121,6 +135,8 @@ impl Shell {
                     .gap(px(4.))
                     .cursor_pointer()
                     .on_click(cx.listener(move |t, _, _, cx| {
+                        // 窄屏整块点了会翻面，座位除外
+                        cx.stop_propagation();
                         t.open_person(uid, cx);
                         t.drawer = true
                     }))
@@ -149,6 +165,7 @@ impl Shell {
                 .justify_center()
                 .cursor_pointer()
                 .on_click(cx.listener(|t, _, _, cx| {
+                    cx.stop_propagation();
                     t.dialog = Some(Dialog::Invite);
                     cx.notify()
                 }))
@@ -156,33 +173,8 @@ impl Shell {
         )
     }
 
-    /// 歌词窗口：当前句的前一句到后三句。滚轮翻看；自己听时双击一句就从那里放
-    pub fn words(&self, n: usize, center: bool, cx: &mut Context<Self>) -> Div {
-        let mut out = div().flex().flex_col().gap(px(if center { 6. } else { 14. })).when(center, |d| d.items_center().text_center());
-        if self.lines.is_empty() {
-            return out.child(div().text_size(px(20.)).text_color(c(SUB)).font_weight(FontWeight::MEDIUM).child(if self.now().is_some() { "还没有取到歌词" } else { "" }));
-        }
-        let (cur, solo) = (self.line(), self.mode == Mode::Solo);
-        out = out.on_scroll(Self::roll(n, cx));
-        for (i, l) in self.lines.iter().enumerate().skip(self.first_line(n)).take(n) {
-            let (on, at) = (Some(i) == cur, l.at);
-            out = out.child(
-                div()
-                    .id(("line", i))
-                    .when(solo, |d| d.role(Role::Button).aria_label(format!("双击从“{}”开始", l.text)).hover(|s| s.text_color(c(LINK))).on_click(cx.listener(move |t, e: &ClickEvent, _, cx| if e.click_count() == 2 { t.jump(at, cx) })))
-                    .text_size(px(if on { 23. } else { 17. }))
-                    .line_height(relative(1.4))
-                    .font_weight(if on { FontWeight::BOLD } else { FontWeight::NORMAL })
-                    .text_color(c(if on { INK } else { SUB }))
-                    .child(l.text.clone())
-                    .when(self.translate && !l.tr.is_empty(), |d| d.child(div().text_size(px(13.)).font_weight(FontWeight::NORMAL).text_color(c(SUB)).child(l.tr.clone()))),
-            );
-        }
-        out
-    }
-
     /// 中窄与窄屏：面板收成一行，点开从边上出来
-    fn strip(&mut self, fit: Fit, cx: &mut Context<Self>) -> Div {
+    fn strip(&mut self, fit: Fit, short: bool, cx: &mut Context<Self>) -> Div {
         let next: Vec<_> = self.room.as_ref().unwrap().upcoming().cloned().collect();
         let open = |tab: Tab| {
             cx.listener(move |t: &mut Self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>| {
@@ -210,7 +202,7 @@ impl Shell {
             }
             None => b = b.child(sub("还没有人说话，来打个招呼")),
         }
-        div().flex().flex_none().gap(px(if fit.phone() { 8. } else { 36. })).when(fit.phone(), |d| d.flex_col()).child(a.when(fit.phone(), |d| d.flex_none())).child(b.when(fit.phone(), |d| d.flex_none()))
+        div().flex().flex_none().gap(px(if fit.phone() { 8. } else { 36. })).when(fit.phone(), |d| d.flex_col()).child(a.when(fit.phone(), |d| d.flex_none())).when(!short, |d| d.child(b.when(fit.phone(), |d| d.flex_none())))
     }
 
     fn avatar_of(&self, uid: u64) -> String {
@@ -226,6 +218,9 @@ impl Shell {
             .absolute()
             .inset_0()
             .child(div().id("scrim").absolute().inset_0().occlude().bg(ca(0x123243, 0.28)).on_click(cx.listener(|t, _, _, cx| {
+                if t.note_of.is_some() {
+                    return t.close_notes(cx);
+                }
                 t.drawer = false;
                 cx.notify()
             })))
@@ -285,10 +280,8 @@ impl Shell {
             return out.child(list);
         }
         let list: Vec<_> = self.room.as_ref().map(|r| r.upcoming().cloned().collect()).unwrap_or_default();
-        let brief = !drawer && !self.queue_all;
-        let show = if brief { 4 } else { list.len() };
         let mut rows = div().id("queue").flex_1().min_h_0().overflow_y_scroll().mx(px(-6.)).px(px(6.)).pt(px(8.));
-        for (i, p) in list.iter().take(show).enumerate() {
+        for (i, p) in list.iter().enumerate() {
             let art = self.cov(&p.cover, &p.title, 44., 12., cx);
             let (p1, p2) = (p.clone(), p.clone());
             let mut r = row(("q", i)).child(art).child(pair(p.title.clone(), format!("{}，{}", p.artist, self.by(p))));
@@ -305,13 +298,7 @@ impl Shell {
             rows = rows.child(div().py(px(20.)).child(div().font_weight(FontWeight::BOLD).child("队列空了")).child(sub("推一首，别让房间安静下来")));
         }
         out = out.child(rows);
-        if !drawer && list.len() > 4 {
-            out = out.child(div().flex().flex_none().child(txt("more", if self.queue_all { "收起".to_string() } else { format!("还有 {} 首", list.len() - 4) }).on_click(cx.listener(|t, _, _, cx| {
-                t.queue_all = !t.queue_all;
-                cx.notify()
-            }))));
-        }
-        if brief {
+        if !drawer {
             let me = self.api.me;
             let last: Vec<_> = self.talks.iter().filter(|t| !t.event && t.uid != me).rev().take(2).cloned().collect();
             for (i, t) in last.into_iter().rev().enumerate() {
@@ -334,7 +321,7 @@ impl Shell {
         }
         for (i, p) in list.iter().enumerate() {
             let art = self.cov(&p.cover, &p.title, 44., 12., cx);
-            let r = row(("pl", i)).child(art).child(pair(p.title.clone(), format!("{}，{}", p.artist, self.by(p)))).child(tint(ic(("lit", i), "lamp", format!("点亮 {} 次", p.lit), c(INK))).cursor_default().children(count(p.lit, RIVER, drawer)));
+            let r = row(("pl", i)).child(art).child(pair(p.title.clone(), format!("{}，{}", p.artist, self.by(p)))).child(tint(ic(("lit", i), "lamp", format!("点亮 {} 次{}", p.lit, if p.liked { "，你也点亮过" } else { "" }), c(if p.liked { 0x8A4A12 } else { INK }))).cursor_default().children(count(p.lit, RIVER, drawer)));
             rows = rows.child(self.with_pick_menu(r, p, cx));
         }
         div().flex_1().min_h_0().mx(px(-6.)).child(rows)
@@ -500,33 +487,16 @@ impl Shell {
 
     /// 全屏歌词
     pub fn lyrics_page(&mut self, fit: Fit, cx: &mut Context<Self>) -> AnyElement {
-        let (cur, solo) = (self.line(), self.mode == Mode::Solo);
-        let n = 5;
         let big = (fit.w * 0.034).clamp(30., 46.);
-        let mut words = div().flex().flex_col().gap(px(22.)).max_w(px(720.)).on_scroll(Self::roll(n, cx));
-        if self.lines.is_empty() {
-            words = words.child(div().text_size(px(26.)).text_color(wt(0.8)).child("还没有取到歌词"));
-        }
-        for (i, l) in self.lines.iter().enumerate().skip(self.first_line(n)).take(n) {
-            let (on, at) = (Some(i) == cur, l.at);
-            words = words.child(
-                div()
-                    .id(("line", i))
-                    .when(solo, |d| d.role(Role::Button).aria_label(format!("双击从“{}”开始", l.text)).hover(|s| s.text_color(wt(1.))).on_click(cx.listener(move |t, e: &ClickEvent, _, cx| if e.click_count() == 2 { t.jump(at, cx) })))
-                    .text_size(px(if on { big } else { 24. }))
-                    .line_height(relative(1.35))
-                    .font_weight(if on { FontWeight::BOLD } else { FontWeight::NORMAL })
-                    .text_color(if on { c(0xFFE6BF) } else { wt(0.76) })
-                    .child(l.text.clone())
-                    .when(self.translate && !l.tr.is_empty(), |d| d.child(div().text_size(px(16.)).font_weight(FontWeight::NORMAL).text_color(wt(0.72)).child(l.tr.clone()))),
-            );
-        }
+        let foot = if fit.phone() { 144. } else { 120. };
+        let (w, h) = (fit.inner.min(720.), (fit.h - 28. - 46. - foot - 40.).clamp(160., 900.));
+        let words = self.words(w, h, Type { big, small: 24., tr: 16., gap: 22., center: false, night: true }, cx).max_w(px(720.));
         let (name, artist) = self.now().map(|s| (s.name.clone(), s.artist.clone())).unwrap_or_default();
         div()
             .size_full()
             .px(px(fit.pad))
             .pt(px(28.))
-            .pb(px(if fit.phone() { 144. } else { 120. }))
+            .pb(px(foot))
             .flex()
             .flex_col()
             .child(

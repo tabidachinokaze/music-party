@@ -90,6 +90,7 @@ enum Do {
     Push,
     Like,
     Add,
+    Notes,
     Artist,
     /// 第几位歌手
     One(usize),
@@ -216,6 +217,7 @@ impl Shell {
         if !m.who {
         all.push((if liked { "heart*" } else { "heart" }, if liked { "取消喜欢" } else { "喜欢" }.into(), Do::Like));
         all.push(("add", "加到歌单".into(), Do::Add));
+        all.push(("note", "查看评论".into(), Do::Notes));
         if s.artist_id > 0 {
             all.push(("people", "看歌手".into(), Do::Artist))
         }
@@ -262,6 +264,7 @@ impl Shell {
             Do::Push => self.push(&song, cx),
             Do::Like => self.like(&song, cx),
             Do::Add => self.start_add(song, window, cx),
+            Do::Notes => self.open_notes(song, cx),
             Do::Artist => self.open_list(who.iter().find(|a| a.1 > 0).map_or(0, |a| a.1), Kind::Artist, cx),
             Do::One(i) => self.open_list(who.get(i).map_or(0, |a| a.1), Kind::Artist, cx),
             Do::Album => self.open_list(song.album_id, Kind::Album, cx),
@@ -301,7 +304,7 @@ impl Shell {
         if m.control || m.alt || m.shift || m.platform || e.action.is_some() || self.typing(window, cx) {
             return;
         }
-        if key == "escape" && (self.menu.is_some() || self.drawer || self.dialog.is_some()) {
+        if key == "escape" && (self.menu.is_some() || self.drawer || self.note_of.is_some() || self.dialog.is_some()) {
             return self.side_back(window, cx);
         }
         if self.menu.is_some() || self.dialog.is_some() {
@@ -332,10 +335,8 @@ impl Shell {
                 self.jump((at + 5000).min(end).max(at), cx)
             }
             "up" | "down" => {
-                let v = self.vol.read(cx).value().start();
-                let v = (v + if key == "up" { 5. } else { -5. }).clamp(0., 100.);
-                self.vol.update(cx, |s, cx| s.set_value(v, window, cx));
-                self.audio.volume(v / 100.);
+                let v = self.vol.read(cx).value().start() + if key == "up" { 5. } else { -5. };
+                let v = self.set_volume(v, window, cx);
                 self.tell(format!("音量 {v:.0}%"), cx)
             }
             _ => {}

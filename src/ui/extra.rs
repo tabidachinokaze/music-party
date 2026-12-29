@@ -93,6 +93,7 @@ impl Shell {
             Some(_) => self.dialog = None,
             None if self.vol_open => self.vol_open = false,
             None if self.ask.is_some() => self.ask = None,
+            None if self.note_of.is_some() => return self.close_notes(cx),
             None if self.drawer => self.drawer = false,
             None if self.smiling => self.smiling = false,
             None if self.on_songs() && self.sel.is_some() => self.sel = None,
