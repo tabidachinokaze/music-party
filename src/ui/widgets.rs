@@ -119,6 +119,10 @@ pub fn icon(name: &str, size: f32, color: Hsla) -> Svg {
 
 /// 图标按钮：图标固定在圆心；圆底由调用方决定是否常显
 pub fn ic(id: impl Into<ElementId>, name: &str, label: impl Into<SharedString>, color: Hsla) -> Stateful<Div> {
+    ic_of(id, name, 20., label, color)
+}
+/// 指定图标大小
+pub fn ic_of(id: impl Into<ElementId>, name: &str, size: f32, label: impl Into<SharedString>, color: Hsla) -> Stateful<Div> {
     let label = label.into();
     let tip = label.clone();
     div()
@@ -133,7 +137,7 @@ pub fn ic(id: impl Into<ElementId>, name: &str, label: impl Into<SharedString>, 
         .size(px(40.))
         .rounded_full()
         .cursor_pointer()
-        .child(icon(name, 20., color))
+        .child(icon(name, size, color))
         .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
 }
 /// 圆底只在悬停（自己或所在行）时出现
@@ -303,12 +307,14 @@ impl Shell {
     }
     /// 封面网格
     pub fn grid(&mut self, key: &'static str, cards: &[Card], fit: Fit, kind: Kind, cx: &mut Context<Self>) -> Div {
-        let (_, w, gap) = fit.grid();
-        let mut out = div().flex().flex_wrap().gap_x(px(gap)).gap_y(px(if gap < 20. { 16. } else { 20. }));
+        let (n, w, gap) = fit.grid();
+        // 一行一行排：宽度取整后加起来可能超出一点，自动换行会少排一列
+        let w = w.floor();
+        let mut line = vec![];
         for (i, card) in cards.iter().enumerate() {
             let id = card.id;
             let art = self.cov(&card.cover, &card.name, w, if kind == Kind::Artist { w / 2. } else { 18. }, cx);
-            out = out.child(
+            line.push(
                 div()
                     .id((key, i))
                     .role(Role::Button)
@@ -323,6 +329,14 @@ impl Shell {
                     .child(art)
                     .child(div().child(div().font_weight(FontWeight::MEDIUM).truncate().child(card.name.clone())).child(tiny(card.note.clone()))),
             );
+        }
+        let mut out = div().flex().flex_col().gap(px(if gap < 20. { 16. } else { 20. }));
+        let mut left = line.into_iter().peekable();
+        while left.peek().is_some() {
+            let mut one: Vec<_> = left.by_ref().take(n).map(|c| c.flex_none().into_any_element()).collect();
+            // 末行补齐空位，和上面对齐
+            one.resize_with(n, || div().w(px(w)).flex_none().into_any_element());
+            out = out.child(div().flex().justify_between().children(one));
         }
         out
     }

@@ -7,7 +7,7 @@ use crate::core::{
 };
 use gpui_kit::component::input::InputState;
 use gpui_kit::{prelude::*, *};
-use std::{rc::Rc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 #[cfg(windows)]
 fn space_down() -> bool {
@@ -69,7 +69,8 @@ fn shift(q: &mut Vec<Song>, idx: usize, ups: &mut usize, from: usize, to: usize)
 /// 右键菜单是从哪里点开的
 #[derive(Clone)]
 pub enum Origin {
-    List(Rc<Vec<Song>>, usize),
+    /// 列表、第几首、同一个歌单里还没取到的
+    List(Arc<Vec<Song>>, usize, Vec<u64>),
     Queue(usize),
     One,
 }
@@ -77,6 +78,8 @@ pub struct Menu {
     pub song: Song,
     at: Point<Pixels>,
     from: Origin,
+    /// 有几位歌手时，正在选看哪一位
+    who: bool,
 }
 #[derive(Clone, Copy)]
 enum Do {
@@ -88,6 +91,8 @@ enum Do {
     Like,
     Add,
     Artist,
+    /// 第几位歌手
+    One(usize),
     Album,
 }
 
@@ -144,7 +149,7 @@ impl Shell {
         let r = row(("as", i))
             .cursor_pointer()
             .child(art)
-            .child(pair(s.name.clone(), s.artist.clone()))
+            .child(self.song_pair(format!("as-ar{i}"), s, cx))
             .child(end)
             .on_click(cx.listener(move |t, _, _, cx| t.play_at(i, cx)))
             .on_drag(Dragged { i, id }, move |_, at, _, cx| cx.new(|_| Ghost { name: name.clone(), at }))
@@ -164,7 +169,7 @@ impl Shell {
     pub(super) fn with_menu(&self, r: Stateful<Div>, song: Song, from: Origin, cx: &mut Context<Self>) -> Stateful<Div> {
         r.on_mouse_down(MouseButton::Right, cx.listener(move |t, e: &MouseDownEvent, _, cx| {
             cx.stop_propagation();
-            t.menu = Some(Menu { song: song.clone(), at: e.position, from: from.clone() });
+            t.menu = Some(Menu { song: song.clone(), at: e.position, from: from.clone(), who: false });
             cx.notify()
         }))
     }
@@ -174,7 +179,7 @@ impl Shell {
         r.on_mouse_down(MouseButton::Right, cx.listener(move |t, e: &MouseDownEvent, _, cx| {
             cx.stop_propagation();
             let id = song.id;
-            t.menu = Some(Menu { song: song.clone(), at: e.position, from: Origin::One });
+            t.menu = Some(Menu { song: song.clone(), at: e.position, from: Origin::One, who: false });
             let a = t.api.clone();
             t.run(cx, async move { a.songs(&[id]).await }, move |t, r, _| {
                 if let (Some(m), Ok(Some(s))) = (t.menu.as_mut().filter(|m| m.song.id == id), r.map(|l| l.into_iter().next())) {
@@ -189,7 +194,10 @@ impl Shell {
         let (s, at) = (&m.song, m.at);
         let here = self.mode == Mode::Solo && self.now().is_some_and(|n| n.id == s.id);
         let mut all: Vec<(&str, String, Do)> = vec![];
-        if !s.dead {
+        if m.who {
+            all = s.singers().into_iter().enumerate().filter(|a| a.1.1 > 0).map(|(i, a)| ("people", a.0, Do::One(i))).collect()
+        }
+        if !s.dead && !m.who {
             if !here {
                 all.push(("play", "播放".into(), Do::Play));
                 // 人在房间里时，自己的队列听不到，只给“推到房间”
@@ -205,6 +213,7 @@ impl Shell {
             }
         }
         let liked = self.likes.contains(&s.id);
+        if !m.who {
         all.push((if liked { "heart*" } else { "heart" }, if liked { "取消喜欢" } else { "喜欢" }.into(), Do::Like));
         all.push(("add", "加到歌单".into(), Do::Add));
         if s.artist_id > 0 {
@@ -216,11 +225,12 @@ impl Shell {
         if matches!(m.from, Origin::Queue(_)) {
             all.push(("x", "从队列移除".into(), Do::Drop))
         }
+        }
         let mut list = div().occlude().w(px(196.)).p(px(6.)).rounded(px(20.)).bg(c(0xF7FBFC)).shadow(shadow(14., 40., 0.3)).flex().flex_col();
         for (i, (mark, label, act)) in all.into_iter().enumerate() {
             let color = c(if mark == "heart*" { LOVE } else { INK });
             list = list.child(
-                div().id(("menu", i)).role(Role::Button).aria_label(label.clone()).flex().items_center().gap(px(12.)).h(px(38.)).px(px(12.)).rounded(px(14.)).cursor_pointer().hover(|s| s.bg(ca(RIVER, 0.11))).child(icon(mark, 18., color)).child(label).on_click(cx.listener(move |t, _, w, cx| t.pick_menu(act, w, cx))),
+                div().id(("menu", i)).role(Role::Button).aria_label(label.clone()).flex().items_center().gap(px(12.)).h(px(38.)).px(px(12.)).rounded(px(14.)).cursor_pointer().hover(|s| s.bg(ca(RIVER, 0.11))).child(icon(mark, 18., color)).child(div().flex_1().min_w_0().truncate().child(label)).on_click(cx.listener(move |t, _, w, cx| t.pick_menu(act, w, cx))),
             );
         }
         let close = |t: &mut Self, _: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
@@ -232,11 +242,17 @@ impl Shell {
         Some(div().absolute().inset_0().child(veil).child(anchored().position(at).snap_to_window_with_margin(px(10.)).child(list)))
     }
     fn pick_menu(&mut self, act: Do, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Menu { song, from, .. }) = self.menu.take() else { return };
+        let Some(m) = self.menu.take() else { return };
         cx.notify();
+        let who = m.song.singers();
+        // 不止一位歌手时，先选看谁
+        if matches!(act, Do::Artist) && who.iter().filter(|a| a.1 > 0).count() > 1 {
+            return self.menu = Some(Menu { who: true, ..m });
+        }
+        let Menu { song, from, .. } = m;
         match act {
             Do::Play => match from {
-                Origin::List(l, i) => self.want((*l).clone(), i, cx),
+                Origin::List(l, i, rest) => self.want_all((*l).clone(), i, rest, cx),
                 Origin::Queue(i) if self.queue.get(i).is_some_and(|s| s.id == song.id) => self.play_at(i, cx),
                 _ => self.want(vec![song], 0, cx),
             },
@@ -244,9 +260,10 @@ impl Shell {
             Do::Last => self.enqueue(song, false, cx),
             Do::Drop => if let Origin::Queue(i) = from { self.dequeue(i, song.id, cx) },
             Do::Push => self.push(&song, cx),
-            Do::Like => self.like(song.id, cx),
+            Do::Like => self.like(&song, cx),
             Do::Add => self.start_add(song, window, cx),
-            Do::Artist => self.open_list(song.artist_id, Kind::Artist, cx),
+            Do::Artist => self.open_list(who.iter().find(|a| a.1 > 0).map_or(0, |a| a.1), Kind::Artist, cx),
+            Do::One(i) => self.open_list(who.get(i).map_or(0, |a| a.1), Kind::Artist, cx),
             Do::Album => self.open_list(song.album_id, Kind::Album, cx),
         }
     }
@@ -254,7 +271,7 @@ impl Shell {
     // —— 快捷键 ——
 
     fn typing(&self, window: &Window, cx: &App) -> bool {
-        let all: [&Entity<InputState>; 8] = [&self.kw, &self.say, &self.dm, &self.pick, &self.link, &self.seed_in, &self.add_in, &self.name_in];
+        let all: [&Entity<InputState>; 9] = [&self.note_in, &self.kw, &self.say, &self.dm, &self.pick, &self.link, &self.seed_in, &self.add_in, &self.name_in];
         all.iter().any(|i| i.read(cx).focus_handle(cx).is_focused(window))
     }
     /// 点了输入框以外的地方就算打完字了，之后空格是暂停

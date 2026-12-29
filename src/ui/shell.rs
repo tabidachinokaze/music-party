@@ -15,6 +15,7 @@ use super::{
     browse::{Adding, Found, Seen},
     extra::{Making, Tidy},
     handy::Menu,
+    notes::Notes,
     look::Wall,
     talk::{Person, Stickers},
 };
@@ -24,8 +25,10 @@ use gpui_kit::component::{
 };
 use gpui_kit::{prelude::*, *};
 use std::{
+    cell::Cell,
     collections::{BTreeSet, HashMap, HashSet},
     path::PathBuf,
+    rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -69,6 +72,7 @@ pub enum Dialog {
     Add,
     NewList,
     Logout,
+    Unlike,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Repeat {
@@ -115,6 +119,28 @@ pub struct Shell {
     pub open: (Kind, u64),
     pub list_scroll: ScrollHandle,
     pub search_scroll: ScrollHandle,
+    pub lib_scroll: ScrollHandle,
+    pub home_scroll: ScrollHandle,
+    pub aside_scroll: ScrollHandle,
+    /// 歌曲列表开头在滚动内容里的位置
+    pub list_top: Rc<Cell<f32>>,
+    /// 正在往后取，直到找到正在放的歌
+    pub finding: bool,
+    /// 往后取失败过，等用户点了再试
+    pub more_off: bool,
+    /// 从歌单开始放时还没取到的歌，后台补进队列
+    pub follow: Vec<u64>,
+    /// 鼠标停在哪一处的第几位歌手上
+    pub over: Option<(SharedString, usize)>,
+    /// 等确认取消喜欢的歌
+    pub unlike: Option<Song>,
+    pub notes: Notes,
+    pub note_in: Entity<InputState>,
+    /// “接下来”显示几首
+    pub aside_n: usize,
+    pub vol_open: bool,
+    /// 展开了专辑或歌单的简介
+    pub about_open: bool,
     /// 返回时要接上的列表，与 trail 里的列表页一一对应
     pub seen: Vec<Seen>,
     pub adding: Option<Adding>,
@@ -192,7 +218,7 @@ pub struct Shell {
     pub picks: Vec<Song>,
     pub pick: Entity<InputState>,
     /// 在房间里点了别的歌，等用户确认是否自己听
-    pub ask: Option<(Vec<Song>, usize)>,
+    pub ask: Option<(Vec<Song>, usize, Vec<u64>)>,
     /// 歌单里挑歌推送时选中的歌
     pub sel: Option<BTreeSet<u64>>,
     pub shown: usize,
@@ -227,7 +253,6 @@ pub struct Shell {
     checked_for: u64,
     pub lines: Vec<Line>,
     lines_for: u64,
-    pub comments: Vec<Comment>,
     pub similar: Vec<Song>,
     extra_for: u64,
     pub translate: bool,
@@ -288,6 +313,7 @@ impl Shell {
         let seed_in = input("搜一首歌来开场", window, cx);
         let add_in = input("找歌单", window, cx);
         let name_in = input("给歌单起个名字", window, cx);
+        let note_in = input("写评论，大家都能看到", window, cx);
         let vol = cx.new(|_| SliderState::new().min(0.).max(100.).step(1.).default_value(prefs.volume));
         let seek = cx.new(|_| SliderState::new().min(0.).max(1000.).step(1.).default_value(0.));
         let subs = vec![
@@ -329,6 +355,11 @@ impl Shell {
             cx.subscribe_in(&dm, window, |t, _, e: &InputEvent, w, cx| {
                 if let InputEvent::PressEnter { .. } = e {
                     t.send_dm(w, cx)
+                }
+            }),
+            cx.subscribe_in(&note_in, window, |t, _, e: &InputEvent, w, cx| {
+                if let InputEvent::PressEnter { .. } = e {
+                    t.send_note(w, cx)
                 }
             }),
             cx.subscribe(&vol, |t, _, e: &SliderEvent, _| {
@@ -374,6 +405,20 @@ impl Shell {
             open: Default::default(),
             list_scroll: ScrollHandle::new(),
             search_scroll: ScrollHandle::new(),
+            lib_scroll: ScrollHandle::new(),
+            home_scroll: ScrollHandle::new(),
+            aside_scroll: ScrollHandle::new(),
+            list_top: Default::default(),
+            finding: false,
+            more_off: false,
+            follow: vec![],
+            over: None,
+            unlike: None,
+            notes: Notes::default(),
+            note_in,
+            aside_n: 60,
+            vol_open: false,
+            about_open: false,
             seen: vec![],
             adding: None,
             add_at: 0,
@@ -458,7 +503,6 @@ impl Shell {
             checked_for: 0,
             lines: vec![],
             lines_for: 0,
-            comments: vec![],
             similar: vec![],
             extra_for: 0,
             translate: prefs.translate,
@@ -585,6 +629,26 @@ impl Shell {
                             t.dialog = Some(Dialog::NewList)
                         }
                         "logout" => t.dialog = Some(Dialog::Logout),
+                        "unlike" => t.like(&t.daily[0].clone(), cx),
+                        "newest" => t.load_notes(t.notes.song, true, cx),
+                        "words" => t.recent = ["初星学园", "初星学院", "年度报告", "Hyper Bass (feat. Yunomi)", "天空の城ラピュタ"].map(String::from).to_vec(),
+                        // 歌单取到之后再加长，看长列表
+                        "long" => cx.spawn(async move |this, cx| {
+                            cx.background_executor().timer(Duration::from_millis(900)).await;
+                            this.update(cx, |t, cx| {
+                                let Some(l) = &mut t.list else { return };
+                                let one = l.songs.clone();
+                                let make = |i: usize| {
+                                    let s = &one[i % one.len()];
+                                    Song { id: if i == 0 { 900_000 } else if i == 200 { one[0].id } else { 900_000 + i as u64 }, name: format!("{} {}", i + 1, s.name), dead: false, ..s.clone() }
+                                };
+                                l.songs = Arc::new((0..300).map(make).collect());
+                                l.total = 300;
+                                cx.notify()
+                            })
+                            .ok();
+                        })
+                        .detach(),
                         "heard" => {
                             t.lib_tab = 3;
                             #[cfg(feature = "shot")]
@@ -698,6 +762,12 @@ impl Shell {
         if p != self.page {
             self.leave_page();
             self.page = p;
+            // 从导航进来的从头看；返回时才接着原来的位置
+            match p {
+                Page::Library => self.lib_scroll = ScrollHandle::new(),
+                Page::Home => self.home_scroll = ScrollHandle::new(),
+                _ => {}
+            }
         }
         self.drawer = false;
         self.smiling = false;
@@ -821,6 +891,16 @@ impl Shell {
         if !k.songs.is_empty() {
             (self.queue, self.idx, self.mode, self.resume_at) = (k.songs, k.idx, Mode::Solo, 0);
             self.sync_song(cx)
+        }
+        // 旧版本存下的队列没有分开的歌手，补一次
+        let old: Vec<_> = self.queue.iter().filter(|s| s.artists.is_empty()).map(|s| s.id).take(300).collect();
+        if !old.is_empty() {
+            let a = self.api.clone();
+            self.run(cx, async move { a.songs(&old).await }, |t, r, _| {
+                for new in r.unwrap_or_default() {
+                    t.queue.iter_mut().filter(|s| s.id == new.id).for_each(|s| s.artists = new.artists.clone())
+                }
+            })
         }
         self.kept = self.queue_mark()
     }
@@ -978,6 +1058,7 @@ impl Shell {
         }
         if n % 4 == 0 {
             self.preload(cx);
+            self.follow_on(cx);
             self.note_heard()
         }
         // 没有房间时低频查看：在官方客户端加入后自动接管
@@ -1146,16 +1227,22 @@ impl Shell {
 
     /// 用户想自己听：人在房间时先问一句
     pub fn want(&mut self, songs: Vec<Song>, at: usize, cx: &mut Context<Self>) {
+        self.want_all(songs, at, vec![], cx)
+    }
+    /// `rest` 为同一个歌单里还没取到的歌，放起来后在后台补上
+    pub fn want_all(&mut self, songs: Vec<Song>, at: usize, rest: Vec<u64>, cx: &mut Context<Self>) {
         if self.room.is_some() && self.mode == Mode::Room {
-            self.ask = Some((songs, at));
+            self.ask = Some((songs, at, rest));
             cx.notify()
         } else {
-            self.play_list(songs, at, cx)
+            self.play_list(songs, at, cx);
+            self.follow = rest
         }
     }
     pub fn play_list(&mut self, songs: Vec<Song>, at: usize, cx: &mut Context<Self>) {
         let want = songs.get(at).map(|s| s.id);
-        (self.wiped, self.ups) = (None, 0);
+        (self.wiped, self.ups, self.aside_n) = (None, 0, 60);
+        self.follow.clear();
         self.queue = songs.into_iter().filter(|s| !s.dead).collect();
         let Some(i) = self.queue.iter().position(|s| Some(s.id) == want).or((!self.queue.is_empty()).then_some(0)) else {
             return self.tell("这些歌暂时没有音源", cx);
@@ -1198,22 +1285,39 @@ impl Shell {
         }
         self.go(Page::Room, cx)
     }
+    /// 去一起听页。自己正在放歌时只是看看，不打断
+    pub fn see_room(&mut self, cx: &mut Context<Self>) {
+        if self.room.is_some() && !(self.mode == Mode::Solo && self.playing) { self.to_room(cx) } else { self.go(Page::Room, cx) }
+    }
+    /// 开房时的第一首：选过的，或正在放的，或今天的第一首推荐
+    pub fn opening(&self) -> Option<Song> {
+        self.seed.clone().or_else(|| self.now().filter(|s| !s.dead).cloned()).or_else(|| self.daily.iter().find(|s| !s.dead).cloned())
+    }
 
     pub(super) fn load_extra(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.now().map(|s| s.id).filter(|i| *i != self.extra_for) else { return };
         self.extra_for = id;
-        self.comments.clear();
         self.similar.clear();
+        self.load_notes(id, false, cx);
         let a = self.api.clone();
-        self.run(cx, async move { (a.comments(id).await, a.similar(id).await) }, move |t, (c, s), _| {
+        self.run(cx, async move { a.similar(id).await }, move |t, s, _| {
             if t.extra_for == id {
-                t.comments = c.unwrap_or_default();
                 t.similar = s.unwrap_or_default()
             }
         });
     }
 
-    pub fn like(&mut self, id: u64, cx: &mut Context<Self>) {
+    /// 点红心。取消喜欢容易误点，先问一句
+    pub fn like(&mut self, song: &Song, cx: &mut Context<Self>) {
+        if self.likes.contains(&song.id) {
+            self.unlike = Some(song.clone());
+            self.dialog = Some(Dialog::Unlike);
+            return cx.notify();
+        }
+        self.set_like(song.clone(), cx)
+    }
+    pub(super) fn set_like(&mut self, song: Song, cx: &mut Context<Self>) {
+        let id = song.id;
         let key = format!("like{id}");
         if !self.busy.insert(key.clone()) {
             return;
@@ -1224,7 +1328,17 @@ impl Shell {
             t.busy.remove(&key);
             match r {
                 Ok(()) => {
-                    if on { t.likes.insert(id); } else { t.likes.remove(&id); }
+                    // “我的音乐”里的前几首和首数跟着变
+                    t.loved.retain(|s| s.id != id);
+                    if on {
+                        t.likes.insert(id);
+                        t.loved.insert(0, song)
+                    } else {
+                        t.likes.remove(&id);
+                    }
+                    if let Some(c) = t.own.first_mut() {
+                        c.note = super::browse::bump(&c.note, if on { 1 } else { -1 })
+                    }
                     t.tell(if on { "已加入喜欢" } else { "已取消喜欢" }, cx)
                 }
                 Err(e) => t.fail(e, cx),
@@ -1503,7 +1617,7 @@ impl Shell {
     }
 
     pub fn create_room(&mut self, cx: &mut Context<Self>) {
-        let Some(song) = self.seed.clone().or_else(|| self.daily.iter().find(|s| !s.dead).cloned()) else { return self.tell("先选第一首歌", cx) };
+        let Some(song) = self.opening() else { return self.tell("先选第一首歌", cx) };
         if !self.busy.insert("create".into()) {
             return;
         }
@@ -1520,8 +1634,15 @@ impl Shell {
             match r {
                 Ok((r, old)) => {
                     t.open_room = false;
-                    t.mode = Mode::Room;
-                    t.playing = !old && !quiet();
+                    t.seed = None;
+                    // 已经在别的房间里时只是接上，不打断自己放的歌
+                    if !old {
+                        if t.mode == Mode::Solo {
+                            t.resume_at = t.position()
+                        }
+                        t.mode = Mode::Room;
+                        t.playing = !quiet()
+                    }
                     t.enter(r, cx);
                     t.tell(if old { "你已经在一间房里，已为你接上" } else { "房间开好了，邀请朋友来听吧" }, cx)
                 }
@@ -1553,6 +1674,7 @@ impl Shell {
                         t.resume_at = t.position();
                         t.queue = songs;
                         t.ups = 0;
+                        t.follow.clear();
                         // 离开途中可能刚好换了歌，以正在放的为准
                         t.idx = if t.queue.get(at).is_some_and(|s| s.id == cur.id) { at } else { t.queue.iter().rposition(|s| s.id == cur.id).unwrap_or_else(|| { t.queue.insert(at, cur); at }) };
                         t.mode = Mode::Solo;
@@ -1723,7 +1845,7 @@ impl Shell {
         self.operate(op, p.song_id, p.biz_id, cx)
     }
 
-    fn take(input: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>, max: usize) -> Option<String> {
+    pub(super) fn take(input: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>, max: usize) -> Option<String> {
         let v = input.read(cx).value().trim().to_string();
         if v.is_empty() || v.encode_utf16().count() > max {
             return None;
@@ -1731,7 +1853,7 @@ impl Shell {
         input.update(cx, |s, cx| s.set_value("", window, cx));
         Some(v)
     }
-    fn give_back(input: &Entity<InputState>, text: String, window: AnyWindowHandle, cx: &mut Context<Self>) {
+    pub(super) fn give_back(input: &Entity<InputState>, text: String, window: AnyWindowHandle, cx: &mut Context<Self>) {
         let input = input.clone();
         cx.defer(move |cx| {
             window.update(cx, |_, w, cx| input.update(cx, |s, cx| if s.value().is_empty() { s.set_value(text, w, cx) })).ok();
@@ -1826,29 +1948,6 @@ impl Shell {
         self.search(word, cx)
     }
     /// 歌单继续往下：先显示已取到的，不够再取 200 首
-    pub fn more_songs(&mut self, cx: &mut Context<Self>) {
-        self.shown += 60;
-        cx.notify();
-        let Some(l) = self.list.as_ref().filter(|l| l.songs.len() < self.shown && !l.rest.is_empty()) else { return };
-        if !self.busy.insert("more".into()) {
-            return;
-        }
-        let (a, id, ids) = (self.api.clone(), l.card.id, l.rest.iter().take(200).copied().collect::<Vec<_>>());
-        let n = ids.len();
-        self.run(cx, async move { a.songs(&ids).await }, move |t, r, cx| {
-            t.busy.remove("more");
-            match r {
-                Ok(s) => {
-                    if let Some(l) = t.list.as_mut().filter(|l| l.card.id == id) {
-                        l.songs.extend(s);
-                        l.rest.drain(..n);
-                    }
-                }
-                Err(e) => t.fail(e, cx),
-            }
-        })
-    }
-
     // —— 账号 ——
 
     /// 内容真的显示出来后才清未读
@@ -1901,6 +2000,7 @@ impl Shell {
         (self.albums, self.adding, self.dialog) = Default::default();
         (self.tidy, self.anchor, self.wiped, self.heard) = Default::default();
         (self.ups, self.menu) = (0, None);
+        (self.follow, self.unlike, self.notes, self.extra_for) = Default::default();
         cx.notify()
     }
 

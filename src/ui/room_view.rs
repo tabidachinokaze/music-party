@@ -1,7 +1,7 @@
 //! 围坐：左边圆桌，中间只放歌词，右边互动。没有房间时显示开房页。
 use super::{look, shell::*, widgets::*};
 use super::widgets::px;
-use crate::core::{api::Op, model::{Kind, clock}, room::Pick};
+use crate::core::{api::Op, model::clock, room::Pick};
 use gpui_kit::component::input::Input;
 use gpui_kit::{prelude::*, *};
 
@@ -49,24 +49,31 @@ impl Shell {
             (400., 320., 52.)
         };
         let stage = self.stage(stage_w.min(fit.h * 0.56), fit, cx);
-        let words = self.words(if fit.phone() { 3 } else { 5 }, fit.phone(), cx);
+        // 自己在听别的：歌词换成一句说明，房间照常显示
+        let away = self.mode == Mode::Solo;
+        let words = if away {
+            let mine = self.now().map_or("你现在没有在听房间的声音，点“回到现场”就跟上。".to_string(), |s| format!("你正在自己听《{}》，房间里还在继续放。点“回到现场”就跟上。", s.name));
+            div().when(fit.phone(), |d| d.text_center()).child(sub(mine))
+        } else {
+            self.words(if fit.phone() { 3 } else { 5 }, fit.phone(), cx)
+        };
         let song = self.room_song.clone();
         let by = room.now.as_ref().map(|n| {
             let who = room.members.iter().find(|m| m.uid == n.by_uid).map(|m| m.name.clone()).unwrap_or_default();
             self.by(&Pick { by_uid: n.by_uid, by: who, ..Default::default() })
         });
-        let artist_id = song.as_ref().map_or(0, |s| s.artist_id);
+        let who = song.as_ref().map(|s| self.singers("room-ar".into(), &s.singers(), &format!("，{}", by.unwrap_or_default()), 13., cx));
         let mut mid = div().flex_1().min_w_0().flex().flex_col().gap(px(22.));
         if !fit.phone() {
             mid = mid.child(
                 div()
                     .child(div().text_size(px(22.)).line_height(relative(1.35)).font_weight(FontWeight::BOLD).truncate().child(song.as_ref().map_or("正在等第一首歌".into(), |s| s.name.clone())))
-                    .child(div().id("artist").cursor_pointer().hover(|s| s.underline()).on_click(cx.listener(move |t, _, _, cx| t.open_list(artist_id, Kind::Artist, cx))).child(sub(song.as_ref().map_or(String::new(), |s| format!("{}，{}", s.artist, by.unwrap_or_default()))).truncate())),
+                    .child(div().flex().children(who)),
             );
         }
         mid = mid.child(words);
         if !fit.phone() {
-            mid = mid.child(div().flex().gap(px(24.)).child(txt("full", "全屏看歌词").on_click(cx.listener(|t, _, _, cx| t.go(Page::Lyrics, cx)))).children(song.map(|s| txt("room-add", "加到歌单").on_click(cx.listener(move |t, _, w, cx| t.start_add(s.clone(), w, cx))))));
+            mid = mid.child(div().flex().gap(px(8.)).when(!away, |d| d.child(tint(ic("full", "full", "全屏看歌词", c(INK))).on_click(cx.listener(|t, _, _, cx| t.go(Page::Lyrics, cx))))).children(song.map(|s| tint(ic("room-add", "add", "加到歌单", c(INK))).on_click(cx.listener(move |t, _, w, cx| t.start_add(s.clone(), w, cx))))));
         }
         let mut tri = div().flex().flex_none().items_center().gap(px(gap)).when(fit.phone(), |d| d.flex_col());
         tri = tri.child(stage).child(if fit.phone() { mid.flex_none().w_full() } else { mid });
@@ -83,7 +90,8 @@ impl Shell {
     fn stage(&mut self, w: f32, fit: Fit, cx: &mut Context<Self>) -> Div {
         let room = self.room.clone().unwrap();
         let song = self.room_song.clone().unwrap_or_default();
-        let ratio = if song.ms > 0 { self.position() as f32 / song.ms as f32 } else { 0. };
+        let at = room.now.as_ref().map_or(0, |n| n.position(std::time::Instant::now()));
+        let ratio = if song.ms > 0 { at as f32 / song.ms as f32 } else { 0. };
         let disc = w * 0.64;
         let (av, seat) = if fit.phone() { (20., 40.) } else { (24., 48.) };
         let art = self.cov(&song.cover, &song.name, disc, disc / 2., cx);
@@ -148,7 +156,7 @@ impl Shell {
         )
     }
 
-    /// 歌词窗口：当前句的前一句到后三句。滚轮翻看；自己听时点一句就从那里放
+    /// 歌词窗口：当前句的前一句到后三句。滚轮翻看；自己听时双击一句就从那里放
     pub fn words(&self, n: usize, center: bool, cx: &mut Context<Self>) -> Div {
         let mut out = div().flex().flex_col().gap(px(if center { 6. } else { 14. })).when(center, |d| d.items_center().text_center());
         if self.lines.is_empty() {
@@ -161,7 +169,7 @@ impl Shell {
             out = out.child(
                 div()
                     .id(("line", i))
-                    .when(solo, |d| d.role(Role::Button).aria_label(format!("从“{}”开始", l.text)).cursor_pointer().hover(|s| s.text_color(c(LINK))).on_click(cx.listener(move |t, _, _, cx| t.jump(at, cx))))
+                    .when(solo, |d| d.role(Role::Button).aria_label(format!("双击从“{}”开始", l.text)).hover(|s| s.text_color(c(LINK))).on_click(cx.listener(move |t, e: &ClickEvent, _, cx| if e.click_count() == 2 { t.jump(at, cx) })))
                     .text_size(px(if on { 23. } else { 17. }))
                     .line_height(relative(1.4))
                     .font_weight(if on { FontWeight::BOLD } else { FontWeight::NORMAL })
@@ -210,9 +218,11 @@ impl Shell {
     }
 
     /// 抽屉：中窄从右侧，窄屏从底部
-    pub fn drawer(&mut self, fit: Fit, body: AnyElement, cx: &mut Context<Self>) -> Div {
+    pub fn drawer(&mut self, fit: Fit, body: AnyElement, cx: &mut Context<Self>) -> Stateful<Div> {
         let sheet = div().absolute().occlude().bg(c(0xF1F7F9)).shadow(shadow(24., 60., 0.28)).child(body);
+        // 有自己的编号，里面的按钮才不会和下面页面上的同名按钮混淆
         div()
+            .id("drawer")
             .absolute()
             .inset_0()
             .child(div().id("scrim").absolute().inset_0().occlude().bg(ca(0x123243, 0.28)).on_click(cx.listener(|t, _, _, cx| {
@@ -346,8 +356,12 @@ impl Shell {
     }
 
     fn lobby(&mut self, fit: Fit, cx: &mut Context<Self>) -> AnyElement {
-        let all: Vec<_> = self.seeds.as_ref().unwrap_or(&self.daily).iter().filter(|s| !s.dead).cloned().collect();
-        let chosen = self.seed.clone().or_else(|| self.daily.iter().find(|s| !s.dead).cloned());
+        // 没搜的时候，正在放的歌排第一
+        let now = self.now().filter(|s| !s.dead && self.seeds.is_none()).cloned();
+        let playing = now.as_ref().map_or(0, |s| s.id);
+        let rest = self.seeds.as_ref().unwrap_or(&self.daily).iter().filter(|s| !s.dead && s.id != playing).cloned();
+        let all: Vec<_> = now.into_iter().chain(rest).collect();
+        let chosen = self.opening();
         let (total, searched) = (all.len(), self.seeds.is_some());
         let songs: Vec<_> = all.into_iter().skip(self.seed_at).take(5).collect();
         let art_w = if fit.two() { 200. } else if fit.full() { 260. } else { 236. };
@@ -362,7 +376,7 @@ impl Shell {
         for (i, s) in songs.into_iter().enumerate() {
             let on = chosen.as_ref().is_some_and(|c| c.id == s.id);
             let art = self.cov(&s.cover, &s.name, w, 20., cx);
-            let (name, artist) = (s.name.clone(), s.artist.clone());
+            let (name, artist) = (s.name.clone(), if s.id == playing { "正在放的".into() } else { s.artist.clone() });
             picks = picks.child(
                 div()
                     .id(("seed", i))
@@ -457,7 +471,7 @@ impl Shell {
                 )
                 .child(sub(if open { "好友可以用邀请进来，喜欢同类歌的陌生人也可能被匹配进来。" } else { "只有拿到邀请的好友能进来。" }));
         }
-        let hint = if joining { "把朋友发来的多人一起听邀请贴在这里。" } else { "先挑一首歌，它会是房间里的第一首。没有合适的就搜一首。" };
+        let hint = if joining { "把朋友发来的多人一起听邀请贴在这里。" } else if playing > 0 { "就用正在放的歌开场，也可以换一首或搜一首。开好之前，你的歌会接着放。" } else { "先挑一首歌，它会是房间里的第一首。没有合适的就搜一首。" };
         let col = div()
             .flex_1()
             .min_w_0()
@@ -498,7 +512,7 @@ impl Shell {
             words = words.child(
                 div()
                     .id(("line", i))
-                    .when(solo, |d| d.role(Role::Button).aria_label(format!("从“{}”开始", l.text)).cursor_pointer().hover(|s| s.text_color(wt(1.))).on_click(cx.listener(move |t, _, _, cx| t.jump(at, cx))))
+                    .when(solo, |d| d.role(Role::Button).aria_label(format!("双击从“{}”开始", l.text)).hover(|s| s.text_color(wt(1.))).on_click(cx.listener(move |t, e: &ClickEvent, _, cx| if e.click_count() == 2 { t.jump(at, cx) })))
                     .text_size(px(if on { big } else { 24. }))
                     .line_height(relative(1.35))
                     .font_weight(if on { FontWeight::BOLD } else { FontWeight::NORMAL })
@@ -536,7 +550,7 @@ impl Shell {
         cx.notify()
     }
 
-    pub fn dialog(&mut self, kind: Dialog, fit: Fit, cx: &mut Context<Self>) -> Div {
+    pub fn dialog(&mut self, kind: Dialog, fit: Fit, cx: &mut Context<Self>) -> Stateful<Div> {
         let title = |s: &str| div().flex_1().text_size(px(20.)).font_weight(FontWeight::BOLD).child(s.to_string());
         let mut box_ = div().occlude().flex().flex_col().gap(px(14.)).bg(c(0xF7FBFC)).shadow(shadow(30., 80., 0.35));
         box_ = if fit.phone() { box_.w_full().px(px(18.)).py(px(22.)).rounded_t(px(32.)) } else { box_.w(px(440.)).p(px(26.)).rounded(px(32.)) };
@@ -591,29 +605,46 @@ impl Shell {
                 ),
             Dialog::Add => self.add_body(box_, title("加到歌单"), cx),
             Dialog::NewList => self.making_body(box_, title("新建歌单"), cx),
+            Dialog::Unlike => {
+                let name = self.unlike.as_ref().map(|s| s.name.clone()).unwrap_or_default();
+                box_.child(title("取消喜欢？")).child(sub(format!("《{name}》会从“我喜欢的”里移除。"))).child(
+                    div().flex().gap(px(12.)).child(btn("unlike-no", "留着", Tone::Soft).flex_1().on_click(cx.listener(Self::close_dialog))).child(btn("unlike-yes", "取消喜欢", Tone::Primary).flex_1().on_click(cx.listener(|t, _, _, cx| {
+                        t.dialog = None;
+                        if let Some(s) = t.unlike.take() {
+                            t.set_like(s, cx)
+                        }
+                        cx.notify()
+                    }))),
+                )
+            }
             Dialog::Logout => {
                 let who = format!("退出“{}”？", self.my_name());
                 self.logout_body(box_, title(&who), cx)
             }
             Dialog::Leave => {
                 let mine = self.room.as_ref().map_or(0, |r| r.upcoming().filter(|p| p.by_uid == self.api.me).count());
-                let note = if mine > 0 { format!("也可以先收起来，边逛边听。你推的 {mine} 首歌还在排队。离开后，房间里的歌会转成你自己的队列接着放。") } else { "也可以先收起来，边逛边听。离开后，房间里的歌会转成你自己的队列接着放。".into() };
+                let away = self.mode == Mode::Solo;
+                let line = if mine > 0 { format!("你推的 {mine} 首歌还在排队。") } else { String::new() };
+                let note = if away { format!("{line}离开后，你现在听的不受影响。") } else { format!("也可以先收起来，边逛边听。{line}离开后，房间里的歌会转成你自己的队列接着放。") };
                 box_.child(title("要离开这间房吗？"))
                     .child(sub(note))
                     .child(
                         div()
                             .flex()
                             .gap(px(12.))
-                            .child(btn("stay", "收起，继续听", Tone::Primary).flex_1().on_click(cx.listener(|t, _, _, cx| {
+                            .child(btn("stay", if away { "先留着" } else { "收起，继续听" }, Tone::Primary).flex_1().on_click(cx.listener(move |t, _, _, cx| {
                                 t.dialog = None;
-                                t.go(Page::Home, cx)
+                                cx.notify();
+                                if !away {
+                                    t.go(Page::Home, cx)
+                                }
                             })))
                             .child(btn("quit", if self.busy.contains("leave") { "正在离开…" } else { "离开房间" }, Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| t.leave_room(cx)))),
                     )
-                    .child(btn("cancel", "取消", Tone::Plain).on_click(cx.listener(Self::close_dialog)))
+                    .when(!away, |d| d.child(btn("cancel", "取消", Tone::Plain).on_click(cx.listener(Self::close_dialog))))
             }
         };
-        let veil = div().absolute().inset_0().occlude().bg(ca(0x123243, 0.34)).flex().justify_center();
+        let veil = div().id("dialog").absolute().inset_0().occlude().bg(ca(0x123243, 0.34)).flex().justify_center();
         if fit.phone() { veil.items_end().child(box_) } else { veil.items_center().p(px(16.)).child(box_) }
     }
 

@@ -45,6 +45,7 @@ impl Shell {
         let Some(cur) = self.queue.get(self.idx).cloned().filter(|_| self.queue.len() > 1) else { return };
         self.wiped = Some((std::mem::replace(&mut self.queue, vec![cur]), self.idx));
         (self.idx, self.ups) = (0, 0);
+        self.follow.clear();
         cx.notify()
     }
     pub(super) fn unwipe(&mut self, cx: &mut Context<Self>) {
@@ -52,31 +53,6 @@ impl Shell {
             (self.queue, self.idx) = (old, i);
             cx.notify()
         }
-    }
-
-    /// 打开的列表里，正在放的是第几首
-    pub(super) fn here(&self) -> Option<usize> {
-        let id = self.now()?.id;
-        self.list.as_ref()?.songs.iter().position(|s| s.id == id)
-    }
-    /// 滚到正在放的那首，停在窗口偏上的位置
-    pub(super) fn locate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(i) = self.here() else { return };
-        self.shown = self.shown.max(i + 20);
-        let (scroll, anchor) = (self.list_scroll.clone(), ScrollAnchor::for_handle(self.list_scroll.clone()));
-        self.anchor = Some(anchor.clone());
-        cx.notify();
-        let me = cx.weak_entity();
-        // 先画一遍，知道那一行在哪里，再滚过去
-        window.on_next_frame(move |w, cx| {
-            anchor.scroll_to(w, cx);
-            w.on_next_frame(move |_, cx| {
-                let at = scroll.offset();
-                let y = (at.y + scroll.bounds().size.height * 0.3).min(gpui_kit::px(0.));
-                scroll.set_offset(point(at.x, y));
-                me.update(cx, |_, cx| cx.notify()).ok();
-            })
-        })
     }
 
     // —— 鼠标侧键 ——
@@ -114,6 +90,7 @@ impl Shell {
             Some(Dialog::Risk) => return,
             Some(Dialog::NewList) => return self.close_making(cx),
             Some(_) => self.dialog = None,
+            None if self.vol_open => self.vol_open = false,
             None if self.ask.is_some() => self.ask = None,
             None if self.drawer => self.drawer = false,
             None if self.smiling => self.smiling = false,
@@ -220,7 +197,7 @@ impl Shell {
                 Ok(done) => {
                     if let Some(l) = t.list.as_mut().filter(|_| t.open == (Kind::List, list)) {
                         let n = l.songs.len();
-                        l.songs.retain(|s| s.id != song);
+                        std::sync::Arc::make_mut(&mut l.songs).retain(|s| s.id != song);
                         if l.songs.len() < n {
                             l.total = l.total.saturating_sub(1);
                             l.card.note = super::browse::bump(&l.card.note, -1)
@@ -289,7 +266,7 @@ impl Shell {
         if self.heard.is_empty() {
             return sub(if self.busy.contains("heard") { "正在取…" } else { "还没有听过的歌" });
         }
-        let songs: Vec<_> = self.heard.iter().map(|h| h.song.clone()).collect();
+        let songs = std::sync::Arc::new(self.heard.iter().map(|h| h.song.clone()).collect::<Vec<_>>());
         let (now, n) = (now_ms(), self.shown.min(songs.len()));
         let days: Vec<_> = self.heard.iter().take(n).map(|h| day(h.at, now)).collect();
         let mut out = div().flex().flex_col();

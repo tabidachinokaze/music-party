@@ -28,7 +28,7 @@ impl Shell {
             if page == Page::Messages && unread > 0 && !on {
                 b = b.child(div().absolute().right(px(1.)).top(px(1.)).min_w(px(18.)).px(px(4.)).rounded(px(9.)).bg(c(LAMP)).text_color(c(LAMP_INK)).text_size(px(12.)).line_height(px(18.)).text_center().child(if unread > 99 { "99+".into() } else { unread.to_string() }));
             }
-            nav = nav.child(b.on_click(cx.listener(move |t, _, _, cx| if page == Page::Room { t.to_room(cx) } else { t.go(page, cx) })));
+            nav = nav.child(b.on_click(cx.listener(move |t, _, _, cx| if page == Page::Room { t.see_room(cx) } else { t.go(page, cx) })));
         }
 
         let solo = self.mode == Mode::Solo;
@@ -52,7 +52,7 @@ impl Shell {
             (false, true) => "只暂停我的声音",
             (false, false) => "听房间的声音",
         };
-        let mut main = ic("play", if self.playing { "pause" } else { "play" }, say, if dark { raw(INK) } else { wt(1.) }).size(px(46.)).bg(if dark { wt(1.) } else { solid() }).hover(move |s| s.bg(if dark { wt(0.9) } else { solid_over() }));
+        let mut main = ic("play", if self.playing && song.is_some() { "pause" } else { "play" }, say, if dark { raw(INK) } else { wt(1.) }).size(px(46.)).bg(if dark { wt(1.) } else { solid() }).hover(move |s| s.bg(if dark { wt(0.9) } else { solid_over() }));
         if dark && total > 0 {
             main = main.child(div().absolute().inset(px(-4.)).child(ring(pos as f32 / total as f32, 3., wt(0.3), c(LAMP))));
         }
@@ -78,10 +78,10 @@ impl Shell {
                 play = play.child(btn("live", "回到现场", Tone::Lamp).on_click(cx.listener(|t, _, _, cx| t.to_room(cx))));
             }
         } else if let Some(s) = &song {
-            let id = s.id;
-            let on = self.likes.contains(&id);
+            let one = s.clone();
+            let on = self.likes.contains(&s.id);
             let love = if dark { c(0xF2917A) } else { c(LOVE) };
-            play = play.child(ic("like", if on { "heart*" } else { "heart" }, if on { "取消喜欢" } else { "喜欢" }, if on { love } else { fg }).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(move |t, _, _, cx| t.like(id, cx))));
+            play = play.child(ic("like", if on { "heart*" } else { "heart" }, if on { "取消喜欢" } else { "喜欢" }, if on { love } else { fg }).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(move |t, _, _, cx| t.like(&one, cx))));
             let lit = self.room.as_ref().and_then(|r| r.now.as_ref()).map_or(0, |n| n.lit);
             play = play.child(
                 ic("lamp", "lamp", format!("点亮这首歌，已有 {lit} 次"), c(LAMP_INK))
@@ -97,6 +97,25 @@ impl Shell {
         }
         if fit.full() {
             play = play.child(div().flex().items_center().gap(px(8.)).pr(px(8.)).child(icon("vol", 20., blue)).child(div().w(px(76.)).child(Slider::new(&self.vol).accessibility_label("我的音量").when(dark, |s| s.bg(c(LAMP))))));
+        } else if fit.w >= 860. {
+            // 放不下滑块时收成按钮，点开调音量
+            let open = self.vol_open;
+            let pop = open.then(|| div().absolute().right(px(0.)).bottom(px(66.)).occlude().px(px(20.)).h(px(46.)).flex().items_center().rounded_full().bg(c(0xF7FBFC)).shadow(shadow(10., 28., 0.28)).child(div().w(px(140.)).child(Slider::new(&self.vol).accessibility_label("我的音量").when(dark, |s| s.bg(c(LAMP))))));
+            play = play.child(
+                div()
+                    .id("vol-box")
+                    .relative()
+                    .flex_none()
+                    .when(open, |d| d.on_mouse_down_out(cx.listener(|t, _, _, cx| {
+                        t.vol_open = false;
+                        cx.notify()
+                    })))
+                    .child(ic("vol", "vol", "音量", blue).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(|t, _, _, cx| {
+                        t.vol_open = !t.vol_open;
+                        cx.notify()
+                    })))
+                    .children(pop),
+            );
         }
 
         let glass = div()

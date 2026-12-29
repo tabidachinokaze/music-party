@@ -87,8 +87,13 @@ pub struct Heard {
 pub fn merge(a: Vec<Heard>, b: Vec<Heard>) -> Vec<Heard> {
     let mut all: Vec<_> = a.into_iter().chain(b).collect();
     all.sort_by_key(|h| std::cmp::Reverse(h.at));
+    // 旧版本的记录里没有分开的歌手，另一份有就补上
+    let who: std::collections::HashMap<_, _> = all.iter().filter(|h| !h.song.artists.is_empty()).map(|h| (h.song.id, h.song.artists.clone())).collect();
     let mut seen = std::collections::HashSet::new();
     all.retain(|h| seen.insert(h.song.id));
+    for h in all.iter_mut().filter(|h| h.song.artists.is_empty()) {
+        h.song.artists = who.get(&h.song.id).cloned().unwrap_or_default()
+    }
     all.truncate(300);
     all
 }

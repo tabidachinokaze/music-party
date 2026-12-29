@@ -8,6 +8,7 @@ use crate::core::{
 use gpui_kit::{prelude::*, *};
 use std::{
     collections::HashSet,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -111,6 +112,7 @@ impl Shell {
         }
         self.go(Page::List, cx);
         (self.open, self.list, self.list_scroll, self.anchor) = ((kind, id), None, ScrollHandle::new(), None);
+        (self.finding, self.more_off, self.about_open) = (false, false, false);
         self.fetch_list(cx)
     }
     fn fetch_list(&mut self, cx: &mut Context<Self>) {
@@ -224,7 +226,7 @@ impl Shell {
                         c.note = bump(&c.note, 1)
                     }
                     if let Some(l) = t.list.as_mut().filter(|_| t.open == (Kind::List, card.id)) {
-                        l.songs.insert(0, song);
+                        Arc::make_mut(&mut l.songs).insert(0, song);
                         l.total += 1;
                         l.card.note = bump(&l.card.note, 1)
                     }

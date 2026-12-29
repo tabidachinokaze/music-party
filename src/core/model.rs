@@ -1,5 +1,6 @@
 //! 从接口 JSON 取出界面需要的字段。缺字段时给空值，不猜测。
 use serde_json::Value;
+use std::sync::Arc;
 
 pub fn num(v: &Value) -> u64 {
     v.as_u64().or_else(|| v.as_str()?.parse().ok()).unwrap_or(0)
@@ -22,6 +23,8 @@ pub struct Song {
     pub name: String,
     pub artist: String,
     pub artist_id: u64,
+    /// 每位歌手的名字和编号；旧版本存下的记录里没有
+    pub artists: Vec<(String, u64)>,
     pub album: String,
     pub album_id: u64,
     pub cover: String,
@@ -32,7 +35,16 @@ pub struct Song {
     pub trial: bool,
 }
 
+/// 歌手们，去掉没有名字的
+pub fn artists(v: &Value) -> Vec<(String, u64)> {
+    list(v).iter().map(|a| (text(&a["name"]), num(&a["id"]))).filter(|a| !a.0.is_empty()).collect()
+}
+
 impl Song {
+    /// 可以逐个点开的歌手
+    pub fn singers(&self) -> Vec<(String, u64)> {
+        if self.artists.is_empty() && !self.artist.is_empty() { vec![(self.artist.clone(), self.artist_id)] } else { self.artists.clone() }
+    }
     pub fn parse(v: &Value, privilege: Option<&Value>) -> Self {
         let ar = if v["ar"].is_array() { &v["ar"] } else { &v["artists"] };
         let al = if v["al"].is_object() { &v["al"] } else { &v["album"] };
@@ -44,6 +56,7 @@ impl Song {
             name: text(&v["name"]),
             artist: list(ar).iter().map(|a| text(&a["name"])).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" / "),
             artist_id: list(ar).first().map_or(0, |a| num(&a["id"])),
+            artists: artists(ar),
             album: text(&al["name"]),
             album_id: num(&al["id"]),
             cover: text(&al["picUrl"]),
@@ -105,19 +118,25 @@ pub struct Hit {
 pub struct Playlist {
     pub card: Card,
     pub owner: String,
-    /// 专辑的歌手，可以点开
-    pub by: u64,
+    /// 专辑的歌手们，可以点开
+    pub by: Vec<(String, u64)>,
     pub about: String,
     /// 尚未取详情的歌曲
     pub rest: Vec<u64>,
     pub total: usize,
-    pub songs: Vec<Song>,
+    pub songs: Arc<Vec<Song>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Comment {
     pub id: u64,
+    pub uid: u64,
     pub who: String,
+    pub avatar: String,
+    /// 时间和地区
+    pub when: String,
+    /// 被回复的那条：谁、说了什么
+    pub quote: Option<(String, String)>,
     pub text: String,
     pub likes: u64,
     pub liked: bool,
@@ -125,16 +144,21 @@ pub struct Comment {
 
 impl Comment {
     pub fn many(v: &Value) -> Vec<Self> {
-        list(v)
-            .iter()
-            .map(|c| Self {
-                id: num(&c["commentId"]),
-                who: text(&c["user"]["nickname"]),
-                text: text(&c["content"]),
-                likes: num(&c["likedCount"]),
-                liked: c["liked"].as_bool().unwrap_or(false),
-            })
-            .collect()
+        list(v).iter().map(Self::parse).collect()
+    }
+    pub fn parse(c: &Value) -> Self {
+        let q = &c["beReplied"][0];
+        Self {
+            id: num(&c["commentId"]),
+            uid: num(&c["user"]["userId"]),
+            who: text(&c["user"]["nickname"]),
+            avatar: text(&c["user"]["avatarUrl"]),
+            when: [text(&c["timeStr"]), text(&c["ipLocation"]["location"])].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("，"),
+            quote: Some((text(&q["user"]["nickname"]), text(&q["content"]))).filter(|q| !q.1.is_empty()),
+            text: text(&c["content"]),
+            likes: num(&c["likedCount"]),
+            liked: c["liked"].as_bool().unwrap_or(false),
+        }
     }
 }
 

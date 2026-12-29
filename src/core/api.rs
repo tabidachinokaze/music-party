@@ -161,6 +161,11 @@ fn album_card(a: &Value) -> String {
     let names = |v: &Value| v.as_array().map(|l| l.iter().map(|x| text(&x["name"])).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" / ")).unwrap_or_default();
     Some(names(&a["artists"])).filter(|s| !s.is_empty()).unwrap_or_else(|| text(&a["artist"]["name"]))
 }
+/// 专辑的歌手，可能不止一位
+fn album_by(a: &Value) -> Vec<(String, u64)> {
+    let all = artists(&a["artists"]);
+    if all.is_empty() { artists(&json!([a["artist"]])) } else { all }
+}
 /// 专辑页的小字：发行年份和首数。发行时间按北京时间算
 fn album_note(a: &Value, n: usize) -> String {
     match year(num(&a["publishTime"]) + 8 * 3_600_000) {
@@ -291,21 +296,21 @@ impl Api {
         // 首屏只取前 300 首，避免超大歌单一次请求过多
         let songs = self.songs(&ids[..ids.len().min(300)]).await?;
         let card = Card { id, name: text(&p["name"]), note: format!("{} 首", ids.len()), cover: text(&p["coverImgUrl"]) };
-        Ok(Playlist { card, owner: text(&p["creator"]["nickname"]), about: text(&p["description"]), rest: ids.iter().skip(300).copied().collect(), total: ids.len(), songs, by: 0 })
+        Ok(Playlist { card, owner: text(&p["creator"]["nickname"]), about: text(&p["description"]), rest: ids.iter().skip(300).copied().collect(), total: ids.len(), songs: songs.into(), ..Default::default() })
     }
     pub async fn artist(&self, id: u64) -> Res<Playlist> {
         let v = self.call(&format!("/api/v1/artist/{id}"), json!({})).await?;
         let a = &v["artist"];
         let songs = Song::many(&v["hotSongs"], &Value::Null);
         let card = Card { id, name: text(&a["name"]), note: format!("{} 首歌", num(&a["musicSize"])), cover: text(&a["picUrl"]) };
-        Ok(Playlist { card, owner: "歌手".into(), total: songs.len(), songs, ..Default::default() })
+        Ok(Playlist { card, owner: "歌手".into(), total: songs.len(), songs: songs.into(), ..Default::default() })
     }
     pub async fn album(&self, id: u64) -> Res<Playlist> {
         let v = self.call(&format!("/api/v1/album/{id}"), json!({})).await?;
         let a = &v["album"];
         let songs = Song::many(&v["songs"], &Value::Null);
         let card = Card { id, name: text(&a["name"]), note: album_note(a, songs.len()), cover: text(&a["picUrl"]) };
-        Ok(Playlist { card, owner: text(&a["artist"]["name"]), by: num(&a["artist"]["id"]), about: text(&a["description"]), total: songs.len(), songs, ..Default::default() })
+        Ok(Playlist { card, owner: text(&a["artist"]["name"]), by: album_by(a), about: text(&a["description"]), total: songs.len(), songs: songs.into(), ..Default::default() })
     }
     /// 收藏的专辑，最多取 10 页
     pub async fn my_albums(&self) -> Res<Vec<Card>> {
@@ -450,10 +455,36 @@ impl Api {
         }
         audio(id, level, self.song_url(id, level).await?).await
     }
-    pub async fn comments(&self, id: u64) -> Res<Vec<Comment>> {
-        let v = self.call(&format!("/api/v1/resource/comments/R_SO_4_{id}"), json!({"rid": id, "limit": 20, "offset": 0, "beforeTime": 0})).await?;
-        let hot = Comment::many(&v["hotComments"]);
-        Ok(if hot.is_empty() { Comment::many(&v["comments"]) } else { hot })
+    /// 一页评论、总数、后面还有没有。`hot` 为热门，否则按时间从新到旧
+    pub async fn comments(&self, id: u64, hot: bool, offset: usize) -> Res<(Vec<Comment>, u64, bool)> {
+        let (path, key, crypto) = if hot { ("hotcomments", "hotComments", CryptoType::Weapi) } else { ("comments", "comments", CryptoType::Eapi) };
+        let v = self.call_by(crypto, &format!("/api/v1/resource/{path}/R_SO_4_{id}"), json!({"rid": id, "limit": 20, "offset": offset, "beforeTime": 0})).await?;
+        let more = ["hasMore", "more"].iter().any(|k| v[*k].as_bool() == Some(true));
+        Ok((Comment::many(&v[key]), num(&v["total"]), more))
+    }
+    /// 发评论，所有人可见。不带 checkToken：那是官方客户端的校验，这里不冒充，被拒绝就如实说明。
+    /// 没得到明确结果时看看最新评论里有没有，不重发。
+    pub async fn post_comment(&self, id: u64, words: &str) -> Res<Comment> {
+        match self.call("/api/resource/comments/add", json!({"threadId": format!("R_SO_4_{id}"), "content": words})).await {
+            Ok(v) => {
+                let mut m = Comment::parse(&v["comment"]);
+                if m.id == 0 {
+                    return Err(Error::Unknown("网易云没有确认评论已发出".into()));
+                }
+                m.text = words.into();
+                m.uid = self.me;
+                Ok(m)
+            }
+            Err(e @ Error::Unknown(_)) => self.comments(id, false, 0).await?.0.into_iter().find(|m| m.uid == self.me && m.text == words).ok_or(e),
+            Err(e) => Err(e),
+        }
+    }
+    pub async fn cut_comment(&self, id: u64, comment: u64) -> Res<()> {
+        self.call("/api/resource/comments/delete", json!({"threadId": format!("R_SO_4_{id}"), "commentId": comment.to_string()})).await.map(drop)
+    }
+    pub async fn like_comment(&self, id: u64, comment: u64, on: bool) -> Res<()> {
+        let path = if on { "like" } else { "unlike" };
+        self.call_by(CryptoType::Weapi, &format!("/api/v1/comment/{path}"), json!({"threadId": format!("R_SO_4_{id}"), "commentId": comment.to_string()})).await.map(drop)
     }
     pub async fn similar(&self, id: u64) -> Res<Vec<Song>> {
         let v = self.call("/api/v1/discovery/simiSong", json!({"songid": id, "limit": 20, "offset": 0})).await?;
@@ -827,7 +858,11 @@ mod tests {
             assert_eq!(a.recent().await.unwrap()[0].at, 1_700_000_000_000);
             assert_eq!(a.history(1102).await.unwrap().iter().filter(|m| m.shared.is_some()).count(), 2);
             let l = a.open(Kind::Album, 1).await.unwrap();
-            assert_eq!((l.card.name.as_str(), l.card.note.as_str(), l.by, l.songs[0].album_id), ("末班站台", "2019 年，5 首", 5101, 1));
+            assert_eq!((l.card.name.as_str(), l.card.note.as_str(), l.by[0].1, l.songs[0].album_id), ("末班站台", "2019 年，5 首", 5101, 1));
+            let (hot, total, more) = a.comments(4101, true, 0).await.unwrap();
+            assert_eq!((hot.len(), total, more, hot[0].when.as_str()), (3, 12834, false, "2021-06-18，上海"));
+            assert_eq!(a.comments(4101, false, 0).await.unwrap().0[0].quote.as_ref().unwrap().0, "十七");
+            assert_eq!(a.post_comment(4101, "好听").await.map(|m| (m.id, m.uid, m.text)), Ok((9001, 1101, "好听".into())));
             assert_eq!(a.my_albums().await.unwrap()[0].note, "纸飞机");
             let h = a.search("纸飞机", 0, 0).await.unwrap();
             assert!(h.total > h.songs.len());

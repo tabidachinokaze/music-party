@@ -2,6 +2,8 @@ mod browse;
 mod dock;
 mod extra;
 mod handy;
+mod notes;
+mod roam;
 mod icons;
 pub mod look;
 mod pages;
