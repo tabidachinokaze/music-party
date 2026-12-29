@@ -75,6 +75,14 @@ pub struct Room {
     pub played: Vec<Pick>,
 }
 
+/// 一条推送带来的变化
+#[derive(Debug, Default, PartialEq)]
+pub struct Pushed {
+    pub song: bool,
+    pub queue: bool,
+    pub people: bool,
+}
+
 impl Room {
     pub fn parse(snap: &Value, sampled: Instant) -> Option<Self> {
         let id = text(&snap["roomId"]);
@@ -91,6 +99,35 @@ impl Room {
             queue: vec![],
             played: vec![],
         })
+    }
+
+    /// 处理实时推送。进度直接采用；待播、人数只判断有没有变，内容另查。
+    pub fn push(&mut self, kind: i64, v: &Value, now: Instant) -> Pushed {
+        let mut out = Pushed::default();
+        let from = text(&v["roomId"]);
+        if !from.is_empty() && from != self.id {
+            return out;
+        }
+        match kind {
+            30000 => {
+                let Some(mut t) = Timeline::parse(v, now) else { return out };
+                let old = self.now.as_ref();
+                // 推送里没有点亮数，同一首沿用原来的
+                if let Some(o) = old.filter(|o| o.biz_id == t.biz_id) {
+                    t.lit = o.lit
+                }
+                out.queue = old.is_none_or(|o| t.version > o.version);
+                out.song = self.apply(t);
+            }
+            30005 => {
+                if let Some(n) = v["onlineNums"].as_u64() {
+                    out.people = n != self.online;
+                    self.online = n
+                }
+            }
+            _ => {}
+        }
+        out
     }
 
     /// 返回是否换歌。版本较旧的结果丢弃；同版本取采样较新的。
@@ -260,6 +297,28 @@ mod tests {
         r.queue = picks(&json!([{"songInfo": {"resourceId": 1, "bizId": 7101}}, {"songInfo": {"resourceId": "1", "bizId": "7102"}}]));
         r.apply(t(1, 7101, 0, now));
         assert_eq!(r.upcoming().map(|p| p.biz_id).collect::<Vec<_>>(), [7102]);
+    }
+
+    #[test]
+    fn pushes_update_room() {
+        let now = Instant::now();
+        let song = |biz: u64, ver: u64| json!({"roomId": "r", "playedTime": 78, "songDuration": 9000, "version": ver, "playSong": {"songId": biz + 1, "songBizId": biz}});
+        let snap = json!({"roomId": "r", "multiLtRoomUserAgg": {"onlineNums": 1}, "roomPlaySongInfo": {"playedTime": 5, "songDuration": 9000, "version": 4, "playingSongZanCnt": 3, "playSong": {"songId": 11, "songBizId": 10}}});
+        let mut r = Room::parse(&snap, now).unwrap();
+        // 定时重发：没有变化，点亮数保留
+        assert_eq!(r.push(30000, &song(10, 4), now), Pushed::default());
+        assert_eq!(r.now.as_ref().unwrap().lit, 3);
+        // 有人推歌：版本变了，歌没换
+        assert_eq!(r.push(30000, &song(10, 5), now), Pushed { queue: true, ..Default::default() });
+        // 切歌
+        assert_eq!(r.push(30000, &song(20, 6), now), Pushed { queue: true, song: true, ..Default::default() });
+        assert_eq!(r.now.as_ref().unwrap().position(now), 78);
+        // 迟到的旧推送与别的房间
+        assert_eq!(r.push(30000, &song(10, 5), now), Pushed::default());
+        assert_eq!(r.now.as_ref().unwrap().biz_id, 20);
+        assert_eq!(r.push(30005, &json!({"roomId": "x", "onlineNums": 9}), now), Pushed::default());
+        assert_eq!(r.push(30005, &json!({"roomId": "r", "onlineNums": 2}), now), Pushed { people: true, ..Default::default() });
+        assert_eq!(r.online, 2);
     }
 
     #[test]

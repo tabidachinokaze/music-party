@@ -1,6 +1,7 @@
 //! 应用状态与动作。界面渲染在同目录其他文件。
 use crate::core::{
     account::{self, Account},
+    live::{self, Live},
     api::{self, Api, Error, Op, QrState, Res},
     audio::Audio,
     lyric::{self, Line},
@@ -125,6 +126,14 @@ pub struct Shell {
     epoch: u64,
     /// 下次查看房间的时间
     beat_at: Instant,
+    /// 上次定时查询的时刻与服务器给的间隔
+    beaten: Instant,
+    every: Duration,
+    /// 实时消息；离开房间就断开
+    live: Option<Task<()>>,
+    /// 推送说有变化，到点去查：时刻、是否整体刷新
+    look: Option<(Instant, bool)>,
+    looked: Instant,
     pace: Pace,
     pub mode: Mode,
     pub playing: bool,
@@ -271,6 +280,11 @@ impl Shell {
             dm_scroll: ScrollHandle::new(),
             epoch: 0,
             beat_at: Instant::now(),
+            beaten: Instant::now(),
+            every: Duration::from_secs(30),
+            live: None,
+            look: None,
+            looked: Instant::now(),
             pace: Pace::default(),
             mode: Mode::Room,
             playing: false,
@@ -832,11 +846,28 @@ impl Shell {
         self.beat_at = Instant::now() + Duration::from_secs(4);
         let (a, epoch, uid) = (self.api.clone(), self.epoch, self.api.me);
         let id = self.room.as_ref().unwrap().id.clone();
+        (self.look, self.beaten, self.live) = (None, Instant::now(), None);
+        let chat_id = self.room.as_ref().unwrap().chat_id.clone();
+        if !self.api.offline && !chat_id.is_empty() {
+            let mut feed = live::feed(self.api.clone(), chat_id);
+            self.live = Some(cx.spawn(async move |this, cx| {
+                while let Some(l) = feed.rx.recv().await {
+                    if this.update(cx, |t, cx| t.on_live(l, cx)).is_err() {
+                        return;
+                    }
+                }
+            }));
+        }
         cx.spawn(async move |this, cx| {
             let mut n = 0u32;
             loop {
                 cx.background_executor().timer(Duration::from_millis(200)).await;
-                match this.update(cx, |t, _| (t.epoch == epoch && t.api.me == uid).then(|| Instant::now() >= t.beat_at)) {
+                match this.update(cx, |t, cx| {
+                    (t.epoch == epoch && t.api.me == uid).then(|| {
+                        t.look_now(cx);
+                        Instant::now() >= t.beat_at
+                    })
+                }) {
                     Ok(Some(true)) => {}
                     Ok(Some(false)) => continue,
                     _ => return,
@@ -863,6 +894,7 @@ impl Shell {
                                 }
                             }
                             let now = Instant::now();
+                            (t.beaten, t.every) = (now, every);
                             t.beat_at = now + t.pace.next(every, t.room.as_ref().and_then(|r| r.now.as_ref()), fresh, now);
                             true
                         }
@@ -886,8 +918,47 @@ impl Shell {
         .detach();
     }
 
+    fn on_live(&mut self, l: Live, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        match l {
+            // 刚接上：补查一次，以免漏掉连接前的变化
+            Live::On => self.beat_at = now,
+            // 断开期间靠定时查询
+            Live::Off(_) => {}
+            Live::Talk => self.look_soon(false),
+            Live::Push(kind, v) => {
+                let Some(room) = &mut self.room else { return };
+                let got = room.push(kind, &v, now);
+                let tl = room.now.clone();
+                if got.song {
+                    // 已经知道换了歌，不必再加急查询；定时查询仍按原间隔，保持在线
+                    let next = self.pace.next(self.every, tl.as_ref(), true, now);
+                    self.beat_at = (now + next).min(self.beaten + self.every);
+                    self.pull_song(tl, cx);
+                }
+                if got.song || got.people || got.queue {
+                    self.look_soon(got.song || got.people)
+                }
+                cx.notify()
+            }
+        }
+    }
+
+    /// 稍等一下再查，把连着来的几条合并；聊天热闹时最多每 4 秒查一次。
+    fn look_soon(&mut self, whole: bool) {
+        let at = (Instant::now() + Duration::from_millis(400)).max(self.looked + Duration::from_secs(4));
+        self.look = Some(self.look.map_or((at, whole), |(t, w)| (t.min(at), w || whole)))
+    }
+    fn look_now(&mut self, cx: &mut Context<Self>) {
+        if let Some((_, whole)) = self.look.take_if(|(t, _)| Instant::now() >= *t) {
+            self.looked = Instant::now();
+            if whole { self.refresh_room(cx) } else { self.refresh_talk(cx) }
+        }
+    }
+
     fn drop_room(&mut self, cx: &mut Context<Self>) {
         self.epoch += 1;
+        (self.live, self.look) = (None, None);
         self.room = None;
         self.room_song = None;
         self.talks.clear();

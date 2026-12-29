@@ -1,5 +1,5 @@
-//! 接口自检。`listen [skip]` 用 b 号接上它所在的房间跟听 80 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
-use music_party::core::{account, api::*, audio::Audio, room::{Pace, Timeline}};
+//! 接口自检。`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
+use music_party::core::{account, api::*, audio::Audio, live::{Live, feed, watch}, room::{Pace, Timeline}};
 use std::time::{Duration, Instant};
 
 fn say<T>(name: &str, r: &Res<T>, f: impl Fn(&T) -> String) -> bool {
@@ -45,11 +45,66 @@ async fn hold(b: &Api, open: bool) {
     }
 }
 
+/// 只列字段名与数字，不显示文字内容
+fn shape(v: &serde_json::Value, deep: u8) -> String {
+    use serde_json::Value as V;
+    match v {
+        V::Object(m) if deep > 0 => format!("{{{}}}", m.iter().map(|(k, v)| format!("{k}:{}", shape(v, deep - 1))).collect::<Vec<_>>().join(" ")),
+        V::Array(a) => format!("[{}]", a.len()),
+        V::Number(n) => n.to_string(),
+        V::Object(_) => "{}".into(),
+        V::Null => "-".into(),
+        V::Bool(b) => b.to_string(),
+        V::String(_) => "字".into(),
+    }
+}
+
+async fn live(b: &Api) {
+    match b.room().await {
+        Ok(None) => {}
+        Ok(Some(_)) => return println!("STOP b 已在房间"),
+        Err(e) => return println!("STOP {e}"),
+    }
+    let room = match b.create_room(442682, true).await {
+        Ok(r) => r,
+        Err(e) => return println!("STOP 开房 {e}"),
+    };
+    println!("开房成功，私密 {}", room.private);
+    let start = Instant::now();
+    let steps = async {
+        let at = |s: &str| println!("{:>6} 毫秒 —— {s}", start.elapsed().as_millis());
+        nap(5000).await;
+        at("推歌");
+        say("推歌", &b.operate(&room.id, Op::Push, 442760, 0).await, |m| m.clone());
+        nap(3000).await;
+        at("聊天");
+        say("聊天", &b.say(&room.id, &room.chat_id, "晚上好").await.map(|_| ()), |_| "成功".into());
+        nap(3000).await;
+        at("切歌");
+        let biz = room.now.as_ref().map_or((0, 0), |t| (t.song_id, t.biz_id));
+        say("切歌", &b.operate(&room.id, Op::Skip, biz.0, biz.1).await, |m| m.clone());
+        at("切歌已返回");
+        nap(35_000).await;
+    };
+    let seen = watch(b, &room.chat_id, |l| {
+            let what = match l {
+                Live::Push(k, v) => format!("推送 {k} {}", shape(&v, 3)),
+                l => format!("{l:?}"),
+            };
+            println!("{:>6} 毫秒 {what}", start.elapsed().as_millis());
+            true
+    });
+    futures_util::future::select(std::pin::pin!(steps), std::pin::pin!(seen)).await;
+    say("退房", &b.leave_room(&room.id).await, |_| "成功".into());
+    nap(800).await;
+    say("已离开", &b.room().await, |r| r.is_none().to_string());
+}
+
 fn unix_ms() -> u128 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis())
 }
 
-/// 按界面的规则跟听（音量 0）：相差超过 1.5 秒才纠正。`skip` 时第 30 秒切歌。
+/// 按界面的规则跟听（音量 0）：相差超过 1.5 秒才纠正。`skip` 时第 25 秒切歌。
 async fn listen(b: &Api, skip: bool) -> Res<()> {
     let Some(room) = b.room().await? else { return Err(Error::Denied("b 不在房间".into())) };
     let mut cur = room.now.ok_or(Error::Unknown("没有时间线".into()))?;
@@ -58,8 +113,25 @@ async fn listen(b: &Api, skip: bool) -> Res<()> {
     let (start, mut pace, mut skipped) = (Instant::now(), Pace::default(), false);
     let (mut beat_at, mut print_at) = (start + Duration::from_secs(4), start);
     audio.load(b.fetch(cur.song_id, "standard").await?, cur.position(Instant::now()), true);
-    while start.elapsed() < Duration::from_secs(80) {
+    // 切歌的一方只用定时查询，跟听的一方接实时消息，互不影响
+    let mut feed = (!skip).then(|| feed(b.clone(), room.chat_id.clone()));
+    while start.elapsed() < Duration::from_secs(60) {
         nap(20).await;
+        while let Some(l) = feed.as_mut().and_then(|f| f.rx.try_recv().ok()) {
+            match l {
+                Live::Push(30000, v) => {
+                    let Some(tl) = Timeline::parse(&v, Instant::now()).filter(|t| t.version >= cur.version) else { continue };
+                    if tl.biz_id != cur.biz_id {
+                        println!("NEW {} {} 来自推送", unix_ms(), tl.biz_id);
+                        audio.stop();
+                        audio.load(b.fetch(tl.song_id, "standard").await?, tl.position(Instant::now()), true);
+                    }
+                    cur = tl
+                }
+                Live::On | Live::Off(_) => println!("LIVE {} {l:?}", unix_ms()),
+                _ => {}
+            }
+        }
         let now = Instant::now();
         if now >= print_at {
             print_at = now + Duration::from_secs(1);
@@ -68,7 +140,7 @@ async fn listen(b: &Api, skip: bool) -> Res<()> {
                 audio.seek(cur.position(now))
             }
         }
-        if skip && !skipped && start.elapsed() > Duration::from_secs(30) {
+        if skip && !skipped && start.elapsed() > Duration::from_secs(25) {
             skipped = true;
             println!("SKIP {} {}", unix_ms(), b.operate(&room.id, Op::Skip, cur.song_id, cur.biz_id).await?);
             pace.skipped();
@@ -222,6 +294,10 @@ fn main() {
         if has("open") || has("close") {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
             return hold(&Api::new(Some(b)), has("open")).await;
+        }
+        if has("live") {
+            let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
+            return live(&Api::new(Some(b))).await;
         }
         if has("listen") {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };

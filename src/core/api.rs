@@ -385,6 +385,12 @@ impl Api {
             Err(e) => Err(e),
         }
     }
+    /// 聊天室的账号与凭据，只用于连接，不保存也不显示
+    pub(super) async fn live_token(&self, chat_id: &str) -> Res<(String, String)> {
+        let v = self.call("/api/middle/im/token-and-chatroom-addr/get", json!({"bizName": "music_listenTogether", "roomId": chat_id, "appType": "6"})).await?;
+        let get = |k: &str| v["data"][k].as_str().filter(|s| !s.is_empty()).map(String::from);
+        get("accId").zip(get("token")).ok_or(Error::Unknown("没有取得聊天室凭据".into()))
+    }
     pub async fn queue(&self, id: &str) -> Res<Vec<Pick>> {
         let v = self.call(&format!("{MULTI}match/wait/song/list"), json!({"roomId": id, "page": page(40)})).await?;
         Ok(room::picks(&v["data"]["songLists"]))
@@ -415,6 +421,12 @@ impl Api {
 }
 
 // —— 下载：封面与音频，按地址缓存在本机 ——
+
+/// 取一小段文本，不带登录信息
+pub(super) async fn http_text(url: &str) -> Res<String> {
+    let data = tokio::time::timeout(Duration::from_secs(10), get(url)).await.map_err(|_| Error::Unknown("超时".into()))??;
+    String::from_utf8(data).map_err(|_| Error::Unknown("返回内容无法识别".into()))
+}
 
 async fn get(url: &str) -> Res<Vec<u8>> {
     static HTTP: OnceLock<reqwest::Client> = OnceLock::new();
