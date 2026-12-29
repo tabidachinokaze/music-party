@@ -1,4 +1,4 @@
-//! 接口自检。`star-write` 会改动 b 号的收藏，要先经用户同意：歌手、专辑、歌单各收藏一个没收藏过的，核对后取消；`shelves` 只读，b 看听歌排行、收藏的歌手、各类收藏状态，以及和 a 都喜欢几首；`people` 只读，b 看 a 的主页、关注和粉丝翻页、搜用户；`cut` 从 b 号歌单移除 `add` 加的那首；`make` 给 b 号新建一个仅自己可见的歌单（会留下）；`notes` 只读，看评论翻页；`private` 只读，看 `make` 建的歌单是否仅自己可见；`recent` 只读 b 号的最近播放；`add` 往 b 号歌最少的自建歌单真加一首歌（会改动歌单，不会移除）；`find` 只读检查搜索翻页、专辑和加歌单前的核对；`hello` 让 a 给 b 发一句，`unread` 看 b 的未读，配合界面测提醒；`dm` 让 b 接收私信通知、a 发一句，量多久收到，再清未读；`talk` 用 b 号私密房测表情、@ 和成员推歌记录，测完退房；`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
+//! 接口自检。`singer` 只读，看歌手的全部歌曲和专辑翻页、排序、相似歌手、粉丝数和介绍；`star-write` 会改动 b 号的收藏，要先经用户同意：歌手、专辑、歌单各收藏一个没收藏过的，核对后取消；`shelves` 只读，b 看听歌排行、收藏的歌手、各类收藏状态，以及和 a 都喜欢几首；`people` 只读，b 看 a 的主页、关注和粉丝翻页、搜用户；`cut` 从 b 号歌单移除 `add` 加的那首；`make` 给 b 号新建一个仅自己可见的歌单（会留下）；`notes` 只读，看评论翻页；`private` 只读，看 `make` 建的歌单是否仅自己可见；`recent` 只读 b 号的最近播放；`add` 往 b 号歌最少的自建歌单真加一首歌（会改动歌单，不会移除）；`find` 只读检查搜索翻页、专辑和加歌单前的核对；`hello` 让 a 给 b 发一句，`unread` 看 b 的未读，配合界面测提醒；`dm` 让 b 接收私信通知、a 发一句，量多久收到，再清未读；`talk` 用 b 号私密房测表情、@ 和成员推歌记录，测完退房；`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
 use music_party::core::{account, api::*, audio::Audio, live::{Live, feed, watch}, notice, room::{Invite, Pace, Timeline}};
 use std::time::{Duration, Instant};
 
@@ -143,6 +143,50 @@ async fn people(b: &Api, a: u64) {
         say("搜用户", &b.search("钢琴", 4, from).await, |h| format!("{} 人，没重复的 {}，共 {}", h.people.len(), h.people.iter().filter(|f| seen.borrow_mut().insert(f.uid)).count(), h.total));
         nap(500).await;
     }
+}
+
+/// 只读：歌手页用到的接口
+async fn singer(b: &Api) {
+    use music_party::core::model::Kind;
+    use std::collections::{HashMap, HashSet};
+    for id in [990177, 37609983] {
+        say("歌手", &b.open(Kind::Artist, id).await, |l| format!("{}，{}，热门 {} 首，共 {}，有账号 {}，已收藏 {:?}", l.card.name, l.card.note, l.songs.len(), l.total, l.owner_id > 0, l.fav));
+        nap(500).await;
+        // 专辑翻完，记下发行年份，用来核对“最新”的顺序
+        let (mut years, mut from) = (HashMap::new(), 0);
+        for _ in 0..4 {
+            let r = b.artist_albums(id, from).await;
+            say("专辑", &r, |h| format!("{} 张，没重复的 {}，还有 {}，第一张 {}", h.cards.len(), h.cards.iter().filter(|c| !years.contains_key(&c.id)).count(), h.total > from + ALBUMS, h.cards.first().map_or("", |c| &c.note)));
+            let Ok(h) = r else { return };
+            let more = h.total > from + ALBUMS;
+            years.extend(h.cards.into_iter().map(|c| (c.id, c.note.chars().take(4).collect::<String>())));
+            nap(500).await;
+            if !more { break }
+            from += ALBUMS;
+        }
+        for new in [false, true] {
+            let (mut seen, mut from, mut order) = (HashSet::new(), 0, vec![]);
+            let ok = loop {
+                let r = b.artist_songs(id, new, from).await;
+                nap(500).await;
+                let Ok((l, more)) = r else { say("歌曲", &r, |_| String::new()); break false };
+                order.extend(l.iter().filter_map(|s| years.get(&s.album_id).cloned()));
+                seen.extend(l.iter().map(|s| s.id));
+                from += SONGS;
+                if !more || from >= 1000 { break true }
+            };
+            if !ok { return }
+            println!("PASS 歌曲（{}） 不重复的 {} 首，能对上专辑年份的 {}，新旧颠倒的 {} 处，开头 {:?}", if new { "最新" } else { "热门" }, seen.len(), order.len(), order.windows(2).filter(|w| w[0] < w[1]).count(), order.iter().take(8).collect::<Vec<_>>());
+        }
+        say("相似歌手", &b.similar_artists(id).await, |l| format!("{} 位", l.len()));
+        nap(500).await;
+        say("粉丝", &b.artist_fans(id).await, |f| format!("{}，{:?}", f.0, f.1));
+        nap(500).await;
+        say("介绍", &b.artist_story(id).await, |s| format!("{} 字", s.chars().count()));
+        nap(500).await;
+    }
+    let Some(c) = b.my_artists().await.ok().and_then(|l| l.into_iter().next()) else { return };
+    say(&format!("收藏的 {}", c.name), &b.artist_fans(c.id).await, |f| f.1.clone());
 }
 
 /// 只读：听歌排行、收藏状态、和 a 都喜欢几首
@@ -629,6 +673,10 @@ fn main() {
             let find = |k: &str| accounts.iter().find(|a| a.0 == k).map(|(_, a)| Api::new(Some(a)));
             let (Some(a), Some(b)) = (find("a"), find("b")) else { return println!("需要两个账号") };
             return people(&b, a.me).await;
+        }
+        if has("singer") {
+            let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
+            return singer(&Api::new(Some(b))).await;
         }
         if has("shelves") {
             let find = |k: &str| accounts.iter().find(|a| a.0 == k).map(|(_, a)| Api::new(Some(a)));

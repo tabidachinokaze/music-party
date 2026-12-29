@@ -1,5 +1,5 @@
 //! 找歌：打开歌单、歌手、专辑并逐级返回，搜索翻页，加到歌单，翻看歌词。
-use super::{profile::Who, shell::*, widgets::*};
+use super::{profile::Who, shell::*, singer::Singer, widgets::*};
 use super::widgets::px;
 use crate::core::{
     api::PER_PAGE,
@@ -26,7 +26,7 @@ pub struct Hits {
     pub busy: bool,
     /// 至少取到过一页
     pub ready: bool,
-    next: usize,
+    pub(super) next: usize,
     pub got: Hit,
 }
 impl Hits {
@@ -34,7 +34,7 @@ impl Hits {
         self.next < self.got.total
     }
     /// 接上一页。空页表示到底；翻页期间排名会变，重复的不要
-    fn add(&mut self, page: Hit, size: usize) {
+    pub(super) fn add(&mut self, page: Hit, size: usize) {
         let empty = page.songs.is_empty() && page.cards.is_empty() && page.people.is_empty();
         let (s, c): (HashSet<_>, HashSet<_>) = (self.got.songs.iter().map(|s| s.id).collect(), self.got.cards.iter().map(|c| c.id).collect());
         self.got.songs.extend(page.songs.into_iter().filter(|x| !s.contains(&x.id)));
@@ -54,6 +54,7 @@ pub struct Seen {
     shown: usize,
     scroll: ScrollHandle,
     pub(super) who: Who,
+    pub(super) singer: Singer,
 }
 impl Seen {
     pub(super) fn is(&self, id: u64) -> bool {
@@ -73,7 +74,7 @@ impl Shell {
         self.trail.push(self.page);
         if Self::holds(self.page) {
             self.keep_love(false);
-            self.seen.push(Seen { open: self.open, list: self.list.take(), shown: self.shown, scroll: std::mem::take(&mut self.list_scroll), who: std::mem::take(&mut self.who) })
+            self.seen.push(Seen { open: self.open, list: self.list.take(), shown: self.shown, scroll: std::mem::take(&mut self.list_scroll), who: std::mem::take(&mut self.who), singer: std::mem::take(&mut self.singer) })
         }
         if self.trail.len() > 30 && Self::holds(self.trail.remove(0)) {
             self.seen.remove(0);
@@ -91,7 +92,7 @@ impl Shell {
         }
         self.shown = 60;
         if let Some(s) = Self::holds(self.page).then(|| self.seen.pop()).flatten() {
-            (self.open, self.list, self.shown, self.list_scroll, self.who) = (s.open, s.list, s.shown, s.scroll, s.who);
+            (self.open, self.list, self.shown, self.list_scroll, self.who, self.singer) = (s.open, s.list, s.shown, s.scroll, s.who, s.singer);
             (self.list_busy, self.finding, self.more_off) = (false, false, false);
             if self.page != Page::List {
                 self.need_love(cx);
@@ -99,6 +100,9 @@ impl Shell {
                 self.show_rank(cx)
             } else if self.list.is_none() {
                 self.fetch_list(cx)
+            } else {
+                // 没等打开就离开过的，补上粉丝数和介绍
+                self.start_singer(cx)
             }
         }
         cx.notify()
@@ -128,7 +132,7 @@ impl Shell {
         }
         self.go(Page::List, cx);
         (self.open, self.list, self.list_scroll, self.anchor) = ((kind, id), None, ScrollHandle::new(), None);
-        (self.finding, self.more_off, self.about_open) = (false, false, false);
+        (self.finding, self.more_off, self.about_open, self.singer) = (false, false, false, Singer::default());
         self.fetch_list(cx)
     }
     pub(super) fn fetch_list(&mut self, cx: &mut Context<Self>) {
@@ -140,7 +144,8 @@ impl Shell {
                 Ok(p) if here => {
                     (t.list, t.list_busy) = (Some(p), false);
                     t.keep_love(true);
-                    t.ask_fav(cx)
+                    t.ask_fav(cx);
+                    t.start_singer(cx)
                 }
                 // 还在主页，只是换了标签
                 Ok(p) if Self::holds(t.page) && t.open == open => (t.list, t.list_busy) = (Some(p), false),
@@ -237,6 +242,7 @@ impl Shell {
                 return t.fail(e, cx);
             }
             t.each_list(kind, id, |l| l.fav = Some(on));
+            if kind == Kind::Artist { t.singer_starred(id, on) }
             // 没看过的那一类还没取，到时自然是新的
             let shelf = match kind {
                 Kind::List => Some(&mut t.saved),
@@ -258,7 +264,13 @@ impl Shell {
             Kind::Album => "专辑",
             Kind::Artist => "歌手",
         };
-        box_.child(title("取消收藏？")).child(sub(format!("“{}”会从你收藏的{what}里移除。", card.name))).child(
+        let since = self.since();
+        let loss = match kind {
+            Kind::Artist if since.is_empty() => "关注天数可能会清零。".into(),
+            Kind::Artist => format!("你{since}，取消后天数可能会清零。"),
+            _ => String::new(),
+        };
+        box_.child(title("取消收藏？")).child(sub(format!("“{}”会从你收藏的{what}里移除。{loss}", card.name))).child(
             div()
                 .flex()
                 .gap(px(12.))

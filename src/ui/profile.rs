@@ -1,6 +1,6 @@
 //! 主页：自己的和别人的共用一套版面。左边是人，右边是听的东西。
 use super::widgets::px;
-use super::{pages::{body, room_below}, shell::*, widgets::*};
+use super::{pages::{body, room_below}, shell::*, singer::Part, widgets::*};
 use crate::core::model::{Card, Chat, Friend, Kind, Playlist, Profile, Shelf, Song};
 use gpui_kit::{prelude::*, *};
 use std::{
@@ -88,7 +88,7 @@ fn shared_of(l: &Playlist, likes: &HashSet<u64>) -> Playlist {
     Playlist { total: songs.len() + rest.len(), songs: Arc::new(songs), rest, ..l.clone() }
 }
 /// 标签下面的小分类
-fn small(all: Vec<(&'static str, String, bool)>, go: impl Fn(usize, &mut Shell, &mut Context<Shell>) + Copy + 'static, cx: &mut Context<Shell>) -> Div {
+pub(super) fn small(all: Vec<(&'static str, String, bool)>, go: impl Fn(usize, &mut Shell, &mut Context<Shell>) + Copy + 'static, cx: &mut Context<Shell>) -> Div {
     div().flex().items_center().gap(px(18.)).children(all.into_iter().enumerate().map(|(i, (id, label, on))| tab(id, label, on, 13.).on_click(cx.listener(move |t, _, _, cx| go(i, t, cx)))).collect::<Vec<_>>())
 }
 
@@ -99,7 +99,7 @@ impl Shell {
     }
     /// 正显示着 `list` 里的歌
     pub(super) fn on_songs(&self) -> bool {
-        self.page == Page::List || (Self::holds(self.page) && matches!(self.who.view, View::Love | View::Rank))
+        (self.page == Page::List && (self.open.0 != Kind::Artist || self.singer.part == Part::Songs)) || (self.page != Page::List && Self::holds(self.page) && matches!(self.who.view, View::Love | View::Rank))
     }
     fn love_id(&self) -> Option<u64> {
         if self.page == Page::Library { self.own.first().map(|c| c.id) } else { self.who.shelf.as_ref()?.love.as_ref().map(|c| c.id) }
@@ -286,7 +286,7 @@ impl Shell {
         }
         self.restart(cx)
     }
-    fn restart(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn restart(&mut self, cx: &mut Context<Self>) {
         (self.sel, self.finding, self.more_off) = (None, false, false);
         self.list_scroll = ScrollHandle::new();
         cx.notify()

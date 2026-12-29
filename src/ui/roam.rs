@@ -103,6 +103,9 @@ impl Shell {
     }
     /// 取歌单里还没取的歌。平时一次 200 首；要定位时直接取到那一首
     pub(super) fn more_songs(&mut self, cx: &mut Context<Self>) {
+        if self.next_songs().is_some() {
+            return self.more_singer(cx);
+        }
         let now = self.now().map(|s| s.id).filter(|_| self.finding);
         let Some(l) = self.list.as_ref().filter(|l| !l.rest.is_empty()) else { return self.finding = false };
         let far = now.and_then(|id| l.rest.iter().position(|i| *i == id)).map_or(200, |i| (i + 20).clamp(200, 500));
@@ -148,8 +151,11 @@ impl Shell {
 
     /// 从打开的歌单开始放时，没取到的歌在后台补进队列
     pub(super) fn follow_on(&mut self, cx: &mut Context<Self>) {
-        if self.follow.is_empty() || self.mode != Mode::Solo || !self.playing || !self.busy.insert("follow".into()) {
+        if (self.follow.is_empty() && self.tail.is_none()) || self.mode != Mode::Solo || !self.playing || !self.busy.insert("follow".into()) {
             return;
+        }
+        if self.follow.is_empty() {
+            return self.follow_tail(cx);
         }
         let ids: Vec<_> = self.follow.iter().take(300).copied().collect();
         let (a, ask) = (self.api.clone(), ids.clone());

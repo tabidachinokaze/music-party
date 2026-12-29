@@ -46,6 +46,7 @@ impl Shell {
         self.wiped = Some((std::mem::replace(&mut self.queue, vec![cur]), self.idx));
         (self.idx, self.ups) = (0, 0);
         self.follow.clear();
+        self.tail = None;
         cx.notify()
     }
     pub(super) fn unwipe(&mut self, cx: &mut Context<Self>) {

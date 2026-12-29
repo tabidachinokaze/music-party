@@ -10,5 +10,6 @@ mod pages;
 mod profile;
 mod room_view;
 pub mod shell;
+mod singer;
 mod talk;
 mod widgets;

@@ -194,7 +194,7 @@ impl Shelf {
 pub struct Playlist {
     pub card: Card,
     pub owner: String,
-    /// 建歌单的人，可以打开主页
+    /// 建歌单的人，或歌手自己的账号，可以打开主页；没有就是 0
     pub owner_id: u64,
     /// 专辑的歌手们，可以点开
     pub by: Vec<(String, u64)>,

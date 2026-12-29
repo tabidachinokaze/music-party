@@ -155,6 +155,9 @@ fn falls_back(e: &Error) -> bool {
 
 /// 搜索每页几个：单曲、歌手、专辑、歌单、用户
 pub const PER_PAGE: [usize; 5] = [40, 24, 24, 24, 30];
+/// 歌手的歌曲、专辑每页几个
+pub const SONGS: usize = 100;
+pub const ALBUMS: usize = 30;
 /// 关注和粉丝每页几个
 const CROWD: u64 = 30;
 
@@ -173,6 +176,20 @@ fn album_note(a: &Value, n: usize) -> String {
     match year(num(&a["publishTime"]) + 8 * 3_600_000) {
         0..=1970 => format!("{n} 首"),
         y => format!("{y} 年，{n} 首"),
+    }
+}
+/// 歌手页里专辑下的小字：年份和类型
+fn work_note(a: &Value) -> String {
+    let kind = match (text(&a["type"]).as_str(), text(&a["subType"]).as_str()) {
+        (_, "现场版") => "现场",
+        ("Single", _) => "单曲",
+        ("EP", _) | ("EP/Single", _) => "EP",
+        ("精选集", _) => "精选",
+        _ => "专辑",
+    };
+    match year(num(&a["publishTime"]) + 8 * 3_600_000) {
+        0..=1970 => kind.into(),
+        y => format!("{y} 年，{kind}"),
     }
 }
 fn year(ms: u64) -> u64 {
@@ -304,8 +321,42 @@ impl Api {
         let v = self.call(&format!("/api/v1/artist/{id}"), json!({})).await?;
         let a = &v["artist"];
         let songs = Song::many(&v["hotSongs"], &Value::Null);
-        let card = Card { id, name: text(&a["name"]), note: format!("{} 首歌", num(&a["musicSize"])), cover: text(&a["picUrl"]) };
-        Ok(Playlist { card, owner: "歌手".into(), total: songs.len(), songs: songs.into(), fav: a["followed"].as_bool(), ..Default::default() })
+        let card = Card { id, name: text(&a["name"]), note: format!("{} 首歌，{} 张专辑", num(&a["musicSize"]), num(&a["albumSize"])), cover: text(&a["picUrl"]) };
+        Ok(Playlist { card, owner: "歌手".into(), owner_id: num(&a["accountId"]), about: text(&a["briefDesc"]), total: songs.len().max(num(&a["musicSize"]) as usize), songs: songs.into(), fav: a["followed"].as_bool(), ..Default::default() })
+    }
+    /// 歌手的全部歌曲，一页 100 首；`new` 为最新的在前，否则热门在前。后一项为还有没有下一页
+    pub async fn artist_songs(&self, id: u64, new: bool, from: usize) -> Res<(Vec<Song>, bool)> {
+        let v = self.call("/api/v1/artist/songs", json!({"id": id, "private_cloud": "true", "work_type": 1, "order": if new { "time" } else { "hot" }, "offset": from, "limit": SONGS})).await?;
+        let l = Song::many(&v["songs"], &Value::Null);
+        let more = !l.is_empty() && v["more"].as_bool() == Some(true);
+        Ok((l, more))
+    }
+    /// 歌手的专辑，新的在前，一页 30 张
+    pub async fn artist_albums(&self, id: u64, from: usize) -> Res<Hit> {
+        let v = self.call_by(CryptoType::Weapi, &format!("/api/artist/albums/{id}"), json!({"limit": ALBUMS, "offset": from, "total": true})).await?;
+        let cards = Card::many(&v["hotAlbums"], work_note);
+        // 接口只说还有没有，不可靠的总数不用
+        let total = from + if v["more"].as_bool() == Some(true) { ALBUMS + 1 } else { cards.len() };
+        Ok(Hit { total, cards, ..Default::default() })
+    }
+    pub async fn similar_artists(&self, id: u64) -> Res<Vec<Card>> {
+        let v = self.call_by(CryptoType::Weapi, "/api/discovery/simiArtist", json!({"artistid": id})).await?;
+        Ok(Card::many(&v["artists"], |_| "歌手".into()))
+    }
+    /// 歌手的粉丝数，以及我关注了多久（没关注时为空）
+    pub async fn artist_fans(&self, id: u64) -> Res<(u64, String)> {
+        let v = self.call_by(CryptoType::Weapi, "/api/artist/follow/count/get", json!({"id": id})).await?;
+        let d = &v["data"];
+        let since = if d["isFollow"].as_bool() == Some(true) && num(&d["followDayCnt"]) > 0 { text(&d["followDay"]) } else { String::new() };
+        Ok((num(&d["fansCnt"]), since))
+    }
+    /// 歌手的长介绍，分段带小标题；没有就是空的
+    pub async fn artist_story(&self, id: u64) -> Res<String> {
+        let v = self.call_by(CryptoType::Weapi, "/api/artist/introduction", json!({"id": id})).await?;
+        let parts = v["introduction"].as_array().cloned().unwrap_or_default();
+        let parts = parts.iter().map(|x| (text(&x["ti"]), text(&x["txt"]))).filter(|x| !x.1.trim().is_empty());
+        let all = parts.map(|(t, s)| if t.trim().is_empty() { s.trim().to_string() } else { format!("{}\n{}", t.trim(), s.trim()) });
+        Ok(std::iter::once(text(&v["briefDesc"]).trim().to_string()).filter(|s| !s.is_empty()).chain(all).collect::<Vec<_>>().join("\n\n"))
     }
     pub async fn album(&self, id: u64) -> Res<Playlist> {
         let v = self.call(&format!("/api/v1/album/{id}"), json!({})).await?;
@@ -971,6 +1022,15 @@ mod tests {
             assert_eq!(a.crowd(1102, false, 0).await.map(|c| (c.0.len(), c.1)).unwrap(), (4, None));
             assert_eq!(a.crowd(1102, true, 0).await.map(|c| (c.0.len(), c.1)).unwrap(), (3, Some(1_700_000_000_000)));
             assert_eq!(a.follow(1102, false).await, Ok(()));
+            let l = a.open(Kind::Artist, 5101).await.unwrap();
+            assert_eq!((l.card.note.as_str(), l.total, l.owner_id), ("13 首歌，3 张专辑", 13, 1102));
+            let (s, more) = a.artist_songs(5101, true, 0).await.unwrap();
+            assert_eq!((s.len(), more), (13, false));
+            let h = a.artist_albums(5101, 0).await.unwrap();
+            assert_eq!(h.cards.iter().map(|c| c.note.as_str()).collect::<Vec<_>>(), ["2024 年，单曲", "2021 年，现场", "2019 年，专辑"]);
+            assert_eq!((h.total, a.similar_artists(5101).await.unwrap().len()), (3, 5));
+            assert_eq!(a.artist_fans(5101).await, Ok((204_687, "已关注1年20天".into())));
+            assert!(a.artist_story(5101).await.unwrap().contains("\n\n早年\n"));
             assert!(p.open_rank && !a.profile(1104).await.unwrap().open_rank && a.profile(1101).await.unwrap().open_rank);
             assert_eq!(a.rank(1101, true).await.unwrap().iter().map(|r| (r.0.id, r.1)).take(2).collect::<Vec<_>>(), [(4104, 37), (4101, 21)]);
             assert_eq!(a.my_artists().await.unwrap().len(), 2);

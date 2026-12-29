@@ -17,6 +17,7 @@ use super::{
     handy::Menu,
     notes::Notes,
     profile::{Kept, View, Who},
+    singer::{Singer, Tail},
     look::Wall,
     talk::{Person, Stickers},
 };
@@ -145,6 +146,10 @@ pub struct Shell {
     pub more_off: bool,
     /// 从歌单开始放时还没取到的歌，后台补进队列
     pub follow: Vec<u64>,
+    /// 同上，来自歌手的歌曲列表
+    pub tail: Option<Tail>,
+    pub ask_tail: Option<Tail>,
+    pub singer: Singer,
     /// 鼠标停在哪一处的第几位歌手上
     pub over: Option<(SharedString, usize)>,
     /// 等确认取消喜欢的歌
@@ -431,6 +436,9 @@ impl Shell {
             finding: false,
             more_off: false,
             follow: vec![],
+            tail: None,
+            ask_tail: None,
+            singer: Singer::default(),
             over: None,
             unlike: None,
             notes: Notes::default(),
@@ -1257,18 +1265,21 @@ impl Shell {
     }
     /// `rest` 为同一个歌单里还没取到的歌，放起来后在后台补上
     pub fn want_all(&mut self, songs: Vec<Song>, at: usize, rest: Vec<u64>, cx: &mut Context<Self>) {
+        let tail = self.tail_of(songs.first().map(|s| s.id), songs.len());
         if self.room.is_some() && self.mode == Mode::Room {
+            self.ask_tail = tail;
             self.ask = Some((songs, at, rest));
             cx.notify()
         } else {
             self.play_list(songs, at, cx);
-            self.follow = rest
+            (self.follow, self.tail) = (rest, tail)
         }
     }
     pub fn play_list(&mut self, songs: Vec<Song>, at: usize, cx: &mut Context<Self>) {
         let want = songs.get(at).map(|s| s.id);
         (self.wiped, self.ups, self.aside_n) = (None, 0, 60);
         self.follow.clear();
+        self.tail = None;
         self.queue = songs.into_iter().filter(|s| !s.dead).collect();
         let Some(i) = self.queue.iter().position(|s| Some(s.id) == want).or((!self.queue.is_empty()).then_some(0)) else {
             return self.tell("这些歌暂时没有音源", cx);
@@ -1700,6 +1711,7 @@ impl Shell {
                         t.queue = songs;
                         t.ups = 0;
                         t.follow.clear();
+                        t.tail = None;
                         // 离开途中可能刚好换了歌，以正在放的为准
                         t.idx = if t.queue.get(at).is_some_and(|s| s.id == cur.id) { at } else { t.queue.iter().rposition(|s| s.id == cur.id).unwrap_or_else(|| { t.queue.insert(at, cur); at }) };
                         t.mode = Mode::Solo;
@@ -2027,6 +2039,7 @@ impl Shell {
         (self.tidy, self.anchor, self.wiped, self.heard) = Default::default();
         (self.ups, self.menu) = (0, None);
         (self.follow, self.unlike, self.notes, self.extra_for) = Default::default();
+        (self.tail, self.ask_tail, self.singer) = Default::default();
         cx.notify()
     }
 

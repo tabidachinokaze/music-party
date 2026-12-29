@@ -351,7 +351,7 @@ impl Shell {
             };
         }
         rows = rows.child(gap(after));
-        if !l.rest.is_empty() {
+        if !l.rest.is_empty() || self.next_songs().is_some() {
             // 快到底时自己往后取；失败了才要点一下
             if see.end + 30 >= n && !self.more_off {
                 self.more_songs(cx)
@@ -371,20 +371,36 @@ impl Shell {
         let w = if fit.phone() { 116. } else if fit.full() { 260. } else if fit.two() { 200. } else { 236. };
         let r = if self.open.0 == Kind::Artist { w / 2. } else { (fit.w * 0.03).clamp(22., 34.) };
         let art = div().flex_none().rounded(px(r)).shadow(shadow(18., 40., 0.22)).child(self.cov(&l.card.cover, &l.card.name, w, r, cx));
-        let by = if l.by.is_empty() {
+        let act = self.is_singer();
+        let by = if act {
+            div().id("owner").child(sub(l.card.note.clone()))
+        } else if l.by.is_empty() {
             let (uid, name) = (l.owner_id, l.owner.clone());
             let who = div().id("owner").min_w_0().max_w_full().child(sub(l.owner.clone()).truncate());
             if uid > 0 { who.role(Role::Button).aria_label(format!("打开{name}的主页")).cursor_pointer().hover(|s| s.underline()).on_click(cx.listener(move |t, _, _, cx| t.open_user(uid, &name, "", cx))) } else { who }
         } else {
             self.singers("by".into(), &l.by, "", 13., cx)
         };
-        let words = div().min_w_0().flex_1().child(div().text_size(px(if fit.phone() { 24. } else { 28. })).line_height(relative(1.35)).font_weight(FontWeight::BOLD).line_clamp(3).child(l.card.name.clone())).child(div().flex().child(by)).child(sub(l.card.note.clone()));
-        let rows = self.song_rows(&l, fit, cx);
+        let words = div().min_w_0().flex_1().child(div().text_size(px(if fit.phone() { 24. } else { 28. })).line_height(relative(1.35)).font_weight(FontWeight::BOLD).line_clamp(3).child(l.card.name.clone())).child(div().flex().child(by));
+        let words = if act {
+            words.children(self.fans_line().map(sub)).children(Some(self.since()).filter(|s| !s.is_empty()).map(sub))
+        } else {
+            words.child(sub(l.card.note.clone()))
+        };
+        // 歌手的长介绍晚一点才到，先用短的
+        let story = if act { self.story(&l.about) } else { l.about.clone() };
+        let space = if fit.full() { 56. } else if fit.two() { 36. } else { 44. };
+        let rows = if act { self.singer_body(&l, fit, if fit.phone() { fit } else { fit.beside(fit.inner - w - space) }, cx) } else { self.song_rows(&l, fit, cx) };
+        let tabs = act.then(|| self.singer_tabs(fit, cx));
+        let songs_on = self.on_songs();
         let picking = self.sel.is_some();
         let (songs, rest) = (l.songs.clone(), l.rest.clone());
         let acts = div().flex().flex_col().gap(px(4.)).child(div().flex().items_center().gap(px(8.)).child(btn("play-all", "播放全部", Tone::Primary).flex_1().on_click(cx.listener(move |t, _, _, cx| t.want_all((*songs).clone(), 0, rest.clone(), cx)))).children(l.fav.map(|on| {
             tint(ic("star", if on { "star*" } else { "star" }, if on { "取消收藏" } else { "收藏" }, c(if on { 0x8A4A12 } else { INK }))).when(self.busy.contains("star"), |d| d.opacity(0.45)).on_click(cx.listener(|t, _, _, cx| t.star(cx)))
-        }))).when(self.room.is_some(), |d| {
+        })).when(act && l.owner_id > 0, |d| {
+            let (uid, name, face) = (l.owner_id, l.card.name.clone(), l.card.cover.clone());
+            d.child(tint(ic("act-home", "user", "歌手的个人主页", c(INK))).on_click(cx.listener(move |t, _, _, cx| t.open_user(uid, &name, &face, cx))))
+        })).when(self.room.is_some() && songs_on, |d| {
             d.child(txt("choose", if picking { "取消挑选" } else { "挑几首推到房间" }).on_click(cx.listener(|t, _, _, cx| {
                 t.sel = if t.sel.is_some() { None } else { Some(BTreeSet::new()) };
                 t.tidy = None;
@@ -397,33 +413,41 @@ impl Shell {
                 cx.notify()
             })))
         });
+        // 简介默认收成几行，点一下看全文；收起时去掉换行，行数限制才准
+        let open = self.about_open;
+        let brief = if l.about.is_empty() { &story } else { &l.about }.split_whitespace().collect::<Vec<_>>().join(" ");
+        let long = story.trim().chars().count() > l.about.trim().chars().count() || brief.chars().count() as f32 * 14. > if fit.phone() { fit.inner * 2.7 } else { w * 4.6 };
+        let lines = if fit.phone() { 3 } else { 5 };
+        let brief_len = brief.chars().count() as f32;
+        let about_el = (!story.is_empty()).then(|| {
+            div()
+                .id("about")
+                .when(!open, |d| d.line_clamp(lines).text_ellipsis())
+                .when(long, |d| {
+                    d.role(Role::Button).aria_label(if open { "收起简介" } else { "展开简介" }).cursor_pointer().hover(|s| s.text_color(c(LINK))).on_click(cx.listener(|t, _, _, cx| {
+                        t.about_open = !t.about_open;
+                        cx.notify()
+                    }))
+                })
+                .child(if open { story.clone() } else { brief })
+        });
         if fit.phone() {
             return body("list", fit, 16.).pb(px(room_below(fit))).track_scroll(&self.list_scroll).child(back).child(
-                div().flex().flex_none().items_start().flex_col().gap(px(20.)).child(div().w_full().flex().items_center().gap(px(16.)).child(art).child(words)).child(acts.w_full()).child(rows),
+                div().flex().flex_none().items_start().flex_col().gap(px(20.)).child(div().w_full().flex().items_center().gap(px(16.)).child(art).child(words)).children(about_el.map(|d| d.w_full())).child(acts.w_full()).children(tabs).child(rows),
             ).into_any_element();
         }
         // 左栏不动，只滚右边；窗口太矮时左栏自己也能滚
-        let space = if fit.full() { 56. } else if fit.two() { 36. } else { 44. };
-        // 简介默认收成几行，点一下看全文；收起时去掉换行，行数限制才准
-        let open = self.about_open;
-        let brief = l.about.split_whitespace().collect::<Vec<_>>().join(" ");
-        let long = brief.chars().count() as f32 * 14. > w * 4.6;
-        let about = if l.about.is_empty() { 0. } else { (l.about.chars().count() as f32 * 14. / w).ceil().min(5.) * 22. + 16. };
-        let tall = w + 420. + about + if self.can_tidy() { 40. } else { 0. };
+        let about = if story.is_empty() { 0. } else { (brief_len * 14. / w).ceil().min(5.) * 22. + 16. };
+        let tall = w + 420. + about + if act { 40. } else { 0. } + if self.can_tidy() { 40. } else { 0. };
         let left = div().id("list-info").w(px(w + 56.)).h_full().flex_none().when(open || fit.h < tall, |d| d.overflow_y_scroll()).ml(px(-28.)).px(px(28.)).pt(px(16.)).pb(px(132.)).child(
-            div().flex().flex_col().gap(px(16.)).child(art).child(words.flex_none()).when(!l.about.is_empty(), |d| d.child(
-                div()
-                    .id("about")
-                    .when(!open, |d| d.line_clamp(5))
-                    .when(long, |d| {
-                        d.role(Role::Button).aria_label(if open { "收起简介" } else { "展开简介" }).cursor_pointer().hover(|s| s.text_color(c(LINK))).on_click(cx.listener(|t, _, _, cx| {
-                            t.about_open = !t.about_open;
-                            cx.notify()
-                        }))
-                    })
-                    .child(if open { l.about.clone() } else { brief }),
-            )).child(acts),
+            div().flex().flex_col().gap(px(16.)).child(art).child(words.flex_none()).children(about_el).child(acts),
         );
+        if let Some(tabs) = tabs {
+            // 标签留在上面，只有内容滚动
+            let list = div().id("list").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.list_scroll).mx(px(-8.)).px(px(8.)).pt(px(4.)).pb(px(room_below(fit))).flex().items_start().child(rows);
+            let right = div().flex_1().min_w_0().h_full().ml(px(space - 28.)).pt(px(12.)).flex().flex_col().gap(px(4.)).child(tabs).child(list);
+            return div().size_full().px(px(fit.pad)).pt(px(28.)).flex().flex_col().child(back).child(div().flex_1().min_h_0().flex().child(left).child(right)).into_any_element();
+        }
         let right = div().id("list").flex_1().min_w_0().h_full().overflow_y_scroll().track_scroll(&self.list_scroll).ml(px(space - 28. - 8.)).mr(px(-8.)).px(px(8.)).pt(px(12.)).pb(px(room_below(fit))).flex().items_start().child(rows);
         div().size_full().px(px(fit.pad)).pt(px(28.)).flex().flex_col().child(back).child(div().flex_1().min_h_0().flex().child(left).child(right)).into_any_element()
     }
@@ -443,7 +467,7 @@ impl Shell {
                 .child(btn("ask-yes", "自己听", Tone::Primary).when(fit.phone(), |b| b.flex_1()).on_click(cx.listener(|t, _, _, cx| {
                     if let Some((s, i, rest)) = t.ask.take() {
                         t.play_list(s, i, cx);
-                        t.follow = rest
+                        (t.follow, t.tail) = (rest, t.ask_tail.take())
                     }
                 }))),
         )
