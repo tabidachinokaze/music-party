@@ -6,6 +6,14 @@ A third-party desktop player for NetEase Cloud Music, built around listening tog
 
 [Download (Windows / Linux)](https://github.com/tabidachinokaze/music-party/releases/latest) · [Release notes](docs/RELEASE-NOTES.md) · [Report a problem](https://github.com/tabidachinokaze/music-party/issues)
 
+<img src="docs/images/en/room.webp" alt="A room: people around the cover, lyrics in the middle, queue and chat on the right">
+
+| Discover | Solo, dark theme |
+| --- | --- |
+| <img src="docs/images/en/discover.webp" alt="Discover: daily picks and recommended playlists"> | <img src="docs/images/en/player.webp" alt="Solo listening in the dark theme"> |
+| **Your profile** | **Mini player and desktop lyrics** |
+| <img src="docs/images/en/profile.webp" alt="Your profile with liked songs"> | <img src="docs/images/desktop.webp" alt="Mini player and desktop lyrics"> |
+
 ## What it does
 
 - **Together**: open a private or public room, join from an invite link, or get matched by a song. The queue, history, people and chat share one page, and the room's songs can carry on as your own queue after you leave.

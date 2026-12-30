@@ -6,6 +6,14 @@
 
 [下载（Windows / Linux）](https://github.com/tabidachinokaze/music-party/releases/latest) · [本版更新](docs/RELEASE-NOTES.md) · [反馈问题](https://github.com/tabidachinokaze/music-party/issues)
 
+<img src="docs/images/zh/room.webp" alt="一起听的房间：成员围着封面，中间是歌词，右边是待播和聊天">
+
+| 发现 | 自己听，深色主题 |
+| --- | --- |
+| <img src="docs/images/zh/discover.webp" alt="发现页：每日推荐和推荐歌单"> | <img src="docs/images/zh/player.webp" alt="深色主题下的自己听"> |
+| **我的主页** | **小窗和桌面歌词** |
+| <img src="docs/images/zh/profile.webp" alt="我的主页：喜欢的音乐"> | <img src="docs/images/desktop.webp" alt="小窗和桌面歌词"> |
+
 ## 能做什么
 
 - **一起听**：开私密房或公开房、用邀请链接进房、按一首歌匹配同好。待播、听过、成员、聊天都在同一页，离开后房间里的歌可以接着自己听。
