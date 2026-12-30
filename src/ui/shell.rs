@@ -893,6 +893,11 @@ impl Shell {
                         "person" => t.open_person(1102, cx),
                         "smile" => t.smiling = true,
                         "dark" => t.theme = 1,
+                        #[cfg(feature = "shot")]
+                        w if w.starts_with("crowd") => {
+                            crate::core::api::GUESTS.store(w[5..].parse().unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+                            t.refresh_room(cx)
+                        }
                         "z80" => t.zoom = 80,
                         "z125" => t.zoom = 125,
                         "z150" => t.zoom = 150,

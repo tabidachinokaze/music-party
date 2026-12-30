@@ -141,6 +141,9 @@ fn demo(uri: &str) -> Value {
     let d = D.get_or_init(|| serde_json::from_str(include_str!("../../fixtures/demo.json")).expect("演示数据损坏"));
     d.get(uri).cloned().or_else(|| d.as_object()?.iter().find(|(k, _)| k.ends_with('/') && uri.starts_with(k.as_str())).map(|(_, v)| v.clone())).unwrap_or(json!({"code": 404}))
 }
+/// 演示房间里凑到多少人
+#[cfg(feature = "shot")]
+pub static GUESTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// 房间列表换成好几页的，看往前翻
 #[cfg(any(test, feature = "shot"))]
 pub static LONG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -1229,7 +1232,14 @@ impl Api {
     }
     pub async fn members(&self, id: &str) -> Res<Vec<Member>> {
         let v = self.call(&format!("{MULTI}match/room/user/list"), json!({"roomId": id})).await?;
-        Ok(room::members(&v["data"]["multiLtRoomUserDTOList"]))
+        #[allow(unused_mut)]
+        let mut l = room::members(&v["data"]["multiLtRoomUserDTOList"]);
+        #[cfg(feature = "shot")]
+        if self.offline {
+            let n = GUESTS.load(std::sync::atomic::Ordering::Relaxed);
+            l.extend((l.len()..=n).map(|i| Member { uid: 2000 + i as u64, name: format!("听众 {i}"), ..Default::default() }))
+        }
+        Ok(l)
     }
     pub async fn operate(&self, id: &str, op: Op, song: u64, biz: u64) -> Res<String> {
         let v = self.call(&format!("{MULTI}match/song/operate"), json!({"roomId": id, "songId": song.to_string(), "bizId": biz.to_string(), "operate": op as u8})).await?;

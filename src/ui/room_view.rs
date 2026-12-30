@@ -113,53 +113,55 @@ impl Shell {
         let at = room.now.as_ref().map_or(0, |n| n.position(std::time::Instant::now()));
         let ratio = if song.ms > 0 { at as f32 / song.ms as f32 } else { 0. };
         let disc = w * 0.64;
-        let (av, seat) = if fit.phone() { (20., 40.) } else { (24., 48.) };
+        let here: Vec<_> = room.members.iter().filter(|m| !m.left).cloned().collect();
+        let table = Table::of(here.len(), w, if fit.phone() { 40. } else { 48. });
+        let seat = table.size;
         let art = self.cov(&song.cover, &song.name, disc, disc / 2., cx);
         let mut st = div().relative().size(px(w)).flex_none().when(fit.phone(), |d| d.mx_auto());
         st = st.child(div().absolute().left(px(w * 0.18)).top(px(w * 0.18)).rounded_full().shadow(shadow(18., 44., 0.22)).child(art));
         let ring_w = w * 0.7 + 6.;
         st = st.child(div().absolute().left(px((w - ring_w) / 2.)).top(px((w - ring_w) / 2.)).size(px(ring_w)).child(ring(ratio, 6., sf(0.6), c(if self.playing && self.mode == Mode::Room { LAMP } else { 0x6F8791 }))));
-        let r = w / 2. - av;
-        let at = |deg: f32| (w / 2. + r * deg.to_radians().cos(), w / 2. + r * deg.to_radians().sin());
         let by = room.now.as_ref().map_or(0, |n| n.by_uid);
-        for (i, m) in room.members.iter().filter(|m| !m.left).take(5).enumerate() {
-            let (x, y) = at(-60. + 60. * i as f32);
+        // 名字放得下才写在下面，不然悬停时显示
+        let wide = if table.names { 88. } else { seat };
+        let rim = if seat < 36. { 2. } else { 3. };
+        for (i, m) in here.into_iter().enumerate() {
+            let (x, y) = table.at[i + 1];
             let uid = m.uid;
-            let face = self.face(&m.avatar, &m.name, seat - 6., cx);
-            st = st.child(
-                div()
-                    .id(("seat", i))
-                    .role(Role::Button)
-                    .aria_label(tf!("查看{}", m.name))
-                    .absolute()
-                    .left(px(x - 44.))
-                    .top(px(y - seat / 2.))
-                    .w(px(88.))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(4.))
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |t, _, _, cx| {
-                        // 窄屏整块点了会翻面，座位除外
-                        cx.stop_propagation();
-                        t.open_person(uid, cx);
-                        t.drawer = true
-                    }))
-                    .child(div().size(px(seat)).p(px(3.)).rounded_full().bg(c(if m.uid == by { LAMP } else { 0xFFFFFF })).shadow(shadow(6., 18., 0.22)).child(face))
-                    .child(div().max_w_full().text_size(px(12.)).line_height(px(16.)).px(px(7.)).rounded_full().bg(if look::dark() { ca(0xF7FBFC, 0.94) } else { wt(0.86) }).font_weight(FontWeight::MEDIUM).truncate().child(m.name.clone())),
-            );
+            let face = self.face(&m.avatar, &m.name, seat - rim * 2., cx);
+            let one = div()
+                .id(("seat", i))
+                .role(Role::Button)
+                .aria_label(tf!("查看{}", m.name))
+                .absolute()
+                .left(px(x - wide / 2.))
+                .top(px(y - seat / 2.))
+                .w(px(wide))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(4.))
+                .cursor_pointer()
+                .on_click(cx.listener(move |t, _, _, cx| {
+                    // 窄屏整块点了会翻面，座位除外
+                    cx.stop_propagation();
+                    t.open_person(uid, cx);
+                    t.drawer = true
+                }))
+                .child(div().size(px(seat)).p(px(rim)).rounded_full().bg(c(if m.uid == by { LAMP } else { 0xFFFFFF })).shadow(shadow(6., 18., 0.22)).child(face))
+                .when(table.names, |d| d.child(div().max_w_full().text_size(px(12.)).line_height(px(16.)).px(px(7.)).rounded_full().bg(if look::dark() { ca(0xF7FBFC, 0.94) } else { wt(0.86) }).font_weight(FontWeight::MEDIUM).truncate().child(m.name.clone())));
+            st = st.child(if table.names { one } else { hint(one, m.name) });
         }
-        let (x, y) = at(240.);
+        let ((x, y), plus) = (table.at[0], seat - 2.);
         st.child(
             div()
                 .id("seat-add")
                 .role(Role::Button)
                 .aria_label(tr("邀请好友入座"))
                 .absolute()
-                .left(px(x - 23.))
-                .top(px(y - 23.))
-                .size(px(46.))
+                .left(px(x - plus / 2.))
+                .top(px(y - plus / 2.))
+                .size(px(plus))
                 .rounded_full()
                 .border_2()
                 .border_dashed()
@@ -174,7 +176,7 @@ impl Shell {
                     cx.stop_propagation();
                     t.ask_guests(w, cx)
                 }))
-                .child(icon("plus", 20., c(RIVER))),
+                .child(icon("plus", (plus * 0.44).min(20.), c(RIVER))),
         )
     }
 
@@ -857,4 +859,64 @@ impl Shell {
 
 pub fn bubble(text: impl Into<SharedString>, mine: bool) -> Div {
     div().max_w(relative(0.84)).min_w_0().px(px(14.)).py(px(8.)).rounded(px(18.)).bg(if mine { solid() } else { sf(0.84) }).text_color(if mine { wt(1.) } else { c(INK) }).child(text.into())
+}
+
+/// 封面周围一圈座位：第一个留给邀请，其余按人数排，左右对称
+struct Table {
+    at: Vec<(f32, f32)>,
+    size: f32,
+    names: bool,
+}
+impl Table {
+    /// `w` 是整块的边长，`seat` 是人少时头像的大小
+    fn of(people: usize, w: f32, seat: f32) -> Self {
+        // 人少时按六个座位排，来了新人不会挪动别人
+        let n = (people + 1).max(6);
+        let step = std::f32::consts::TAU / n as f32;
+        // 相邻两个座位中心的距离
+        let apart = |r: f32, step: f32| 2. * r * (step / 2.).sin();
+        let room = apart((w - seat) / 2., step);
+        let names = n == 6 || room >= 84.;
+        let one = if names { seat } else { seat.min(room - 4.) };
+        // 一圈排下来头像太小，就里外错开排两圈
+        const SMALL: f32 = 22.;
+        let two = one < SMALL;
+        // 里外交替，凑成双数，首尾才不会挤在同一圈
+        let step = if two { std::f32::consts::TAU / n.next_multiple_of(2) as f32 } else { step };
+        let size = if two { SMALL.min(apart(w / 2. - SMALL * 1.5 - 2., step * 2.) - 2.).max(4.) } else { one };
+        let at = (0..=people)
+            .map(|i| {
+                let r = (w - size) / 2. - if two && i % 2 == 1 { size + 2. } else { 0. };
+                let a = step * (i as f32 - 0.5) - std::f32::consts::FRAC_PI_2;
+                (w / 2. + r * a.cos(), w / 2. + r * a.sin())
+            })
+            .collect();
+        Self { at, size, names }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Table;
+
+    #[test]
+    fn everyone_gets_a_seat() {
+        for w in [220., 300., 330., 400., 520.] {
+            for people in 0..=120 {
+                let t = Table::of(people, w, 48.);
+                assert_eq!(t.at.len(), people + 1);
+                for (i, a) in t.at.iter().enumerate() {
+                    let edge = t.size / 2. - 0.01;
+                    assert!(a.0 >= edge && a.1 >= edge && a.0 <= w - edge && a.1 <= w - edge, "{people} 人 {w} 出界");
+                    for b in &t.at[..i] {
+                        assert!((a.0 - b.0).hypot(a.1 - b.1) >= t.size, "{people} 人 {w} 重叠");
+                    }
+                }
+            }
+        }
+        // 五个人以内和一直以来的位置一样：右上第一个，正左最后一个
+        let t = Table::of(5, 330., 48.);
+        assert!(t.names && t.size == 48. && (t.at[5].0 - 24.).abs() < 0.01 && (t.at[5].1 - 165.).abs() < 0.01);
+        assert!((t.at[1].0 - 235.5).abs() < 0.01);
+    }
 }
