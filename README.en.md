@@ -6,7 +6,7 @@ A third-party desktop player for NetEase Cloud Music, built around listening tog
 
 [Download (Windows / Linux)](https://github.com/tabidachinokaze/music-party/releases/latest) · [Release notes](docs/RELEASE-NOTES.md) · [Report a problem](https://github.com/tabidachinokaze/music-party/issues)
 
-<img src="docs/images/en/room.webp" alt="A room: people around the cover, lyrics in the middle, queue and chat on the right">
+<img src="docs/images/en/room.webp" alt="A room: people around the cover, the current song in the middle, the queue on the right">
 
 <table>
   <tr>

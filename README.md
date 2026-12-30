@@ -6,7 +6,7 @@
 
 [下载（Windows / Linux）](https://github.com/tabidachinokaze/music-party/releases/latest) · [本版更新](docs/RELEASE-NOTES.md) · [反馈问题](https://github.com/tabidachinokaze/music-party/issues)
 
-<img src="docs/images/zh/room.webp" alt="一起听的房间：成员围着封面，中间是歌词，右边是待播和聊天">
+<img src="docs/images/zh/room.webp" alt="一起听的房间：成员围着封面，中间是正在放的歌，右边是待播">
 
 <table>
   <tr>
