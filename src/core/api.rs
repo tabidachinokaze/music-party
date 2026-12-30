@@ -1451,7 +1451,7 @@ mod tests {
 
     #[test]
     fn join_requires_correct_snapshot_and_token() {
-        let examples: Value = serde_json::from_str(include_str!("../../docs/examples.json")).unwrap();
+        let examples: Value = serde_json::from_str(include_str!("../../docs/api/examples.json")).unwrap();
         let d = &examples["requests"]["join"]["response"]["data"];
         assert_eq!(Api::joined(d, "room_demo").unwrap().kind, 1);
         let matched = &examples["requests"]["match-ack"]["response"]["data"];

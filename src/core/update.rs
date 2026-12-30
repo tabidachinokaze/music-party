@@ -58,12 +58,13 @@ fn home() -> String {
 }
 
 fn http() -> Result<reqwest::Client, String> {
-    let mut b = reqwest::Client::builder().connect_timeout(Duration::from_secs(15)).read_timeout(Duration::from_secs(30)).user_agent("music-party");
+    let b = reqwest::Client::builder().connect_timeout(Duration::from_secs(15)).read_timeout(Duration::from_secs(30)).user_agent("music-party");
     // GitHub 常要走代理才连得上，跟随系统里设好的；只有检查更新这样做
     #[cfg(windows)]
-    if let Some(p) = proxy().and_then(|p| reqwest::Proxy::all(p).ok()) {
-        b = b.proxy(p.no_proxy(reqwest::NoProxy::from_string("localhost,127.0.0.1")))
-    }
+    let b = match proxy().and_then(|p| reqwest::Proxy::all(p).ok()) {
+        Some(p) => b.proxy(p.no_proxy(reqwest::NoProxy::from_string("localhost,127.0.0.1"))),
+        None => b,
+    };
     b.build().map_err(|_| tr("网络没有准备好，请稍后再试").into())
 }
 #[cfg(windows)]
@@ -149,14 +150,8 @@ fn placed() -> bool {
 /// 换上新版本并重新打开。成功后本程序要马上退出，安装程序在等
 #[cfg(windows)]
 pub fn install(file: &Path) -> Result<(), String> {
-    use super::tongue::{Tongue::*, now};
-    let lang = match now() {
-        Hans => "zh",
-        Hant => "zht",
-        En => "en",
-        Ja => "ja",
-    };
-    std::process::Command::new(file).args(["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1", &format!("/LANG={lang}")]).spawn().map(drop).map_err(|e| tf!("安装程序没有打开：{}", e))
+    // 不带 /LANG：安装程序沿用上次的语言，桌面和开始菜单里的名字就不会变
+    std::process::Command::new(file).args(["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1"]).spawn().map(drop).map_err(|e| tf!("安装程序没有打开：{}", e))
 }
 #[cfg(not(windows))]
 pub fn install(file: &Path) -> Result<(), String> {

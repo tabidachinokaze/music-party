@@ -5,7 +5,6 @@ use super::{browse::TABS, ease::{End, LYRIC}, handy::Origin, look, roam::gap, sh
 use super::widgets::px;
 use crate::core::model::{Kind, Playlist, Song, clock};
 use gpui_kit::component::slider::Slider;
-use gpui_kit::component::window_border;
 use gpui_kit::{prelude::*, *};
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -92,8 +91,7 @@ impl Render for Shell {
                 ),
             )
         }
-        // Linux 上窗口没有系统边框，自己画一圈细边，四边能拉大小；Windows 上什么也不加
-        window_border().shadow_size(gpui_kit::px(0.)).child(root)
+        root
     }
 }
 

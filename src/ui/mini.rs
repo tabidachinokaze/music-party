@@ -172,6 +172,7 @@ impl Shell {
             window_bounds: Some(WindowBounds::Windowed(Bounds { origin: at, size: whole })),
             titlebar: None,
             focus: false,
+            app_id: Some("music-party".into()),
             kind: WindowKind::PopUp,
             is_resizable: false,
             is_minimizable: false,

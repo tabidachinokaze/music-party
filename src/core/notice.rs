@@ -403,7 +403,7 @@ mod tests {
 
     #[test]
     fn match_notices() {
-        let examples: Value = serde_json::from_str(include_str!("../../docs/examples.json")).unwrap();
+        let examples: Value = serde_json::from_str(include_str!("../../docs/api/examples.json")).unwrap();
         let mut ready = examples["events"]["match-ready"].clone();
         let read = |v: &Value| decode(v.to_string().as_bytes(), 1101);
         assert!(matches!(read(&ready), Some(Notice::Match(Signal { outcome: Outcome::Ready(id), .. })) if id == "room_demo"));

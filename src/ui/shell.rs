@@ -277,6 +277,8 @@ pub struct Shell {
     pub theme: u8,
     pub(super) renew: super::renew::Renew,
     pub(super) renew_auto: bool,
+    /// 正按着标题栏，还没移动
+    pub(super) grab: bool,
     pub lang: String,
     pub zoom: u32,
     pub wall: Wall,
@@ -633,6 +635,7 @@ impl Shell {
             theme: prefs.theme,
             renew: Default::default(),
             renew_auto: prefs.renew,
+            grab: false,
             lang: prefs.lang.clone(),
             zoom: prefs.zoom,
             wall: Wall::default(),

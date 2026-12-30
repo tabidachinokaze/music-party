@@ -40,10 +40,12 @@ pub enum Owner {
     Moved,
     Other,
 }
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(super) fn program(command: &str) -> &str {
     let c = command.trim();
     c.strip_prefix('"').and_then(|r| r.split_once('"')).map_or_else(|| c.split_whitespace().next().unwrap_or_default(), |r| r.0)
 }
+#[cfg_attr(not(windows), allow(dead_code))]
 fn whose(command: Option<&str>, ours: &str) -> Owner {
     let Some(p) = command.map(program).filter(|p| !p.is_empty()) else { return Owner::Nobody };
     if !p.rsplit(['\\', '/']).next().is_some_and(|n| n.eq_ignore_ascii_case(ours)) {

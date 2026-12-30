@@ -58,6 +58,9 @@ impl Wall {
 }
 
 /// 窗口边框跟着变色；界面库只看系统设置
+#[cfg(not(windows))]
+fn title_bar(_: &Window, _: bool) {}
+#[cfg(windows)]
 fn title_bar(window: &Window, dark: bool) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     #[link(name = "dwmapi")]
@@ -91,6 +94,16 @@ pub fn paint_kit(dark: bool, cx: &mut App) {
             t.tokens.popover = c(0xF7FBFC).into();
         }
     });
+}
+
+/// 窗口里能画东西的大小。Linux 自绘边框时，窗口四周有一圈是阴影，界面库已经把内容往里收了
+pub fn room(window: &Window) -> Size<Pixels> {
+    let s = window.viewport_size();
+    let Decorations::Client { tiling: t } = window.window_decorations() else { return s };
+    if cfg!(windows) { return s }
+    let side = window.client_inset().unwrap_or(gpui_kit::px(20.)) + gpui_kit::px(1.);
+    let lost = |a: bool, b: bool| side * (!a as u8 + !b as u8) as f32;
+    size(s.width - lost(t.left, t.right), s.height - lost(t.top, t.bottom))
 }
 
 /// 除了 Windows，标题栏上的拖动和按钮系统不管，自己来
@@ -137,7 +150,15 @@ pub(super) fn bar(deep: bool, window: &Window, cx: &mut Context<Shell>) -> Div {
         .justify_end()
         .window_control_area(WindowControlArea::Drag)
         .when(BY_HAND && own, |d| {
-            d.on_mouse_down(MouseButton::Left, |e, w, _| if e.click_count == 2 { w.zoom_window() } else { w.start_window_move() }).on_mouse_down(MouseButton::Right, |e, w, _| w.show_window_menu(e.position))
+            // 按住移动了才算拖。一按下就交出去的话，双击的第二下会被窗口管理器收走
+            d.on_mouse_down(MouseButton::Left, cx.listener(|t, e: &MouseDownEvent, w, _| {
+                t.grab = e.click_count == 1;
+                if e.click_count == 2 { w.zoom_window() }
+            }))
+            .on_mouse_move(cx.listener(|t, e: &MouseMoveEvent, w, _| {
+                if std::mem::take(&mut t.grab) && e.pressed_button == Some(MouseButton::Left) { w.start_window_move() }
+            }))
+            .on_mouse_down(MouseButton::Right, |e, w, _| w.show_window_menu(e.position))
         })
         .when(own, |d| d.children(keys))
 }
@@ -156,7 +177,7 @@ impl Shell {
     }
     /// 每次渲染前定下倍数
     pub(super) fn rescale(&self, window: &mut Window) {
-        let s = window.viewport_size();
+        let s = room(window);
         let z = fits(self.zoom, f32::from(s.width), f32::from(s.height));
         zoom_to(z, window)
     }

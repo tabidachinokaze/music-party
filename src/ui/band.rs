@@ -247,6 +247,7 @@ impl Shell {
             window_bounds: Some(WindowBounds::Windowed(Bounds { origin: point(gpui_kit::px(x), gpui_kit::px(y)), size: size(gpui_kit::px(W), gpui_kit::px(h)) })),
             titlebar: None,
             focus: false,
+            app_id: Some("music-party".into()),
             kind: WindowKind::PopUp,
             is_resizable: false,
             is_minimizable: false,

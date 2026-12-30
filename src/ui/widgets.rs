@@ -84,7 +84,7 @@ pub struct Fit {
 }
 impl Fit {
     pub fn new(w: &Window) -> Self {
-        let s = w.viewport_size();
+        let s = super::look::room(w);
         let (w, h) = (f32::from(s.width) / zoom(), f32::from(s.height) / zoom() - super::look::TOP);
         let g = if w < 640. { 18. } else if w < 960. { 32. } else { 48. };
         let pad = ((w - 1320.) / 2.).max(g);
@@ -365,7 +365,7 @@ impl Shell {
         out
     }
     /// 三团柔和的光斑；GPUI 没有大范围模糊，这里直接算成小图再放大
-    pub fn paper(&mut self, base: u32, mut tints: [u32; 3]) -> Img {
+    pub fn paper(&mut self, base: u32, mut tints: [u32; 3]) -> Div {
         // 深色时光斑只留一点颜色
         if base == NIGHT {
             tints = tints.map(|t| [0, 8, 16].iter().fold(0, |n, s| n | ((((base >> s & 255) * 3 + (t >> s & 255)) / 4) << s)));
@@ -391,7 +391,8 @@ impl Shell {
             });
             Arc::new(RenderImage::new(vec![image::Frame::new(buf)]))
         });
-        img(pic.clone()).absolute().inset_0().size_full().object_fit(ObjectFit::Fill)
+        // 小图拉大后，最外半格会混进图集里的空白，成一道暗边；往窗口外多铺一点
+        div().absolute().inset(gpui_kit::px(-12.)).child(img(pic.clone()).size_full().object_fit(ObjectFit::Fill))
     }
 }
 

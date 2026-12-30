@@ -4782,6 +4782,7 @@ dependencies = [
  "gpui-kit",
  "image",
  "ksni",
+ "log",
  "md-5",
  "ncm-api-rs",
  "num-bigint 0.4.8",

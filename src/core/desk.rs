@@ -57,3 +57,11 @@ pub struct Look {
 fn inside((x, y): (i32, i32), (l, t, r, b): (i32, i32, i32, i32)) -> Option<(f32, f32)> {
     (x >= l && x < r && y >= t && y < b).then(|| ((x - l) as f32 / (r - l) as f32, (y - t) as f32 / (b - t) as f32))
 }
+
+/// 窗口和任务栏上的图标。Windows 用编进程序里的那个，不用另给
+pub fn window_icon() -> Option<std::sync::Arc<image::RgbaImage>> {
+    #[cfg(windows)]
+    return None;
+    #[cfg(not(windows))]
+    image::load_from_memory(ICON).ok().map(|i| i.thumbnail(128, 128).to_rgba8().into())
+}

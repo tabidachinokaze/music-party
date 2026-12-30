@@ -5,8 +5,11 @@ use std::{env, fs, path::Path};
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-changed=assets/icon.ico");
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
-        return;
+    match env::var("CARGO_CFG_TARGET_OS").as_deref() {
+        Ok("windows") => {}
+        // AppImage 里带了几个不是每个系统都有的库，放在程序旁边的 lib 里
+        Ok("linux") => return println!("cargo::rustc-link-arg-bins=-Wl,-rpath,$ORIGIN/../lib,--disable-new-dtags"),
+        _ => return,
     }
     let v = env::var("CARGO_PKG_VERSION").unwrap();
     let n = v.split(['.', '-', '+']).take(3).collect::<Vec<_>>().join(",");

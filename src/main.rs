@@ -12,7 +12,29 @@ fn prefer_x11() {
     }
 }
 
+/// 查画面问题用：界面库的提示写到标准错误。正式版没有
+#[cfg(any(debug_assertions, feature = "shot"))]
+fn log_gpui() {
+    struct Out;
+    impl log::Log for Out {
+        fn enabled(&self, m: &log::Metadata) -> bool {
+            ["gpui", "wgpu"].iter().any(|n| m.target().starts_with(n))
+        }
+        fn log(&self, r: &log::Record) {
+            if self.enabled(r.metadata()) {
+                eprintln!("{} {}: {}", r.level(), r.target(), r.args())
+            }
+        }
+        fn flush(&self) {}
+    }
+    if std::env::var_os("MP_LOG").is_some() && log::set_logger(&Out).is_ok() {
+        log::set_max_level(log::LevelFilter::Info)
+    }
+}
+
 fn main() {
+    #[cfg(any(debug_assertions, feature = "shot"))]
+    log_gpui();
     #[cfg(target_os = "linux")]
     prefer_x11();
     // 卸载程序来叫的：撤掉自启和邀请链接的登记
@@ -46,6 +68,7 @@ fn main() {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(360.), px(600. + music_party::ui::look::TOP))),
                 app_id: Some("music-party".into()),
+                icon: desk::window_icon(),
                 window_decorations: cfg!(target_os = "linux").then_some(WindowDecorations::Client),
                 show: !tray,
                 focus: !tray,

@@ -90,7 +90,7 @@ fn system() -> Vec<String> {
 fn system() -> Vec<String> {
     let var = |k| std::env::var(k).ok().filter(|v| !v.is_empty());
     // 和 gettext 一样：LANGUAGE 排在最前，可以写好几个
-    let main = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|k| var(k));
+    let main = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|&k| var(k));
     var("LANGUAGE").iter().flat_map(|l| l.split(':')).map(Into::into).chain(main).collect()
 }
 
