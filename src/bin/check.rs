@@ -1,4 +1,4 @@
-//! 接口自检。`singer` 只读，看歌手的全部歌曲和专辑翻页、排序、相似歌手、粉丝数和介绍；`star-write` 会改动 b 号的收藏，要先经用户同意：歌手、专辑、歌单各收藏一个没收藏过的，核对后取消；`shelves` 只读，b 看听歌排行、收藏的歌手、各类收藏状态，以及和 a 都喜欢几首；`people` 只读，b 看 a 的主页、关注和粉丝翻页、搜用户；`cut` 从 b 号歌单移除 `add` 加的那首；`make` 给 b 号新建一个仅自己可见的歌单（会留下）；`notes` 只读，看评论翻页；`private` 只读，看 `make` 建的歌单是否仅自己可见；`recent` 只读 b 号的最近播放；`add` 往 b 号歌最少的自建歌单真加一首歌（会改动歌单，不会移除）；`find` 只读检查搜索翻页、专辑和加歌单前的核对；`hello` 让 a 给 b 发一句，`unread` 看 b 的未读，配合界面测提醒；`dm` 让 b 接收私信通知、a 发一句，量多久收到，再清未读；`talk` 用 b 号私密房测表情、@ 和成员推歌记录，测完退房；`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
+//! 接口自检。`cloud-write` 会改动 b 号的云盘，要先经用户同意：传一首自己生成的测试音，核对后删掉；`singer` 只读，看歌手的全部歌曲和专辑翻页、排序、相似歌手、粉丝数和介绍；`star-write` 会改动 b 号的收藏，要先经用户同意：歌手、专辑、歌单各收藏一个没收藏过的，核对后取消；`shelves` 只读，b 看听歌排行、收藏的歌手、各类收藏状态，以及和 a 都喜欢几首；`people` 只读，b 看 a 的主页、关注和粉丝翻页、搜用户；`cut` 从 b 号歌单移除 `add` 加的那首；`make` 给 b 号新建一个仅自己可见的歌单（会留下）；`notes` 只读，看评论翻页；`private` 只读，看 `make` 建的歌单是否仅自己可见；`recent` 只读 b 号的最近播放；`add` 往 b 号歌最少的自建歌单真加一首歌（会改动歌单，不会移除）；`find` 只读检查搜索翻页、专辑和加歌单前的核对；`hello` 让 a 给 b 发一句，`unread` 看 b 的未读，配合界面测提醒；`dm` 让 b 接收私信通知、a 发一句，量多久收到，再清未读；`talk` 用 b 号私密房测表情、@ 和成员推歌记录，测完退房；`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
 use music_party::core::{account, api::*, audio::Audio, live::{Live, feed, watch}, notice, room::{Invite, Pace, Timeline}};
 use std::time::{Duration, Instant};
 
@@ -773,6 +773,72 @@ async fn third(n: &str, a: &Api) {
     }
 }
 
+/// 往云盘传一首自己生成的，核对后删掉。只删这次多出来的那一首
+async fn write_cloud(b: &Api) {
+    use music_party::core::locker::{Flow, Tune};
+    let old = match b.cloud(0).await {
+        Ok(p) if !p.more => p,
+        Ok(_) => return println!("STOP 云盘里的歌太多，看不全"),
+        Err(e) => return println!("STOP {e}"),
+    };
+    println!("原来 {} 首", old.count);
+    // 50 秒单声道，四兆多，要分三段传；音高随机，免得服务器上已经有
+    let (rate, hz) = (44_100u32, 300. + rand::random::<f32>() * 300.);
+    let pcm: Vec<u8> = (0..rate * 50).flat_map(|i| (((i as f32 * hz * std::f32::consts::TAU / rate as f32).sin() * 3000.) as i16).to_le_bytes()).collect();
+    let n = pcm.len() as u32;
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((n + 36).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    wav.extend(rate.to_le_bytes());
+    wav.extend((rate * 2).to_le_bytes());
+    wav.extend(b"\x02\0\x10\0data");
+    wav.extend(n.to_le_bytes());
+    wav.extend(pcm);
+    let path = std::env::temp_dir().join("music-party - 测试音.wav");
+    std::fs::write(&path, wav).expect("写不了临时文件");
+    let tune = Tune::read(&path).expect("读不了刚写的文件");
+    println!("歌名 {}，歌手 {}，{} 字节", tune.name, tune.artist, tune.size);
+    let (flow, from) = (std::sync::Arc::new(Flow::default()), Instant::now());
+    let put = async {
+        let r = b.cloud_put(&tune, &flow).await;
+        flow.stop();
+        r
+    };
+    let look = async {
+        let mut seen = vec![];
+        while !flow.stopped() {
+            if seen.last() != Some(&flow.sent()) { seen.push(flow.sent()) }
+            nap(50).await
+        }
+        seen
+    };
+    let (made, seen) = futures_util::future::join(put, look).await;
+    std::fs::remove_file(&path).ok();
+    println!("进度 {seen:?}，用了 {} 毫秒", from.elapsed().as_millis());
+    say("上传", &made, |id| format!("编号 {id}"));
+    if matches!(made, Err(Error::Login | Error::Risk(_))) {
+        return;
+    }
+    nap(1500).await;
+    let now = b.cloud(0).await;
+    say("云盘", &now, |p| format!("{} 首，占用 {} 字节", p.count, p.size));
+    let Ok(now) = now else { return };
+    let new: Vec<_> = now.files.iter().filter(|f| !old.files.contains_key(f.0)).map(|f| (*f.0, *f.1)).collect();
+    println!("多出来 {new:?}");
+    let [(song, (key, size))] = new[..] else { return println!("STOP 不是正好多一首，不删") };
+    let ours = now.songs.iter().find(|s| s.id == song).is_some_and(|s| s.name == tune.name) && size == tune.size;
+    println!("{} 名字和大小对得上，编号一致 {}", if ours { "PASS" } else { "FAIL" }, made.as_ref() == Ok(&key));
+    if !ours {
+        return println!("STOP 认不准，不删");
+    }
+    nap(800).await;
+    source(b, song).await;
+    nap(800).await;
+    say("删除", &b.cloud_drop(key).await, |_| "成功".into());
+    nap(1500).await;
+    say("删后", &b.cloud(0).await, |p| format!("{} 首，还在 {}", p.count, p.files.contains_key(&song)));
+}
+
 fn main() {
     let write = std::env::args().any(|a| a == "write");
     runtime().block_on(async {
@@ -864,12 +930,15 @@ fn main() {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
             return add_one(&Api::new(Some(b))).await;
         }
-        if has("cut") || has("make") || has("recent") || has("private") || has("notes") || has("floor") || has("edit-list") || has("media") || has("moving") || has("note-write") || has("star-write") {
+        if has("cut") || has("make") || has("recent") || has("private") || has("notes") || has("floor") || has("edit-list") || has("media") || has("moving") || has("note-write") || has("star-write") || has("cloud-write") {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
             let b = Api::new(Some(b));
             if has("recent") {
                 say("最近播放", &b.recent().await, |l| format!("{} 首，有时间 {}，新的在前 {}", l.len(), l.iter().all(|h| h.at > 0), l.windows(2).all(|w| w[0].at >= w[1].at)));
                 return;
+            }
+            if has("cloud-write") {
+                return write_cloud(&b).await;
             }
             if has("star-write") {
                 return write_star(&b).await;
