@@ -722,7 +722,7 @@ impl Shell {
                     t.notify = !t.notify;
                     cx.notify()
                 })),
-        ).child(self.report_setting(cx));
+        ).child(self.links_setting(cx)).child(self.report_setting(cx));
         let look = self.look_settings(cx);
         let keys = self.keys_setting(fit, cx);
         body("settings", fit, 20.)

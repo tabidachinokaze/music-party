@@ -4,8 +4,10 @@ use super::widgets::px;
 use crate::core::{
     account,
     api::{Api, Error},
+    letter::outside as outside_invite,
     memo::{self, Heard},
     model::{Kind, Shared, Song},
+    outside::{self, Owner},
     room::Invite,
 };
 use gpui_kit::component::input::Textarea;
@@ -483,6 +485,69 @@ impl Shell {
         self.lobby = Lobby::Invite;
         self.link.update(cx, |s, cx| s.set_value(url.clone(), w, cx));
         self.read_invite(url, cx)
+    }
+
+    // —— 从外面点进来的邀请 ——
+
+    /// 登录好、也知道自己在不在房间里了，才打开；没好就先放着
+    pub(super) fn answer(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.acc.is_none() || !self.room_checked || self.dialog == Some(Dialog::Risk) {
+            return;
+        }
+        let Some(url) = outside::take() else { return };
+        self.dialog = None;
+        match outside_invite(&url) {
+            Some(i) => self.see_invite(i.url(), w, cx),
+            None => self.tell("这个链接不是多人一起听的邀请，这里打不开", cx),
+        }
+    }
+    /// 上次开着的：程序换了位置就重新登记；被别的程序拿走的，不抢回来
+    pub(super) fn check_links(&mut self) {
+        if self.api.offline || quiet() || std::env::var_os("MP_ACCOUNT").is_some() {
+            return;
+        }
+        self.links = outside::owner();
+        if self.prefs.links && matches!(self.links, Owner::Moved | Owner::Nobody) {
+            outside::claim();
+            self.links = outside::owner()
+        }
+    }
+    fn flip_links(&mut self, cx: &mut Context<Self>) {
+        let on = self.links != Owner::Us;
+        if self.api.offline {
+            self.links = if on { Owner::Us } else { Owner::Nobody };
+            return cx.notify();
+        }
+        let done = if on { outside::claim() } else { outside::release() };
+        self.links = outside::owner();
+        let ok = done && (self.links == Owner::Us) == on;
+        if ok {
+            self.prefs.links = on;
+            memo::save_prefs(&self.prefs)
+        } else {
+            self.tell(if on { "没能登记，系统没有允许" } else { "没能撤销，请再试一次" }, cx)
+        }
+        cx.notify()
+    }
+    pub(super) fn links_setting(&mut self, cx: &mut Context<Self>) -> Div {
+        let label = "用本程序打开一起听邀请";
+        let note = if self.links == Owner::Other { "现在由别的程序打开。换成本程序后，在这里关掉就会还给它。" } else { "在浏览器里打开朋友的邀请链接，点加入就会到这里。会先给你看是谁的房间，不会直接加入。" };
+        div()
+            .child(
+                div()
+                    .id("set-links")
+                    .role(Role::CheckBox)
+                    .aria_label(label)
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .h(px(44.))
+                    .cursor_pointer()
+                    .child(check(self.links == Owner::Us))
+                    .child(label)
+                    .on_click(cx.listener(|t, _, _, cx| t.flip_links(cx))),
+            )
+            .child(sub(note).max_w(px(320.)))
     }
 
     // —— 退出登录 ——

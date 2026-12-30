@@ -353,6 +353,8 @@ pub struct Shell {
     pub(super) resume_at: u64,
     /// 关窗后留在托盘继续放
     pub tray: bool,
+    /// 点网页上的邀请会打开谁
+    pub(super) links: crate::core::outside::Owner,
     pub(super) mini: super::mini::Held,
     pub(super) band: super::band::Held,
     /// 主窗口句柄
@@ -360,7 +362,7 @@ pub struct Shell {
     pub(super) desk: Option<Desk>,
     shown_look: Look,
     /// 上次写入的偏好与队列特征，变了才写
-    prefs: Prefs,
+    pub(super) prefs: Prefs,
     kept: u64,
     pub(super) audio: Audio,
     ended: u64,
@@ -670,6 +672,7 @@ impl Shell {
             ready: false,
             resume_at: 0,
             tray: prefs.tray,
+            links: Default::default(),
             mini: super::mini::Held::new(prefs.mini_at),
             band: super::band::Held::new(prefs.band.clone()),
             home: hwnd(window).unwrap_or(0),
@@ -706,9 +709,11 @@ impl Shell {
             t.load_wall(cx)
         }
         // 自检时静音，但仍要能检查托盘
-        if !demo && (!quiet() || std::env::var_os("MP_STATE").is_some()) {
+        let var = |k| std::env::var_os(k).is_some();
+        if !demo && !quiet() || var("MP_STATE") && (!demo || var("MP_ACCOUNT")) {
             t.open_desk(window, cx)
         }
+        t.check_links();
         let me = cx.weak_entity();
         window.on_window_should_close(cx, move |_, cx| me.update(cx, |t, cx| t.closing(cx)).unwrap_or(true));
         if !demo {
@@ -1208,7 +1213,7 @@ impl Shell {
             Some(a) if std::env::var_os("MP_ACCOUNT").is_none() => a.uid.clone(),
             _ => self.prefs.uid.clone(),
         };
-        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, romaji: self.romaji, tray: self.tray, told: self.prefs.told, notify: self.notify, report: self.report.clone(), keys: self.keys, binds: self.binds.0.clone(), band: self.band.set.clone(), mini_at: self.mini.at, theme: self.theme, zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
+        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, romaji: self.romaji, tray: self.tray, links: self.prefs.links, told: self.prefs.told, notify: self.notify, report: self.report.clone(), keys: self.keys, binds: self.binds.0.clone(), band: self.band.set.clone(), mini_at: self.mini.at, theme: self.theme, zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
         if p != self.prefs {
             memo::save_prefs(&p);
             self.prefs = p
@@ -1299,6 +1304,7 @@ impl Shell {
             Act::Words => self.flip_band(cx),
             Act::Lock => self.lock_band(cx),
             Act::Home => self.shut_mini(cx),
+            Act::Asked => self.answer(window, cx),
             Act::Quit => {
                 self.abandon_entry();
                 self.save(cx);
@@ -1344,6 +1350,7 @@ impl Shell {
 
     fn tick(&mut self, n: u32, window: &mut Window, cx: &mut Context<Self>) {
         self.match_tick(cx);
+        self.answer(window, cx);
         if self.news_at.take_if(|t| Instant::now() >= *t).is_some() {
             self.load_chats(cx)
         }

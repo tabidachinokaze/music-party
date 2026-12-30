@@ -1,12 +1,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use gpui_kit::{prelude::*, *};
+use music_party::core::{desk, outside};
 use music_party::ui::{MatchCancellations, shell::Shell};
 
 fn main() {
     // 已经开着（可能收在托盘里）就把它叫出来，不再开第二个
     let test = std::env::var_os("MP_SILENT").is_some() || std::env::var_os("MP_DEMO").is_some();
-    if !test && music_party::core::desk::wake_running() {
+    let asked = outside::given(std::env::args().skip(1));
+    if (!test || asked.is_some()) && desk::wake_running(asked.as_deref()) {
         return;
+    }
+    if let Some(url) = asked {
+        outside::leave(url)
     }
     let cancellations = MatchCancellations::default();
     let pending = cancellations.clone();

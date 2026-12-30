@@ -16,6 +16,8 @@ pub struct Prefs {
     pub romaji: bool,
     /// 关窗后留在托盘
     pub tray: bool,
+    /// 点网页上的邀请时用本程序打开
+    pub links: bool,
     /// 已经提示过“还在托盘里”
     pub told: bool,
     /// 有新私信或被 @ 时提醒
@@ -43,7 +45,7 @@ pub struct Prefs {
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, romaji: false, tray: true, told: false, notify: true, report: vec![], keys: false, binds: Default::default(), band: Band::default(), mini_at: None, theme: 0, zoom: 100, blur: 1, veil: 1, recent: vec![], uid: String::new() }
+        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, romaji: false, tray: true, links: false, told: false, notify: true, report: vec![], keys: false, binds: Default::default(), band: Band::default(), mini_at: None, theme: 0, zoom: 100, blur: 1, veil: 1, recent: vec![], uid: String::new() }
     }
 }
 

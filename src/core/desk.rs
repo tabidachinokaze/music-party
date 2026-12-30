@@ -48,6 +48,8 @@ pub enum Act {
     Words,
     /// 锁上或解锁桌面歌词
     Lock,
+    /// 从外面点了邀请，链接在 `outside` 里
+    Asked,
 }
 
 /// 托盘和系统媒体面板显示的内容
@@ -180,11 +182,24 @@ pub fn ghost(hwnd: isize, on: bool) {
     }
 }
 
-/// 已经开着一个时，把它叫到前面
-pub fn wake_running() -> bool {
+/// 两个程序之间递一段文字。系统规定的样子
+#[repr(C)]
+struct Parcel {
+    mark: usize,
+    size: u32,
+    data: *const u8,
+}
+const INVITE: usize = 0x4d50_4c4b;
+
+/// 已经开着一个时，把它叫到前面，有邀请就一起交给它
+pub fn wake_running(asked: Option<&str>) -> bool {
     unsafe {
         let Ok(h) = FindWindowW(&class(), PCWSTR::null()) else { return false };
         let _ = AllowSetForegroundWindow(u32::MAX);
+        if let Some(url) = asked {
+            let p = Parcel { mark: INVITE, size: url.len() as u32, data: url.as_ptr() };
+            SendMessageTimeoutW(h, WM_COPYDATA, WPARAM(0), LPARAM(&p as *const _ as isize), SMTO_ABORTIFHUNG, 3000, None);
+        }
         PostMessageW(Some(h), SHOW, WPARAM(0), LPARAM(0)).is_ok()
     }
 }
@@ -404,6 +419,15 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             _ => {}
         },
         SHOW => show_main(),
+        // 谁都能递，所以只当成一段文字，认得出邀请才用
+        WM_COPYDATA => {
+            let p = unsafe { (lp.0 as *const Parcel).as_ref() }.filter(|p| p.mark == INVITE && !p.data.is_null() && p.size as usize <= super::outside::LONGEST);
+            let Some(p) = p else { return LRESULT(0) };
+            let url = String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(p.data, p.size as usize) }).to_string();
+            super::outside::leave(url);
+            with(|s| s.to.send(Act::Asked).ok());
+            return LRESULT(1);
+        }
         WAKE => drain(hwnd),
         WM_HOTKEY => {
             if let Some(k) = JOBS.get(wp.0) {

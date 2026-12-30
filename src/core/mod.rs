@@ -12,6 +12,7 @@ pub mod memo;
 pub mod letter;
 pub mod model;
 pub mod notice;
+pub mod outside;
 pub mod room;
 pub mod shape;
 pub mod wall;

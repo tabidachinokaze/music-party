@@ -94,6 +94,21 @@ fn invited(url: &str) -> Option<To> {
     let link = format!("https://st.music.163.com/listen-together/multishare/index.html?roomId={}&inviterUid={}&isFLT=false", arg(query, "roomId")?, arg(query, "inviterId")?);
     Invite::find(&link).ok().map(|i| To::Room(i.url()))
 }
+/// 从外面点进来的链接里找邀请。电脑上的邀请网页把房间写成一段编码：`orpheus://` 加 Base64 的 JSON
+pub fn outside(url: &str) -> Option<Invite> {
+    use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD};
+    let url = url.trim();
+    let room = |l: &str| unwrap_links(l).iter().find_map(|u| invited(u)).and_then(|t| if let To::Room(u) = t { Invite::find(&u).ok() } else { None });
+    if let Some(i) = room(url) { return Some(i) }
+    let code = unpercent(url.get(10..).filter(|_| url[..10].eq_ignore_ascii_case("orpheus://"))?);
+    // 有的浏览器会在最后补一个斜杠
+    let v: Value = [code.as_str(), code.trim_end_matches('/')].iter().find_map(|c| serde_json::from_slice(&STANDARD_NO_PAD.decode(c.trim_end_matches('=')).ok()?).ok())?;
+    if v["cmd"] != "listentogether" { return None }
+    let word = |k: &str| v[k].as_str().map(String::from).or_else(|| v[k].as_u64().map(|n| n.to_string()));
+    let i = Invite { room: word("roomId")?, from: word("inviterId")? };
+    // 混进别的参数的，拼回去就不是原来那个了
+    Invite::find(&i.url()).ok().filter(|f| *f == i)
+}
 /// 手机上的动态、歌手活动页，换成这里能打开的
 fn moved(url: &str) -> Option<To> {
     let (_, path, query) = split(url).filter(|s| s.0.is_empty())?;
@@ -217,6 +232,25 @@ mod tests {
         let (s, words) = Slip::parse(&json!({"msg": "看看", "promotionUrl": {"title": "活动", "text": "活动", "url": "https://music.163.com/x", "coverUrl": ""}})).unwrap();
         assert_eq!((s.note.as_str(), words.as_str()), ("", "看看"));
         assert!(Slip::parse(&json!({"msg": "你好"})).is_none());
+    }
+
+    #[test]
+    fn invites_from_outside() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let code = |v: Value| format!("orpheus://{}", STANDARD.encode(v.to_string()));
+        let want = Some(Invite { room: "ab_12".into(), from: "77".into() });
+        let page = code(json!({"cmd": "listentogether", "refer": "inbox_invite", "roomId": "ab_12", "inviterId": "77"}));
+        for l in [page.clone(), format!("{page}/"), page.replace('=', "%3D"), page.replacen("orpheus", "ORPHEUS", 1),
+            code(json!({"cmd": "listentogether", "roomId": "ab_12", "inviterId": 77})),
+            "orpheus://nm/multiListenTogether/joinRoom?roomId=ab_12&inviterId=77&listenTogetherRefer=third_party_invite".into(),
+            want.as_ref().unwrap().url()] {
+            assert_eq!(outside(&l), want, "{l}")
+        }
+        // 别的命令、改过房间号的、乱写的都不认
+        for l in [code(json!({"cmd": "play", "type": "song", "id": "1"})), code(json!({"cmd": "listentogether", "roomId": "a&b=1", "inviterId": "77"})),
+            code(json!({"cmd": "listentogether", "roomId": "ab"})), "orpheus://".into(), "orpheus://!!!".into(), "一二三四五六七".into(), "https://evil.com/?roomId=ab_12&inviterUid=77".into()] {
+            assert_eq!(outside(&l), None, "{l}")
+        }
     }
 
     #[test]
