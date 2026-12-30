@@ -7,6 +7,7 @@ mod ease;
 mod entry;
 pub use entry::MatchCancellations;
 mod extra;
+mod guests;
 mod handy;
 mod notes;
 mod keys;

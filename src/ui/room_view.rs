@@ -33,10 +33,7 @@ impl Shell {
             .when(change, |d| d.child(btn("change-room", "换一间", Tone::Soft)
                 .when(fit.phone(), |d| d.px(px(10.)))
                 .on_click(cx.listener(|t, _, w, cx| t.ask_change(w, cx)))))
-            .child(btn("invite", if fit.phone() { "邀请" } else { "邀请好友" }, Tone::Plain).on_click(cx.listener(|t, _, _, cx| {
-                t.dialog = Some(Dialog::Invite);
-                cx.notify()
-            })).when(fit.phone() && change, |d| d.px(px(10.))))
+            .child(btn("invite", if fit.phone() { "邀请" } else { "邀请好友" }, Tone::Plain).on_click(cx.listener(|t, _, w, cx| t.ask_guests(w, cx))).when(fit.phone() && change, |d| d.px(px(10.))))
             .child(btn("leave", "离开", Tone::Soft).on_click(cx.listener(|t, _, _, cx| {
                 t.dialog = Some(Dialog::Leave);
                 cx.notify()
@@ -171,10 +168,9 @@ impl Shell {
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .on_click(cx.listener(|t, _, _, cx| {
+                .on_click(cx.listener(|t, _, w, cx| {
                     cx.stop_propagation();
-                    t.dialog = Some(Dialog::Invite);
-                    cx.notify()
+                    t.ask_guests(w, cx)
                 }))
                 .child(icon("plus", 20., c(RIVER))),
         )
@@ -684,24 +680,7 @@ impl Shell {
                     .child(div().flex().justify_center().child(qr(&url, 220.)))
                     .child(sub("用手机网易云音乐扫码。同一账号加入房间后，这里会自动接上。"))
             }
-            Dialog::Invite => {
-                let mut list = div().id("friends").max_h(px(300.)).overflow_y_scroll().flex().flex_col().gap(px(10.));
-                let chats: Vec<_> = self.chats.iter().filter(|c| c.official.is_none()).take(20).cloned().collect();
-                if chats.is_empty() {
-                    list = list.child(sub("最近没有私信往来，可以复制链接发给朋友。"));
-                }
-                for (i, f) in chats.into_iter().enumerate() {
-                    let face = self.face(&f.avatar, &f.who, 40., cx);
-                    let sent = self.busy.contains(&format!("inv{}", f.uid));
-                    list = list.child(div().flex().flex_none().items_center().gap(px(12.)).child(face).child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(f.who.clone())).child(btn(("inv", i), if sent { "已发送" } else { "邀请" }, Tone::Soft).when(sent, |d| d.opacity(0.5)).on_click(cx.listener(move |t, _, _, cx| t.invite(&f, cx)))));
-                }
-                box_.child(div().flex().items_center().child(title("邀请好友")).child(tint(ic("dlg-x", "x", "关闭", c(INK))).on_click(cx.listener(Self::close_dialog)))).child(list).child(btn("copy", "复制邀请链接", Tone::Primary).on_click(cx.listener(|t, _, _, cx| {
-                    if let Some(u) = t.room.as_ref().map(|r| r.invite_url(t.api.me)) {
-                        cx.write_to_clipboard(ClipboardItem::new_string(u));
-                        t.tell("链接已复制", cx)
-                    }
-                })))
-            }
+            Dialog::Invite => self.guests_body(box_, title("邀请好友"), fit, cx),
             Dialog::Risk => box_
                 .child(title("网易云提示网络环境有风险"))
                 .child(sub("继续使用可能让账号被进一步限制，例如要求验证或暂时不能放歌。这次打开程序期间不会再问。"))
@@ -758,6 +737,32 @@ impl Shell {
                 self.logout_body(box_, title(&who), cx)
             }
             Dialog::ChangeRoom => self.change_body(box_, title("换一间房？"), fit, cx),
+            Dialog::Switch => {
+                let busy = self.entry.busy();
+                match self.switching.as_ref().and_then(|s| s.1.clone()) {
+                    Some(Err(e)) => box_.child(title("去不了这间房")).child(sub(format!("{e}。你还在现在的房间里。")))
+                        .child(btn("switch-ok", "知道了", Tone::Primary).on_click(cx.listener(Self::close_dialog))),
+                    seen => {
+                        let ready = seen.is_some() && !busy;
+                        let mine = self.room.as_ref().map_or(0, |r| r.upcoming().filter(|p| p.by_uid == self.api.me).count());
+                        let line = if mine > 0 { format!("你推的 {mine} 首歌还在排队。") } else { String::new() };
+                        let p = seen.and_then(|s| s.ok());
+                        let there = match &p {
+                            None => "正在看那边的房间…".into(),
+                            Some(p) if p.song.is_empty() => "那边的房间还开着。".to_string(),
+                            Some(p) => format!("那边正在放《{}》。", p.song),
+                        };
+                        let name = p.map(|p| p.who).filter(|w| !w.is_empty()).map_or("切换到这间房？".into(), |w| format!("切换到{w}的房间？"));
+                        box_.child(title(&name))
+                            .child(sub(there))
+                            .child(sub(format!("{line}会先离开现在的房间；如果没能加入，也不会自动回来。")))
+                            .child(div().flex().gap(px(12.))
+                                .child(btn("switch-no", "留在这里", Tone::Soft).flex_1().when(busy, |d| d.opacity(0.5)).when(!busy, |d| d.on_click(cx.listener(Self::close_dialog))))
+                                .child(btn("switch-yes", if busy { "正在切换…" } else { "离开并加入" }, Tone::Primary).flex_1().when(!ready, |d| d.opacity(0.5))
+                                    .when(ready, |d| d.on_click(cx.listener(|t, _, w, cx| t.switch_room(w, cx))))))
+                    }
+                }
+            }
             Dialog::LeaveToDrift => {
                 let busy = self.busy.contains("leave");
                 let mine = self.room.as_ref().map_or(0, |r| r.upcoming().filter(|p| p.by_uid == self.api.me).count());

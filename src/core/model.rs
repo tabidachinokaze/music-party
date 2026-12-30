@@ -200,6 +200,8 @@ pub struct Friend {
     pub followed: bool,
     /// 这个人关注了我
     pub fan: bool,
+    /// 没互相关注的认证号，多半是歌手和官方
+    pub official: bool,
 }
 impl Friend {
     pub fn parse(v: &Value) -> Self {
@@ -211,6 +213,7 @@ impl Friend {
             sign: text(&v["signature"]).split_whitespace().collect::<Vec<_>>().join(" "),
             followed: yes("followed"),
             fan: yes("followMe") || yes("mutual"),
+            official: !yes("mutual") && num(&v["authStatus"]) != 0,
         }
     }
     pub fn many(v: &Value) -> Vec<Self> {

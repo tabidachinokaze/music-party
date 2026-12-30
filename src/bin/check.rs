@@ -889,6 +889,13 @@ fn main() {
             }
             return;
         }
+        if has("follows") {
+            for (n, acc) in &accounts {
+                println!("—— {n} ——");
+                if let Err(e) = music_party::core::shape::follows(&Api::new(Some(acc))).await { return println!("STOP {e}") }
+            }
+            return;
+        }
         // 会真发一张卡片，要先经用户同意
         if has("invite-once") {
             let find = |k: &str| accounts.iter().find(|a| a.0 == k).map(|(_, a)| Api::new(Some(a)));

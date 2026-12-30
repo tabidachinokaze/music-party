@@ -1,5 +1,5 @@
 //! 主动入房。预览与检查不改变播放，只有目标房间确认成功才切到现场。
-use super::shell::{Lobby, Page, Shell};
+use super::shell::{Dialog, Lobby, Page, Shell};
 use crate::core::{
     api::{self, Error, Res},
     matching::{Outcome, Phase, Signal, Window},
@@ -10,7 +10,7 @@ use futures_util::{
     FutureExt,
     future::{BoxFuture, Shared, join_all},
 };
-use gpui_kit::Context;
+use gpui_kit::{Context, Window as Frame};
 use std::{
     cell::RefCell,
     rc::Rc,
@@ -69,6 +69,8 @@ impl MatchCancellations {
 fn needs_cancel(result: &Res<Window>) -> bool {
     matches!(result, Ok(_) | Err(Error::Unknown(_)))
 }
+
+pub(super) const GONE: &str = "这个邀请已经失效了，请朋友重新发一个";
 
 impl Shell {
     pub(super) fn join_invite(&mut self, cx: &mut Context<Self>) {
@@ -308,6 +310,83 @@ impl Shell {
                         }
                     }
                 }
+            }
+        });
+        cx.notify()
+    }
+
+    /// 已经在一间房里，又点了别的房间的邀请：先看看那边还开着没有，再问要不要换过去
+    pub(super) fn ask_switch(&mut self, url: &str, cx: &mut Context<Self>) {
+        let Ok(i) = Invite::find(url) else { return };
+        self.switching = Some((i.clone(), None));
+        self.dialog = Some(Dialog::Switch);
+        let (a, ask) = (self.api.clone(), i.clone());
+        self.run(cx, async move { a.peek(&ask).await }, move |t, r, cx| {
+            if let Some((_, seen)) = t.switching.as_mut().filter(|s| s.0 == i) {
+                *seen = Some(match r {
+                    Ok(p) if p.open => Ok(p),
+                    Ok(_) => Err(GONE.into()),
+                    Err(e) => Err(e.to_string()),
+                });
+                cx.notify()
+            }
+        });
+        cx.notify()
+    }
+    /// 用户确认后才退出现在的房间，接着加入另一间
+    pub(super) fn switch_room(&mut self, window: &mut Frame, cx: &mut Context<Self>) {
+        if self.entry.busy() || self.busy.contains("leave") {
+            return;
+        }
+        let Some((i, Some(Ok(_)))) = self.switching.clone() else { return };
+        let Some(id) = self.room.as_ref().map(|r| r.id.clone()) else { return };
+        let seq = self.entry.next(Phase::Changing);
+        // 没能加入时，邀请还留在“进朋友的房间”里，可以再试
+        self.link.update(cx, |s, cx| s.set_value(i.url(), window, cx));
+        let (a, ask) = (self.api.clone(), i.clone());
+        let change = async move {
+            // 弹窗可能开了一会儿，退出前再看一次，免得两头落空
+            let p = a.peek(&ask).await?;
+            if !p.open {
+                return Err(Error::Denied(GONE.into()));
+            }
+            match a.room().await? {
+                Some(r) if r.id == id => {}
+                other => return Ok((p, other)),
+            }
+            match a.leave_room(&id).await {
+                Ok(()) => Ok((p, None)),
+                Err(Error::Unknown(_)) => Ok((p, a.room().await?)),
+                Err(e) => Err(e),
+            }
+        };
+        self.run(cx, change, move |t, result, cx| {
+            if t.entry.seq != seq {
+                return;
+            }
+            (t.dialog, t.switching) = (None, None);
+            t.entry.next(Phase::Idle);
+            match result {
+                Ok((p, None)) => {
+                    t.drop_room(cx);
+                    t.lobby = Lobby::Invite;
+                    t.invite_in = Some(Ok((i.clone(), p)));
+                    if t.page != Page::Room {
+                        t.go(Page::Room, cx)
+                    }
+                    t.confirm_entry(i.room, Some(i.from), cx)
+                }
+                Ok((_, Some(r))) if r.id == i.room => {
+                    t.joined(r, cx);
+                    t.see_room(cx)
+                }
+                Ok((_, Some(r))) => {
+                    if t.room.as_ref().is_none_or(|now| now.id != r.id) {
+                        t.enter(r, cx)
+                    }
+                    t.tell("账号还在原来的房间里，没有切换", cx)
+                }
+                Err(e) => t.fail(e, cx),
             }
         });
         cx.notify()

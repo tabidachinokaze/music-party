@@ -468,23 +468,21 @@ impl Shell {
         Some(txt(("dm-room", key), "看看这间房").h(px(30.)).on_click(cx.listener(move |t, _, w, cx| t.see_invite(url.clone(), w, cx))))
     }
     pub(super) fn see_invite(&mut self, url: String, w: &mut Window, cx: &mut Context<Self>) {
-        let t = self;
-        {
-            if let Some(room) = &t.room {
-                if Invite::find(&url).is_ok_and(|i| i.room == room.id) {
-                    return t.see_room(cx);
-                }
-                return t.tell("你已经在一间房里了，先离开才能去别的房间", cx);
-            }
-            if t.entry.busy() || t.busy.contains("create") {
-                t.go(Page::Room, cx);
-                return t.tell("请先完成当前的房间操作", cx);
-            }
-            t.go(Page::Room, cx);
-            t.lobby = Lobby::Invite;
-            t.link.update(cx, |s, cx| s.set_value(url.clone(), w, cx));
-            t.read_invite(url.clone(), cx)
+        let here = self.room.as_ref().map(|r| r.id.clone());
+        if here.is_some() && Invite::find(&url).ok().map(|i| i.room) == here {
+            return self.see_room(cx);
         }
+        if self.entry.busy() || self.busy.contains("create") || self.busy.contains("leave") {
+            self.go(Page::Room, cx);
+            return self.tell("请先完成当前的房间操作", cx);
+        }
+        if here.is_some() {
+            return self.ask_switch(&url, cx);
+        }
+        self.go(Page::Room, cx);
+        self.lobby = Lobby::Invite;
+        self.link.update(cx, |s, cx| s.set_value(url.clone(), w, cx));
+        self.read_invite(url, cx)
     }
 
     // —— 退出登录 ——

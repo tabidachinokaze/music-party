@@ -81,6 +81,8 @@ pub enum Dialog {
     /// 漫游前先退出一起听
     LeaveToDrift,
     ChangeRoom,
+    /// 在房间里点了别的房间的邀请
+    Switch,
     Risk,
     Add,
     NewList,
@@ -213,6 +215,7 @@ pub struct Shell {
     pub adding: Option<Adding>,
     pub add_at: u64,
     pub add_in: Entity<InputState>,
+    pub(super) guests: super::guests::Guests,
     pub name_in: Entity<InputState>,
     pub about_in: Entity<TextareaState>,
     pub making: Making,
@@ -295,6 +298,8 @@ pub struct Shell {
     pub rematch: Option<Song>,
     pub link: Entity<InputState>,
     pub invite_in: Option<Result<(Invite, Peek), String>>,
+    /// 想换过去的房间，以及那边的情况
+    pub(super) switching: Option<(Invite, Option<Result<Peek, String>>)>,
     /// 看过有效邀请后，这段时间内查得勤一些
     join_until: Instant,
     pub picking: bool,
@@ -412,6 +417,7 @@ impl Shell {
         let link = input("粘贴朋友发来的邀请链接", window, cx);
         let seed_in = input("搜歌名或歌手", window, cx);
         let add_in = input("找歌单", window, cx);
+        let guest_in = input("找朋友", window, cx);
         let name_in = input("给歌单起个名字", window, cx);
         let about_in = cx.new(|cx| TextareaState::new(window, cx).auto_grow(4, 8).placeholder("写几句简介，可以留空"));
         let note_in = input("写评论，大家都能看到", window, cx);
@@ -439,6 +445,7 @@ impl Shell {
                 }
             }),
             cx.subscribe(&name_in, |t, _, e: &InputEvent, cx| if let InputEvent::PressEnter { .. } = e { t.name_entered(cx) }),
+            cx.subscribe(&guest_in, |_, _, e: &InputEvent, cx| if let InputEvent::Change = e { cx.notify() }),
             cx.subscribe(&add_in, |_, _, e: &InputEvent, cx| if let InputEvent::Change = e { cx.notify() }),
             cx.subscribe(&link, |t, s, e: &InputEvent, cx| {
                 if let InputEvent::Change = e {
@@ -559,6 +566,7 @@ impl Shell {
             adding: None,
             add_at: 0,
             add_in,
+            guests: super::guests::Guests::new(guest_in),
             name_in,
             about_in,
             making: Making::default(),
@@ -622,6 +630,7 @@ impl Shell {
             rematch: None,
             link,
             invite_in: None,
+            switching: None,
             join_until: Instant::now(),
             picking: false,
             pick_busy: false,
@@ -820,7 +829,6 @@ impl Shell {
                             t.login.note = "等待扫码".into()
                         }
                         "ask" => t.want(t.daily.clone(), 2, cx),
-                        "invite" => t.dialog = Some(Dialog::Invite),
                         "leave-drift" => t.dialog = Some(Dialog::LeaveToDrift),
                         "leave" => t.dialog = Some(Dialog::Leave),
                         "risk" => t.dialog = Some(Dialog::Risk),
@@ -930,6 +938,12 @@ impl Shell {
                     let url = Invite { room: "room_demo".into(), from: "1102".into() }.url();
                     t.link.update(cx, |s, cx| s.set_value(url.clone(), w, cx));
                     t.read_invite(url, cx)
+                }
+                if want.split_whitespace().any(|k| k == "invite") {
+                    t.ask_guests(w, cx)
+                }
+                if want.split_whitespace().any(|k| k == "switch") {
+                    t.see_invite(Invite { room: "room_other".into(), from: "1102".into() }.url(), w, cx)
                 }
                 t.recolor(w, cx)
             }).ok()).ok();
@@ -2022,7 +2036,7 @@ impl Shell {
                     t.join_until = Instant::now() + Duration::from_secs(180);
                     Ok((i, p))
                 }
-                Ok(_) => Err("这个邀请已经失效了，请朋友重新发一个".into()),
+                Ok(_) => Err(super::entry::GONE.into()),
                 Err(e) => Err(e.to_string()),
             })
         });
@@ -2385,10 +2399,11 @@ impl Shell {
         (self.queue, self.idx, self.mode, self.room_checked) = (vec![], 0, Mode::Room, false);
         (self.daily, self.recs, self.tops, self.own, self.saved, self.chats) = Default::default();
         (self.history, self.peer, self.list, self.seed) = Default::default();
-        (self.open_room, self.lobby, self.invite_in) = Default::default();
+        (self.open_room, self.lobby, self.invite_in, self.switching) = Default::default();
         self.join_until = Instant::now();
         (self.seeds, self.seed_at, self.seed_busy, self.stickers) = Default::default();
         self.rematch = None;
+        self.guests.reset();
         self.drop_media(cx);
         (self.chats_known, self.told_at, self.dms) = (false, None, Default::default());
         self.likes.clear();

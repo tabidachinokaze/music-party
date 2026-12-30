@@ -164,7 +164,21 @@ pub async fn dm_links(a: &Api, open: usize) -> Res<()> {
     for (k, n) in ways { println!("  {n} 条 {k}") }
     Ok(())
 }
-
+/// 只读：关注名单能不能翻完，认证号认不认得出。只报个数
+pub async fn follows(a: &Api) -> Res<()> {
+    let (mut at, mut all, mut pages) = (Some(0), vec![], 0);
+    while let Some(from) = at.filter(|_| pages < 8) {
+        let (l, next) = a.crowd(a.me, false, from).await?;
+        pages += 1;
+        println!("  第 {pages} 页 {} 人", l.len());
+        all.extend(l);
+        at = next;
+        tokio::time::sleep(std::time::Duration::from_millis(900)).await
+    }
+    let one: BTreeSet<_> = all.iter().map(|f| f.uid).collect();
+    println!("共 {} 人，不重复 {}，互相关注 {}，歌手和官方 {}，还有下一页 {}", all.len(), one.len(), all.iter().filter(|f| f.fan).count(), all.iter().filter(|f| f.official).count(), at.is_some());
+    Ok(())
+}
 /// 多人一起听的邀请卡片长什么样：固定的话照写，编号、名字、头像都遮掉
 pub async fn dm_invites(a: &Api, open: usize) -> Res<()> {
     use super::letter::{Slip, To, unwrap_links};

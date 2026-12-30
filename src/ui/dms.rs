@@ -62,7 +62,10 @@ impl Shell {
             }
         })
     }
-    fn more_chats(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn chats_end(&self) -> End {
+        End::of(self.dms.busy, self.dms.bad, self.dms.next.is_some())
+    }
+    pub(super) fn more_chats(&mut self, cx: &mut Context<Self>) {
         let Some(from) = self.dms.next.filter(|_| !self.dms.busy) else { return };
         (self.dms.busy, self.dms.bad) = (true, false);
         let (a, me) = (self.api.clone(), self.api.me);
@@ -205,7 +208,7 @@ impl Shell {
         }
         let mut list = div().id("chats").size_full().overflow_y_scroll().track_scroll(&self.dms.list).px(px(10.));
         let rows: Vec<_> = self.chats.iter().filter(|c| c.official.is_some() == official).cloned().collect();
-        let end = End::of(self.dms.busy, self.dms.bad, self.dms.next.is_some());
+        let end = self.chats_end();
         if rows.is_empty() && end == End::Done {
             list = list.child(sub(if !self.chats_known { "正在取…" } else if official { "没有歌手和官方发来的私信" } else { "还没有和朋友的私信" }))
         }
