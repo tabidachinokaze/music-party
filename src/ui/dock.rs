@@ -55,11 +55,15 @@ impl Shell {
             (false, true) => tr("只暂停我的声音"),
             (false, false) => tr("听房间的声音"),
         };
-        let mut main = ic("play", if self.playing && song.is_some() { "pause" } else { "play" }, say, if dark { raw(INK) } else { wt(1.) }).size(px(46.)).bg(if dark { wt(1.) } else { solid() }).hover(move |s| s.bg(if dark { wt(0.9) } else { solid_over() }));
+        // 有歌时封面垫在底下，盖一层暗色，图标在浅色封面上也看得清
+        let art = song.as_ref().map(|s| self.cov(&s.cover, &s.name, 46., 23., cx));
+        let (ink, base, lift) = if art.is_some() { (wt(1.), hsla(0., 0., 0., 0.45), hsla(0., 0., 0., 0.58)) } else if dark { (raw(INK), wt(1.), wt(0.9)) } else { (wt(1.), solid(), solid_over()) };
+        let main = ic("play", if self.playing && song.is_some() { "pause" } else { "play" }, say, ink).size(px(46.)).bg(base).hover(move |s| s.bg(lift));
+        let mut disc = div().relative().flex_none().size(px(46.)).children(art.map(|a| div().absolute().inset_0().child(a)));
         if dark && total > 0 {
-            main = main.child(div().absolute().inset(px(-4.)).child(ring(pos as f32 / total as f32, 3., wt(0.3), c(LAMP))));
+            disc = disc.child(div().absolute().inset(px(-4.)).child(ring(pos as f32 / total as f32, 3., wt(0.3), c(LAMP))));
         }
-        play = play.child(main.on_click(cx.listener(|t, _, _, cx| t.toggle(cx))));
+        play = play.child(disc.child(main.on_click(cx.listener(|t, _, _, cx| t.toggle(cx)))));
         if solo || song.is_some() {
             play = play.child(ic("next", "next", self.onward_label(), fg).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(|t, _, _, cx| t.onward(cx))));
         }
