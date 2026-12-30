@@ -85,7 +85,7 @@
 
 ### 获取逐字歌词
 
-`POST /api/song/lyric/v1` · 按权限 · 登录实测（2026-12-30）
+`POST /api/song/lyric/v1` · 按权限 · 登录实测
 
 | 项目 | 说明 |
 | --- | --- |
@@ -99,7 +99,7 @@
 
 ### 私人漫游
 
-`POST /api/v1/radio/get` · 需登录 · 登录实测（2026-12-30）
+`POST /api/v1/radio/get` · 需登录 · 登录实测
 
 | 项目 | 说明 |
 | --- | --- |
@@ -113,7 +113,7 @@
 
 ### 告诉网易云不喜欢
 
-`POST /api/radio/trash/add` · 需登录 · 登录实测（2026-12-30，一次）
+`POST /api/radio/trash/add` · 需登录 · 登录实测
 
 | 项目 | 说明 |
 | --- | --- |
@@ -125,7 +125,7 @@
 
 ### 上报听歌
 
-`POST https://clientlog.music.163.com/eapi/feedback/weblog` · 需登录 · 登录实测（2026-12-30）
+`POST https://clientlog.music.163.com/eapi/feedback/weblog` · 需登录 · 登录实测
 
 | 项目 | 说明 |
 | --- | --- |

@@ -248,4 +248,4 @@
 
 ## 能力边界
 
-`/api/listen/together/multi/invite` 请人进房：`roomId`，`groupIds` 为 `"[]"`，`inviteUids` 为 JSON 文字如 `"[123]"`，不需要 `checkToken`。网易云以邀请人的名义发一张“加入多人一起听”的私信卡片，成功为 `code=200` 且 `data.result=true`（2026-12-30 用私密房实测一次）。一次请多人、`groupIds` 的取值没有试过。被拒绝时可改为[私信发送分享链接](MESSAGING.md#send-text)。多人时间线由服务端决定，现有协议未提供将个人暂停或任意跳转同步给所有成员的命令。
+`/api/listen/together/multi/invite` 请人进房：`roomId`，`groupIds` 为 `"[]"`，`inviteUids` 为 JSON 文字如 `"[123]"`，不需要 `checkToken`。网易云以邀请人的名义发一张“加入多人一起听”的私信卡片，成功为 `code=200` 且 `data.result=true`（已实测）。一次请多人、`groupIds` 的取值没有试过。被拒绝时可改为[私信发送分享链接](MESSAGING.md#send-text)。多人时间线由服务端决定，现有协议未提供将个人暂停或任意跳转同步给所有成员的命令。
