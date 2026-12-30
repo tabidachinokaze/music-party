@@ -1887,6 +1887,8 @@ impl Shell {
         (self.live, self.look) = (None, None);
         self.room = None;
         self.room_song = None;
+        // 换了房间可以再请同一个人
+        self.busy.retain(|k| !k.starts_with("inv"));
         self.forget_past();
         self.lit.clear();
         (self.talked, self.person, self.smiling) = (None, None, false);
@@ -2311,18 +2313,22 @@ impl Shell {
         })
     }
     pub fn invite(&mut self, c: &Chat, cx: &mut Context<Self>) {
-        let Some(url) = self.room.as_ref().map(|r| r.invite_url(self.api.me)) else { return };
+        let Some(room) = self.room.clone() else { return };
         let key = format!("inv{}", c.uid);
         if !self.busy.insert(key.clone()) {
             return;
         }
         let (a, uid, who) = (self.api.clone(), c.uid, c.who.clone());
-        self.run(cx, async move { a.send_private(uid, &url).await }, move |t, r, cx| match r {
-            Ok(()) => t.tell(format!("邀请已发给{who}"), cx),
-            Err(e) => {
-                t.busy.remove(&key);
-                t.fail(e, cx)
+        self.run(cx, async move { a.invite(&room, uid).await }, move |t, r, cx| {
+            match r {
+                Ok(true) => t.tell(format!("邀请已发给{who}"), cx),
+                Ok(false) => t.tell(format!("邀请卡片没能发出，已把链接发给{who}"), cx),
+                Err(e) => {
+                    t.busy.remove(&key);
+                    t.fail(e, cx)
+                }
             }
+            if t.peer.as_ref().is_some_and(|p| p.uid == uid) { t.load_history(cx) }
         });
         cx.notify()
     }

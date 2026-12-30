@@ -881,6 +881,20 @@ fn main() {
             }
             return;
         }
+        // 只读：多人一起听邀请卡片的结构
+        if has("dm-invites") {
+            for (n, acc) in &accounts {
+                println!("—— {n} ——");
+                if let Err(e) = music_party::core::shape::dm_invites(&Api::new(Some(acc)), 8).await { return println!("STOP {e}") }
+            }
+            return;
+        }
+        // 会真发一张卡片，要先经用户同意
+        if has("invite-once") {
+            let find = |k: &str| accounts.iter().find(|a| a.0 == k).map(|(_, a)| Api::new(Some(a)));
+            let (Some(a), Some(b)) = (find("a"), find("b")) else { return println!("需要两个账号") };
+            return music_party::core::shape::invite_once(&b, a.me).await;
+        }
         if has("dm-kinds") {
             for (n, acc) in &accounts {
                 println!("—— {n} ——");

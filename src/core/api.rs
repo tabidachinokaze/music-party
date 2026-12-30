@@ -1497,6 +1497,7 @@ mod tests {
             let (l, more) = a.picks_by("room_demo", 1102, "").await.unwrap();
             assert_eq!((l.len(), l[0].1, l[1].1, more.as_deref()), (4, true, false, Some("x")));
             assert_eq!(a.history(1102, 0).await.unwrap().0.iter().filter(|m| m.mine).count(), 2);
+            assert_eq!(a.invite(&a.room().await.unwrap().unwrap(), 1102).await, Ok(true));
             let (l, next) = a.chats(0).await.unwrap();
             assert_eq!((l.len(), next, l[0].who.as_str(), l[0].nick.as_str(), l[0].last.as_str()), (7, None, "南桥", "nanqiao_", "[语音] 23 秒"));
             assert_eq!(l.iter().map(|c| c.official).collect::<Vec<_>>(), [None, Some("官方账号"), None, Some("歌手"), None, Some("官方账号"), None]);

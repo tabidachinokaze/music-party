@@ -164,3 +164,74 @@ pub async fn dm_links(a: &Api, open: usize) -> Res<()> {
     for (k, n) in ways { println!("  {n} 条 {k}") }
     Ok(())
 }
+
+/// 多人一起听的邀请卡片长什么样：固定的话照写，编号、名字、头像都遮掉
+pub async fn dm_invites(a: &Api, open: usize) -> Res<()> {
+    use super::letter::{Slip, To, unwrap_links};
+    // 同一处文字每张都一样，才当作模板写出来
+    let mut words: BTreeMap<String, BTreeMap<String, u32>> = BTreeMap::new();
+    let (mut n, mut mine) = (0, 0);
+    let mut shape = Shape::default();
+    let mut links = BTreeSet::new();
+    let (l, _) = a.chats(0).await?;
+    for c in l.iter().filter(|c| c.unread == 0 && c.official.is_none()).take(open) {
+        tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+        for m in a.raw_history(c.uid, 0).await?["msgs"].as_array().into_iter().flatten() {
+            if !matches!(Slip::parse(&m["msg"]), Some((Slip { to: Some(To::Room(_)), .. }, _))) { continue }
+            let body = super::model::inner(&m["msg"]);
+            n += 1;
+            mine += (m["fromUser"]["userId"].as_u64() == Some(a.me)) as u32;
+            shape.add("卡片", &body);
+            for (at, v) in [("msg", &body["msg"]), ("pushMsg", &body["pushMsg"]), ("title", &body["generalMsg"]["title"]), ("subTitle", &body["generalMsg"]["subTitle"]), ("noticeMsg", &body["generalMsg"]["noticeMsg"]), ("inboxBriefContent", &body["generalMsg"]["inboxBriefContent"]), ("bizChannel", &body["bizChannel"]), ("appName", &body["invokeOperationMap"]["appName"]), ("functionName", &body["invokeOperationMap"]["functionName"]), ("invokeOperation", &body["invokeOperationMap"]["invokeOperation"])] {
+                if let Some(s) = v.as_str() { *words.entry(at.into()).or_default().entry(s.into()).or_default() += 1 }
+            }
+            for u in body["generalMsg"]["nativeUrl"].as_str().into_iter().flat_map(unwrap_links) { links.insert(route(&u)); }
+        }
+    }
+    println!("  邀请卡片 {n} 张，自己发的 {mine}");
+    shape.print();
+    for (k, v) in words {
+        match v.iter().next() {
+            Some((s, _)) if v.len() == 1 && n >= 3 => println!("  {k} 每张都是：{s}"),
+            _ => println!("  {k} 有 {} 种写法，不列出", v.len()),
+        }
+    }
+    for l in links { println!("  链接 {l}") }
+    Ok(())
+}
+
+/// 会真发一张邀请卡片，要先经用户同意。b 建私密房邀请 a，只发一次，从 b 自己的记录里核对，最后退房
+pub async fn invite_once(b: &Api, to: u64) {
+    let nap = |ms| tokio::time::sleep(std::time::Duration::from_millis(ms));
+    match b.room().await {
+        Ok(None) => {}
+        Ok(Some(_)) => return println!("STOP b 已经在房间里"),
+        Err(e) => return println!("STOP {e}"),
+    }
+    let seen = |v: &Value| v["msgs"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_u64()).collect::<BTreeSet<_>>();
+    let before = match b.raw_history(to, 0).await { Ok(v) => seen(&v), Err(e) => return println!("STOP {e}") };
+    nap(800).await;
+    let room = match b.create_room(442682, true).await { Ok(r) => r, Err(e) => return println!("STOP 建房 {e}") };
+    println!("已建房，私密 {}", room.private);
+    nap(1200).await;
+    let sent = b.call("/api/listen/together/multi/invite", json!({"roomId": room.id, "groupIds": "[]", "inviteUids": format!("[{to}]")})).await;
+    match &sent {
+        Ok(v) => { let mut s = Shape::default(); s.add("返回", v); s.print() }
+        Err(e) => println!("发送失败 {e:?}"),
+    }
+    for _ in 0..3 {
+        nap(1500).await;
+        let Ok(v) = b.raw_history(to, 0).await else { println!("记录没取到"); break };
+        let new: Vec<_> = v["msgs"].as_array().into_iter().flatten().filter(|m| m["id"].as_u64().is_some_and(|i| !before.contains(&i))).collect();
+        for m in &new {
+            let slip = super::letter::Slip::parse(&m["msg"]).map(|s| s.0);
+            let same = matches!(slip.as_ref().and_then(|s| s.to.as_ref()), Some(super::letter::To::Room(u)) if *u == room.invite_url(b.me));
+            println!("新消息：b 发的 {}，卡片标题 {:?}，指向这间房且邀请人是 b {same}", m["fromUser"]["userId"].as_u64() == Some(b.me), slip.map(|s| s.title));
+        }
+        if !new.is_empty() { break }
+        println!("还没看到");
+    }
+    println!("退房 {:?}", b.leave_room(&room.id).await.map(drop));
+    nap(800).await;
+    println!("已不在房间 {:?}", b.room().await.map(|r| r.is_none()));
+}

@@ -2,8 +2,9 @@
 //! 上传、登记、发送是三步，前一步成功不代表发出去了。
 use super::{
     api::{Api, Error, MULTI, Res, runtime},
+    letter::To,
     model::{Media, asset, num, text},
-    room::Sticker,
+    room::{Room, Sticker},
 };
 use md5::{Digest, Md5};
 use rodio::{Source, microphone::MicrophoneBuilder};
@@ -537,6 +538,26 @@ impl Api {
             }
         }
         false
+    }
+
+    /// 请一个人来房间：网易云代发官方卡片，手机上点开就能进。明确不让发时改发链接。返回发的是不是卡片
+    pub async fn invite(&self, room: &Room, peer: u64) -> Res<bool> {
+        let (since, url) = (now_ms(), room.invite_url(self.me));
+        match self.call(&format!("{MULTI}invite"), json!({"roomId": room.id, "groupIds": "[]", "inviteUids": format!("[{peer}]")})).await {
+            Ok(v) if v["data"]["result"].as_bool() == Some(true) => return Ok(true),
+            Ok(_) | Err(Error::Denied(_)) => return self.send_private(peer, &url).await.map(|_| false),
+            // 没等到回应也可能已经发出去了，先到记录里找，不重发
+            Err(Error::Unknown(_)) => {}
+            Err(e) => return Err(e),
+        }
+        for wait in [600, 1500] {
+            tokio_sleep(wait).await;
+            let Ok((l, _)) = self.history(peer, 0).await else { continue };
+            if l.iter().any(|m| m.mine && m.time + 60_000 > since && m.slip.as_ref().is_some_and(|s| s.to == Some(To::Room(url.clone())))) {
+                return Ok(true);
+            }
+        }
+        Err(Error::Denied("没有收到回执，不确定邀请有没有发出去，先看看聊天记录".into()))
     }
 
     // —— 自定义表情 ——

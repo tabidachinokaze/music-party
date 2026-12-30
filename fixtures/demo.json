@@ -4985,5 +4985,12 @@
     "msg": "{\"msg\": \"本周为你更新了 30 首\", \"generalMsg\": {\"title\": \"每周歌单\", \"subTitle\": \"30 首\", \"nativeUrl\": \"orpheus://open?url1=orpheus%3A%2F%2Fplaylist%2F9001\", \"cover\": \"\"}}"
    }
   ]
+ },
+ "/api/listen/together/multi/invite": {
+  "code": 200,
+  "data": {
+   "result": true
+  },
+  "message": ""
  }
 }
