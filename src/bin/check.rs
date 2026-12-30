@@ -865,6 +865,16 @@ fn main() {
             say("a 发给 b", &a.send_private(b.me, "测试一下提醒").await, |_| "成功".into());
             return unread(&a, &b).await;
         }
+        // 只读：a、b 互相看在不在线
+        if has("presence") {
+            let find = |k: &str| accounts.iter().find(|a| a.0 == k).map(|(_, a)| Api::new(Some(a)));
+            let (Some(a), Some(b)) = (find("a"), find("b")) else { return println!("需要两个账号") };
+            for (n, from, to) in [("b 看 a", &b, &a), ("a 看 b", &a, &b)] {
+                println!("—— {n} ——");
+                if let Err(e) = music_party::core::shape::presence(from, to.me).await { return println!("STOP {e}") }
+            }
+            return;
+        }
         // 只读：私信的字段结构，不打印任何文字、名字、编号
         if has("dm-shape") {
             for (n, acc) in &accounts {

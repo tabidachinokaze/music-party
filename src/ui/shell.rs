@@ -244,6 +244,7 @@ pub struct Shell {
     pub talks: Vec<Talk>,
     pub past: super::past::Past,
     pub dms: super::dms::Dms,
+    pub(super) online: super::online::Online,
     pub tab: Tab,
     pub side: Side,
     pub drawer: bool,
@@ -590,6 +591,7 @@ impl Shell {
             talks: vec![],
             past: Default::default(),
             dms: Default::default(),
+            online: Default::default(),
             tab: Tab::Queue,
             side: Side::Next,
             drawer: false,
@@ -1383,6 +1385,9 @@ impl Shell {
         }
         self.active = active;
         self.catch_tick(cx);
+        if n % 4 == 0 {
+            self.look_online(cx)
+        }
         // 通知断开时每分钟查一次私信，接着时只兜底
         if n % (if self.notice_on { 2400 } else { 240 }) == 0 && self.acc.is_some() && !self.api.offline {
             self.load_chats(cx)
@@ -2425,6 +2430,7 @@ impl Shell {
         self.rematch = None;
         self.guests.reset();
         self.drop_media(cx);
+        self.online = Default::default();
         (self.chats_known, self.told_at, self.dms) = (false, None, Default::default());
         self.likes.clear();
         (self.who, self.me_info, self.love, self.unfollow, self.booted) = Default::default();

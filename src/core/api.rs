@@ -365,6 +365,12 @@ impl Api {
         if matches!(uri, "/api/msg/private/users" | "/api/msg/private/history") {
             return demo_dms(uri, _data);
         }
+        #[cfg(any(test, feature = "shot"))]
+        if uri == "/api/communication/msg/setting/get" {
+            // 小满查不到；其余双数在线
+            let uid = num(&_data["userId"]);
+            return json!({"code": 200, "data": if uid % 100 == 5 { json!({}) } else { json!({"online": uid % 2 == 0}) }});
+        }
         if uri == "/api/v2/resource/comments" && _data["sortType"] == 3 {
             return demo("/api/v2/resource/comments#3");
         }
@@ -968,6 +974,13 @@ impl Api {
         // 每页不一定正好 30 个，下一页仍按 30 数
         let l: Vec<_> = v["msgs"].as_array().into_iter().flatten().map(|m| Chat::parse(m, self.me)).filter(|c| c.uid > 0).collect();
         Ok((l, (v["more"].as_bool() == Some(true)).then_some(from + 30)))
+    }
+    pub(super) async fn raw_presence(&self, peer: u64) -> Res<Value> {
+        self.call("/api/communication/msg/setting/get", json!({"userId": peer, "scene": 1})).await
+    }
+    /// 这个人现在在不在线；没有明说就是不知道
+    pub async fn online(&self, peer: u64) -> Res<Option<bool>> {
+        Ok(self.raw_presence(peer).await?["data"]["online"].as_bool())
     }
     pub(super) async fn raw_history(&self, peer: u64, before: u64) -> Res<Value> {
         let opt = RequestOption { crypto: CryptoType::Eapi, cookie: self.chat_cookie.clone(), ..Default::default() };

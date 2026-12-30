@@ -50,6 +50,14 @@ impl Shape {
     }
 }
 
+/// 对方在不在线，只看结构
+pub async fn presence(a: &Api, peer: u64) -> Res<()> {
+    let mut s = Shape::default();
+    s.add("在线", &a.raw_presence(peer).await?);
+    s.print();
+    Ok(())
+}
+
 /// 对话列表一页，再看几个没有未读的对话（有未读的不打开）
 pub async fn dms(a: &Api, open: usize) -> Res<()> {
     let v = a.call("/api/msg/private/users", json!({"offset": 0, "limit": 30, "total": "true"})).await?;

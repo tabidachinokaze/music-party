@@ -179,6 +179,7 @@ impl Shell {
 
     pub(super) fn messages(&mut self, fit: Fit, cx: &mut Context<Self>) -> AnyElement {
         let phone = fit.phone();
+        self.online.seen.clear();
         let w = if phone { fit.inner } else if fit.full() { 300. } else if fit.two() { 230. } else { 270. };
         let mut out = div().size_full().px(px(fit.pad)).pt(px(if phone { 16. } else { 28. })).pb(px(if phone { 144. } else { 120. })).flex().gap(px(if fit.full() { 56. } else { 44. }));
         if !phone || self.peer.is_none() {
@@ -212,9 +213,12 @@ impl Shell {
         if rows.is_empty() && end == End::Done {
             list = list.child(sub(if !self.chats_known { "正在取…" } else if official { "没有歌手和官方发来的私信" } else { "还没有和朋友的私信" }))
         }
-        for m in rows {
+        for (i, m) in rows.into_iter().enumerate() {
+            if !official && Self::in_sight(&self.dms.list, i) {
+                self.online.seen.push(m.uid)
+            }
             let on = self.peer.as_ref().is_some_and(|p| p.uid == m.uid);
-            let face = self.face(&m.avatar, &m.who, 40., cx);
+            let face = if official { div().flex_none().child(self.face(&m.avatar, &m.who, 40., cx)) } else { self.live_face(m.uid, &m.avatar, &m.who, 40., cx) };
             // 时间对着名字那行，未读对着下面那行
             let side = div()
                 .flex()
@@ -302,10 +306,15 @@ impl Shell {
                 cx.notify()
             })));
         }
-        let face = self.face(&p.avatar, &p.who, 36., cx);
+        let face = if p.official.is_some() { div().flex_none().child(self.face(&p.avatar, &p.who, 36., cx)) } else { self.live_face(p.uid, &p.avatar, &p.who, 36., cx) };
         let nick = if p.nick.is_empty() { p.who.clone() } else { p.nick.clone() };
-        // 有备注名时写原来的昵称，认证号写是哪种
-        let note = if nick != p.who { Some(format!("昵称：{nick}")) } else { p.official.map(String::from) };
+        // 认证号写是哪种，朋友写在不在线，有备注名时再写原来的昵称
+        let state = p.official.or_else(|| self.is_online(p.uid).map(|on| if on { "在线" } else { "不在线" })).map(String::from);
+        let real = (nick != p.who).then(|| format!("昵称：{nick}"));
+        let note = match (state, real) {
+            (Some(a), Some(b)) => Some(format!("{a}，{b}")),
+            (a, b) => a.or(b),
+        };
         let (uid, avatar) = (p.uid, p.avatar.clone());
         let name = div().min_w_0().flex().flex_col().child(h2(p.who.clone()).when(note.is_some(), |d| d.line_height(px(24.)))).children(note.map(tiny));
         head = head.child(div().flex_1().min_w_0().flex().child(
