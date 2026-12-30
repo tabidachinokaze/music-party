@@ -10,12 +10,12 @@
 
 <table>
   <tr>
-    <td width="50%" align="center"><img src="docs/images/zh/discover.webp" alt="发现页：每日推荐和推荐歌单"><br>发现</td>
-    <td width="50%" align="center"><img src="docs/images/zh/player.webp" alt="深色主题下的自己听"><br>自己听，深色主题</td>
+    <td width="50%" align="center" valign="top"><img src="docs/images/zh/discover.webp" alt="发现页：每日推荐和推荐歌单"><br>发现</td>
+    <td width="50%" align="center" valign="top"><img src="docs/images/zh/player.webp" alt="深色主题下的自己听"><br>自己听，深色主题</td>
   </tr>
   <tr>
-    <td width="50%" align="center"><img src="docs/images/zh/profile.webp" alt="我的主页：喜欢的音乐"><br>我的主页</td>
-    <td width="50%" align="center"><img src="docs/images/desktop.webp" alt="小窗和桌面歌词"><br>小窗和桌面歌词</td>
+    <td width="50%" align="center" valign="top"><img src="docs/images/zh/profile.webp" alt="我的主页：喜欢的音乐"><br>我的主页</td>
+    <td width="50%" align="center" valign="top"><img src="docs/images/desktop.webp" alt="小窗和桌面歌词"><br>小窗和桌面歌词</td>
   </tr>
 </table>
 
