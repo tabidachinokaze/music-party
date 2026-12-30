@@ -1,20 +1,8 @@
-//! “我的”里的云盘和听歌足迹。云盘只看和放，不上传也不删除。
+//! “我的”里的听歌足迹。
 use super::widgets::px;
-use super::{ease::End, profile::small, shell::*, widgets::*};
-use crate::core::model::{Song, Steps};
+use super::{profile::small, shell::*, widgets::*};
+use crate::core::model::Steps;
 use gpui_kit::{prelude::*, *};
-use std::sync::Arc;
-
-#[derive(Default)]
-pub struct Cloud {
-    songs: Arc<Vec<Song>>,
-    count: u64,
-    size: u64,
-    more: bool,
-    ready: bool,
-    busy: bool,
-    bad: bool,
-}
 
 /// 足迹这一栏的样子
 #[derive(Default)]
@@ -27,10 +15,6 @@ pub struct Trace {
     over: Option<(&'static str, usize)>,
 }
 
-fn bytes(n: u64) -> String {
-    let mb = n as f64 / 1_048_576.;
-    if mb >= 1024. { format!("{:.1} GB", mb / 1024.) } else { format!("{:.0} MB", mb.max(1.)) }
-}
 /// 分钟数写成话；上百小时就不写零头
 fn span(mins: u64) -> String {
     match (mins / 60, mins % 60) {
@@ -54,59 +38,6 @@ struct Bar {
 }
 
 impl Shell {
-    // —— 云盘 ——
-
-    /// `fresh` 为从头取：每次打开标签都看一眼有没有变
-    pub(super) fn load_cloud(&mut self, fresh: bool, cx: &mut Context<Self>) {
-        let k = &mut self.cloud;
-        if k.busy || (!fresh && k.ready && !k.more) {
-            return;
-        }
-        (k.busy, k.bad) = (true, false);
-        let (a, from) = (self.api.clone(), if fresh { 0 } else { k.songs.len() });
-        self.run(cx, async move { a.cloud(from).await }, move |t, r, cx| {
-            let k = &mut t.cloud;
-            k.busy = false;
-            match r {
-                Ok(p) => {
-                    let new = p.songs.len();
-                    if fresh { k.songs = Arc::new(p.songs) } else { Arc::make_mut(&mut k.songs).extend(p.songs) }
-                    // 有时一共几首都给齐了，还说后面有
-                    (k.count, k.size, k.ready) = (p.count, p.size, true);
-                    k.more = p.more && new > 0 && (k.songs.len() as u64) < p.count
-                }
-                Err(e) => {
-                    k.bad = true;
-                    t.fail(e, cx)
-                }
-            }
-        });
-        cx.notify()
-    }
-    pub(super) fn cloud_body(&mut self, out: Div, fit: Fit, cx: &mut Context<Self>) -> Div {
-        let k = &self.cloud;
-        let (songs, end) = (k.songs.clone(), End::of(k.busy, k.bad, k.more));
-        if songs.is_empty() {
-            return match end {
-                End::Busy => out.child(sub("正在取…")),
-                End::Done => out.child(sub("云盘里还没有歌。用官方客户端上传的歌会出现在这里。")),
-                _ => out.children(self.end("cloud-more", End::Bad, |t, cx| t.load_cloud(true, cx), cx)),
-            };
-        }
-        let (all, more) = (songs.clone(), k.more);
-        let bar = div().flex().flex_none().items_center().h(px(44.)).pr(px(if fit.phone() { 0. } else { 52. })).child(sub(format!("{} 首，占用 {}", k.count, bytes(k.size)))).child(div().flex_1()).child(tint(ic("play-all", "play", if more { "播放已列出的" } else { "播放全部" }, c(INK))).on_click(cx.listener(move |t, _, _, cx| t.want((*all).clone(), 0, cx))));
-        let n = self.shown.min(songs.len());
-        let mut rows = div().flex().flex_col();
-        for i in 0..n {
-            rows = rows.child(self.track("cloud", &songs, i, false, fit, cx))
-        }
-        // 先把取到的铺完，再去取下一批
-        let next = if n < songs.len() { self.end("cloud-show", End::of(false, false, true), |t, cx| t.show_more(cx), cx) } else { self.end("cloud-more", end, |t, cx| t.load_cloud(false, cx), cx) };
-        out.child(bar).child(rows).children(next)
-    }
-
-    // —— 听歌足迹 ——
-
     pub(super) fn load_steps(&mut self, cx: &mut Context<Self>) {
         if self.trace.busy {
             return;
@@ -196,12 +127,11 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::{bytes, date, span};
+    use super::{date, span};
 
     #[test]
     fn words() {
         assert_eq!((span(0), span(59), span(60), span(436), span(6042)), ("0 分钟".into(), "59 分钟".into(), "1 小时".into(), "7 小时 16 分".into(), "100 小时".into()));
-        assert_eq!((bytes(100_116_456), bytes(3_221_225_472)), ("95 MB".into(), "3.0 GB".into()));
         assert_eq!((date("2026-12-09"), date("")), ((12, 9), (0, 0)));
     }
 }

@@ -255,7 +255,10 @@ impl Shell {
             View::Love => self.need_love(cx),
             View::Albums => self.load_albums(cx),
             View::Stars => self.load_stars(cx),
-            View::Cloud => self.load_cloud(true, cx),
+            View::Cloud => {
+                self.cloud.tidy = false;
+                self.load_cloud(true, cx)
+            }
             View::Rank => self.show_rank(cx),
             View::Heard => self.load_heard(cx),
             View::Follows | View::Fans => self.need_crowd(cx),

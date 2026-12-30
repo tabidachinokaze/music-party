@@ -370,7 +370,7 @@ fn tail(url: &str) -> &str {
 async fn tokio_sleep(ms: u64) {
     let _ = runtime().spawn(async move { tokio::time::sleep(Duration::from_millis(ms)).await }).await;
 }
-fn hex(b: &[u8]) -> String {
+pub(super) fn hex(b: &[u8]) -> String {
     b.iter().map(|b| format!("{b:02x}")).collect()
 }
 /// 路径和查询里的值，只留最安全的字符
@@ -388,7 +388,7 @@ fn digits(s: &str) -> bool {
 }
 
 /// 上传凭据里的桶、对象、资源编号、令牌
-fn grant(t: &Value, bucket: &str) -> Res<(String, String, String, String)> {
+pub(super) fn grant(t: &Value, bucket: &str) -> Res<(String, String, String, String)> {
     let or = |a: &str, b: &str| Some(text(&t[a])).filter(|s| !s.is_empty()).unwrap_or_else(|| text(&t[b]));
     if !matches!(num(&t["channel"]), 0 | 1) {
         return Err(Error::Denied("这个账号现在用的上传方式还不支持".into()));
@@ -402,18 +402,42 @@ fn grant(t: &Value, bucket: &str) -> Res<(String, String, String, String)> {
     Ok((bucket, key, id, token))
 }
 
-async fn put(bucket: String, key: String, token: String, mime: String, data: Vec<u8>) -> Res<()> {
+/// 要传的内容：聊天里的整份在内存里，云盘的歌边读边传
+pub(super) enum Load {
+    All(Vec<u8>),
+    File(std::fs::File, u64),
+}
+impl Load {
+    fn len(&self) -> usize {
+        match self { Load::All(d) => d.len(), Load::File(_, n) => *n as usize }
+    }
+    fn part(&mut self, at: usize, end: usize) -> std::io::Result<Vec<u8>> {
+        use std::io::{Read, Seek, SeekFrom};
+        match self {
+            Load::All(d) => Ok(d[at..end].to_vec()),
+            Load::File(f, _) => {
+                let mut d = vec![0; end - at];
+                f.seek(SeekFrom::Start(at as u64))?;
+                f.read_exact(&mut d)?;
+                Ok(d)
+            }
+        }
+    }
+}
+
+/// `step` 在每传完一段后知道传到哪里，返回 false 就停下
+pub(super) async fn put(host: &str, bucket: String, key: String, token: String, mime: String, mut data: Load, step: impl Fn(usize) -> bool) -> Res<()> {
     static HTTP: OnceLock<reqwest::Client> = OnceLock::new();
     let http = HTTP.get_or_init(|| reqwest::Client::builder().timeout(Duration::from_secs(60)).redirect(reqwest::redirect::Policy::none()).build().expect("网络初始化失败"));
     let bad = || Error::Denied("上传没有成功，还没有发出去".into());
     let (mut at, mut context) = (0, String::new());
     while at < data.len() {
         let end = (at + PART).min(data.len());
-        let mut url = format!("https://nosup-hz1.127.net/{bucket}/{}?offset={at}&complete={}&version=1.0", escape(&key), end == data.len());
+        let mut url = format!("https://{host}/{bucket}/{}?offset={at}&complete={}&version=1.0", escape(&key), end == data.len());
         if !context.is_empty() {
             url += &format!("&context={}", escape(&context))
         }
-        let r = http.post(url).header("x-nos-token", &token).header("Content-Type", &mime).body(data[at..end].to_vec()).send().await.map_err(|_| bad())?;
+        let r = http.post(url).header("x-nos-token", &token).header("Content-Type", &mime).body(data.part(at, end).map_err(|_| bad())?).send().await.map_err(|_| bad())?;
         if !r.status().is_success() {
             return Err(bad());
         }
@@ -425,7 +449,10 @@ async fn put(bucket: String, key: String, token: String, mime: String, data: Vec
         if let Some(c) = v["context"].as_str() {
             context = c.into()
         }
-        at = end
+        at = end;
+        if !step(at) {
+            return Err(Error::Denied("已停下".into()));
+        }
     }
     Ok(())
 }
@@ -446,7 +473,7 @@ impl Api {
     async fn store(&self, t: &Value, bucket: &str, mime: String, data: Vec<u8>, md5: String) -> Res<Up> {
         let (bucket, key, id, token) = grant(t, bucket)?;
         if !self.offline {
-            runtime().spawn(put(bucket.clone(), key.clone(), token, mime, data)).await.map_err(|_| Error::Denied("上传中断，还没有发出去".into()))??
+            runtime().spawn(put("nosup-hz1.127.net", bucket.clone(), key.clone(), token, mime, Load::All(data), |_| true)).await.map_err(|_| Error::Denied("上传中断，还没有发出去".into()))??
         }
         let url = ["outerUrl", "downloadUrl"].iter().find_map(|k| asset(&text(&t[*k]))).unwrap_or_else(|| if bucket == "yyimgs" { format!("https://p1.music.126.net/{key}") } else { format!("https://{bucket}.nos-hz.163yun.com/{key}") });
         Ok(Up { url, id, nos: format!("{bucket}/{key}"), md5 })

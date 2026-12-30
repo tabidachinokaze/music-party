@@ -4719,6 +4719,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "encoding_rs",
  "flate2",
  "futures-util",
  "gpui-kit",
@@ -4734,6 +4735,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "symphonia",
  "tokio",
  "tokio-tungstenite",
  "windows 0.62.2",

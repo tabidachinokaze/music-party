@@ -86,6 +86,8 @@ pub enum Dialog {
     NewList,
     EditList,
     DropList,
+    /// 从云盘删除一首
+    DropCloud,
     Logout,
     Unlike,
     Unfollow,
@@ -196,7 +198,7 @@ pub struct Shell {
     pub(super) keys: bool,
     pub(super) keys_bad: u8,
     pub(super) square: super::square::Square,
-    pub(super) cloud: super::steps::Cloud,
+    pub(super) cloud: super::locker::Cloud,
     pub(super) trace: super::steps::Trace,
     /// 最近一次画歌词的时刻；看不见歌词时不必跟着逐字刷新
     pub(super) words_at: std::cell::Cell<Option<Instant>>,
@@ -763,6 +765,13 @@ impl Shell {
                             t.who.view = View::Cloud;
                             t.load_cloud(true, cx)
                         }
+                        "cloud-tidy" => t.cloud.tidy = true,
+                        #[cfg(feature = "shot")]
+                        "cloud-up" => t.demo_jobs(cx),
+                        "cloud-shred" => t.ask_shred(88001, cx),
+                        "cloud-none" => (t.who.view, t.cloud) = (View::Cloud, Default::default()),
+                        #[cfg(feature = "shot")]
+                        "cloud-add" => t.demo_add(cx),
                         "steps" => {
                             t.who.view = View::Rank;
                             t.see_rank(2, cx)
@@ -987,7 +996,7 @@ impl Shell {
         self.drawer = false;
         self.smiling = false;
         self.shown = 60;
-        (self.sel, self.tidy) = (None, None);
+        (self.sel, self.tidy, self.cloud.tidy) = (None, None, false);
         match p {
             Page::Messages => self.load_chats(cx),
             Page::Room if self.room.is_none() => self.find_room(cx),
@@ -2377,6 +2386,7 @@ impl Shell {
         (self.albums, self.adding, self.dialog, self.stars, self.unstar) = Default::default();
         (self.tidy, self.anchor, self.wiped, self.heard) = Default::default();
         self.drift.reset(false);
+        self.stop_cloud();
         (self.sleep, self.square, self.cloud, self.trace) = Default::default();
         (self.ups, self.menu) = (0, None);
         (self.follow, self.unlike, self.notes, self.extra_for) = Default::default();

@@ -691,6 +691,7 @@ impl Shell {
                     }))),
                 )
             }
+            Dialog::DropCloud => self.shred_body(box_, title, cx),
             Dialog::Sleep => self.sleep_body(box_, title, cx),
             Dialog::Unstar => self.unstar_body(box_, title, cx),
             Dialog::Unfollow => self.unfollow_body(box_, title, cx),

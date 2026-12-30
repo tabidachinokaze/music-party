@@ -95,6 +95,8 @@ enum Do {
     /// 第几位歌手
     One(usize),
     Album,
+    /// 从云盘删除
+    Shred,
 }
 
 /// 正在拖的歌
@@ -227,6 +229,9 @@ impl Shell {
         if matches!(m.from, Origin::Queue(_)) {
             all.push(("x", "从队列移除".into(), Do::Drop))
         }
+        if self.in_locker(s.id) && matches!(m.from, Origin::List(..)) {
+            all.push(("trash", "从云盘删除".into(), Do::Shred))
+        }
         }
         let mut list = div().occlude().w(px(196.)).p(px(6.)).rounded(px(20.)).bg(c(0xF7FBFC)).shadow(shadow(14., 40., 0.3)).flex().flex_col();
         for (i, (mark, label, act)) in all.into_iter().enumerate() {
@@ -268,6 +273,7 @@ impl Shell {
             Do::Artist => self.open_list(who.iter().find(|a| a.1 > 0).map_or(0, |a| a.1), Kind::Artist, cx),
             Do::One(i) => self.open_list(who.get(i).map_or(0, |a| a.1), Kind::Artist, cx),
             Do::Album => self.open_list(song.album_id, Kind::Album, cx),
+            Do::Shred => self.ask_shred(song.id, cx),
         }
     }
 

@@ -3,6 +3,7 @@ pub mod api;
 pub mod audio;
 pub mod desk;
 pub mod live;
+pub mod locker;
 pub mod lyric;
 pub mod matching;
 pub mod media;

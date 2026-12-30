@@ -334,7 +334,7 @@ impl Api {
     pub(super) async fn call(&self, uri: &str, data: Value) -> Res<Value> {
         self.call_by(CryptoType::Eapi, uri, data).await
     }
-    async fn call_by(&self, crypto: CryptoType, uri: &str, data: Value) -> Res<Value> {
+    pub(super) async fn call_by(&self, crypto: CryptoType, uri: &str, data: Value) -> Res<Value> {
         self.request(crypto, uri, data, None).await
     }
     async fn request(&self, crypto: CryptoType, uri: &str, data: Value, permit: Option<Permit>) -> Res<Value> {

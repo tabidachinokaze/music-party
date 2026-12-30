@@ -9,6 +9,7 @@ mod handy;
 mod notes;
 mod keys;
 mod roam;
+mod locker;
 mod sleep;
 mod steps;
 mod square;

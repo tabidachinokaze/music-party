@@ -4532,7 +4532,8 @@
       "st": 0,
       "pl": 320000
      }
-    }
+    },
+    "fileSize": 7813324
    },
    {
     "songId": 4102,
@@ -4559,7 +4560,8 @@
       "st": 0,
       "pl": 320000
      }
-    }
+    },
+    "fileSize": 30214456
    },
    {
     "songId": 4103,
@@ -4586,7 +4588,8 @@
       "st": 0,
       "pl": 320000
      }
-    }
+    },
+    "fileSize": 9120388
    },
    {
     "songId": 4104,
@@ -4613,7 +4616,8 @@
       "st": 0,
       "pl": 320000
      }
-    }
+    },
+    "fileSize": 8240112
    },
    {
     "songId": 4105,
@@ -4640,7 +4644,8 @@
       "st": 0,
       "pl": 320000
      }
-    }
+    },
+    "fileSize": 38104220
    },
    {
     "songId": 88001,
@@ -4662,7 +4667,8 @@
       "picUrl": ""
      },
      "dt": 187000
-    }
+    },
+    "fileSize": 6623956
    }
   ],
   "count": 6,
@@ -4839,5 +4845,22 @@
     }
    ]
   }
+ },
+ "/api/cloud/upload/check": {
+  "code": 200,
+  "songId": "4190",
+  "needUpload": true
+ },
+ "/api/upload/cloud/info/v2": {
+  "code": 200,
+  "songId": "4190"
+ },
+ "/api/cloud/pub/v2": {
+  "code": 200
+ },
+ "/api/cloud/del": {
+  "code": 200,
+  "failIds": [],
+  "succIds": []
  }
 }

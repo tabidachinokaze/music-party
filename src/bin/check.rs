@@ -751,7 +751,7 @@ async fn third(n: &str, a: &Api) {
     nap(500).await;
     say("心动模式", &a.heart(song, love).await, |l| format!("{} 首，能放 {}，有封面 {}", l.len(), l.iter().filter(|s| !s.dead).count(), l.iter().filter(|s| !s.cover.is_empty()).count()));
     nap(500).await;
-    say("云盘", &a.cloud(0).await, |c| format!("{} / {} 首，没名字 {}，没歌手 {}", c.songs.len(), c.count, c.songs.iter().filter(|s| s.name.is_empty()).count(), c.songs.iter().filter(|s| s.artist.is_empty()).count()));
+    say("云盘", &a.cloud(0).await, |c| format!("{} / {} 首，各首相加 {} MB、合计 {} MB、没写大小的 {}，上限 {} GB，两个编号不同的 {}，没名字 {}，没歌手 {}", c.songs.len(), c.count, c.files.values().map(|f| f.1).sum::<u64>() >> 20, c.size >> 20, c.files.values().filter(|f| f.1 == 0).count(), c.max >> 30, c.files.iter().filter(|f| *f.0 != f.1.0).count(), c.songs.iter().filter(|s| s.name.is_empty()).count(), c.songs.iter().filter(|s| s.artist.is_empty()).count()));
     nap(500).await;
     say("足迹", &a.steps().await, |s| {
         let sum = |x: &music_party::core::model::Stretch| x.each.iter().map(|d| d.1).sum::<u64>() == x.mins;

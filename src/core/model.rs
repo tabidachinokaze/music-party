@@ -121,12 +121,17 @@ pub struct Hit {
 #[derive(Clone, Debug, Default)]
 pub struct CloudPage {
     pub songs: Vec<Song>,
+    /// 歌曲编号对应的云盘编号和文件大小。对上曲库后两个编号可能不同，删除要用云盘那个
+    pub files: std::collections::HashMap<u64, (u64, u64)>,
     pub count: u64,
     pub size: u64,
+    /// 一共能放多少
+    pub max: u64,
     pub more: bool,
 }
 impl CloudPage {
     pub fn parse(v: &Value) -> Self {
+        let mut files = std::collections::HashMap::new();
         let songs = list(&v["data"]).iter().map(|x| {
             let mut s = Song::parse(&x["simpleSong"], None);
             // 没对上曲库的歌，名字和歌手在外面那层
@@ -134,9 +139,10 @@ impl CloudPage {
             if s.name.is_empty() { s.name = text(&x["songName"]) }
             if s.artist.is_empty() { s.artist = text(&x["artist"]) }
             if s.album.is_empty() { s.album = text(&x["album"]) }
+            files.insert(s.id, (Some(num(&x["songId"])).filter(|n| *n > 0).unwrap_or(s.id), num(&x["fileSize"])));
             s
         }).filter(|s| s.id != 0).collect();
-        Self { songs, count: num(&v["count"]), size: num(&v["size"]), more: v["hasMore"] == true }
+        Self { songs, files, count: num(&v["count"]), size: num(&v["size"]), max: num(&v["maxSize"]), more: v["hasMore"] == true }
     }
 }
 
