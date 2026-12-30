@@ -1,9 +1,27 @@
-Music Party 0.13.1 将音乐库、正在播放、房间聊天和私信整合到一个随窗宽调整布局的播放器中。
+# Music Party 1.0.0
 
-- **单窗口播放。** 点底栏封面展开正在播放页。宽窗可并排查看封面和歌词，窄窗点「词」阅读完整歌词。调整窗口大小后，仍可回到刚才的页面和搜索结果。
-- **一起听。** 点播放栏的耳机按钮加入、创建或匹配房间。「切换歌曲」可直接搜索匹配用歌，搜索历史按账号保存。成员页跟随官方聊天室推送更新在线人数和名单，头像和昵称在资料到达后补齐。
-- **退房后继续听。** 主动退房时，已播、当前和待播歌曲按顺序转入个人队列，同一首歌被推荐多次也会保留。当前歌曲接着播放，本机已暂停时保留暂停位置。
-- **重新打开播放器。** 个人队列按账号保存，重启后停在上次选中的歌曲，从曲首开始。若退出应用时还在房间，同一账号下次启动时会向网易云确认房间状态，仍在原房即可接回当前进度。
-- **四种界面语言。** 播放器和桌面菜单默认跟随系统，可在「设置 → 外观」随时切换简体中文、繁體中文、English 或日本語。这里也可以分别调整布局、组件和弹窗的背景透明度。
+用 Rust 重写的全新版本。界面重新设计，Windows 安装包从 135 MB 减到 12 MB。
 
-从 0.13.0 升级可在「设置」中打开「应用更新」，或从本页下载 Windows x64 安装包或 Linux x64 AppImage。[单窗口播放器使用说明](https://github.com/tabidachinokaze/music-party/blob/v0.13.1/docs/ADAPTIVE-PLAYER.md)
+- **一起听。** 开房、进房、匹配都在程序里完成，进度跟着房间走，换歌几乎同时。邀请发出去是一张卡片，点网页上的邀请也能直接打开程序。
+- **自己听。** 新增私人漫游、心动模式、歌单分类、云盘上传、听歌足迹和定时关闭。
+- **歌词。** 逐字、译文、罗马音，还有可以锁定、不挡鼠标的桌面歌词。
+- **私信。** 图片、表情、语音都能收发，录音可以先听再发。
+- **小窗。** 主窗口收起，换成一张总在最前的小卡。
+- **四种语言。** 简体中文、繁體中文、English、日本語，跟随系统，也可以在设置里换。
+
+**升级须知**
+
+- 需要重新扫码登录，旧版的登录、队列和设置不会带过来。
+- Windows 上装好新版后，旧版会自动卸载。
+- Linux 上没有全局快捷键。
+
+---
+
+A new version, rewritten in Rust with a redesigned interface. The Windows installer went from 135 MB to 12 MB.
+
+- **Together:** create, join and match rooms in the app, with playback following the room closely.
+- **Solo:** personal radio, heart mode, playlist categories, cloud uploads, listening history and a sleep timer.
+- **Lyrics:** word by word, translated, romanized, and floating on the desktop.
+- **Messages:** pictures, stickers and voice, with a preview before you send a recording.
+
+**Before you upgrade:** you will need to scan the code to sign in again. On Windows the old version is removed automatically.

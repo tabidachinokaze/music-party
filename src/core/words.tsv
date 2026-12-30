@@ -1,0 +1,950 @@
+灯色	Lamp	灯り	燈色
+河色	River	川	河色
+叶色	Leaf	若葉	葉色
+粉色	Pink	ピンク	粉色
+白色	White	白	白色
+桌面歌词	Desktop lyrics	デスクトップ歌詞	桌面歌詞
+桌面歌词没有打开，请再试一次	Desktop lyrics didn't open. Try again.	デスクトップ歌詞を開けませんでした。もう一度お試しください	桌面歌詞沒有開啟，請再試一次
+桌面歌词锁上了，鼠标可以点到下面。要解锁，把鼠标移到歌词上，点上面的锁。	Lyrics are locked and clicks pass through. To unlock, move the pointer over the lyrics and click the lock.	歌詞をロックしました。クリックは下のウィンドウに届きます。解除するには、歌詞にポインターを合わせて鍵をクリックします。	桌面歌詞鎖上了，滑鼠可以點到下面。要解鎖，把滑鼠移到歌詞上，點上面的鎖。
+一起听	Music Party	Music Party	一起聽
+还没有在放的歌	Nothing playing yet	再生中の曲はありません	還沒有在放的歌
+上一首	Previous	前の曲	上一首
+暂停	Pause	一時停止	暫停
+播放	Play	再生	播放
+下一首	Next	次の曲	下一首
+取消喜欢	Unlike	お気に入りから外す	取消喜歡
+喜欢	Like	お気に入り	喜歡
+字小一点	Smaller text	文字を小さく	字小一點
+字大一点	Larger text	文字を大きく	字大一點
+换个颜色	Change color	色を変える	換個顏色
+锁定，不挡鼠标	Lock and let clicks through	ロックしてクリックを通す	鎖定，不擋滑鼠
+关闭桌面歌词	Close desktop lyrics	デスクトップ歌詞を閉じる	關閉桌面歌詞
+解锁桌面歌词	Unlock desktop lyrics	デスクトップ歌詞のロックを解除	解鎖桌面歌詞
+打开桌面歌词	Open desktop lyrics	デスクトップ歌詞を開く	開啟桌面歌詞
+锁定桌面歌词	Lock desktop lyrics	デスクトップ歌詞をロック	鎖定桌面歌詞
+桌面歌词没有逐字时：按句子长短估算	Untimed desktop lyrics: estimate words	時間情報のない歌詞：長さで推定	桌面歌詞沒有逐字時：按句子長短估算
+桌面歌词没有逐字时：整句变色	Untimed desktop lyrics: whole lines	時間情報のない歌詞：行ごと	桌面歌詞沒有逐字時：整句變色
+单曲	Songs	曲	單曲
+歌手	Artists	アーティスト	歌手
+专辑	Albums	アルバム	專輯
+歌单	Playlists	プレイリスト	歌單
+用户	Users	ユーザー	使用者
+歌词	Lyrics	歌詞	歌詞
+搜索{}	Search {}	{}を検索	搜尋{}
+我的	Me	マイページ	我的
+私信	Messages	メッセージ	私訊
+设置	Settings	設定	設定
+返回	Back	戻る	返回
+搜索	Search	検索	搜尋
+发现	Discover	見つける	發現
+歌单分类	Playlist categories	プレイリストのカテゴリ	歌單分類
+房间	Room	ルーム	房間
+自己听	Solo	ひとりで聴く	自己聽
+已收藏	Saved	保存しました	已收藏
+已取消收藏	Removed from saved	保存を解除しました	已取消收藏
+关注天数可能会清零。	Your following streak may reset.	フォロー日数がリセットされることがあります。	關注天數可能會清零。
+你{}，取消后天数可能会清零。	{}. Unfollowing may reset your streak.	{}。解除すると日数がリセットされることがあります。	你{}，取消後天數可能會清零。
+取消收藏？	Remove from saved?	保存を解除しますか？	取消收藏？
+“{}”会从你收藏的{}里移除。{}	"{}" will be removed from your saved {}. {}	「{}」を保存した{}から外します。{}	「{}」會從你收藏的{}裡移除。{}
+留着	Keep	残す	留著
+取消收藏	Remove	解除する	取消收藏
+已加到《{}》	Added to "{}"	「{}」に追加しました	已加到《{}》
+《{}》里已经有这首歌了	"{}" already has this song	「{}」にはすでにこの曲があります	《{}》裡已經有這首歌了
+{}，{}	{}, {}	{}、{}	{}，{}
+关闭	Close	閉じる	關閉
+正在取歌单…	Loading playlists…	プレイリストを読み込み中…	正在取歌單…
+还没有自己建的歌单，先建一个吧。	You have no playlists yet. Create one first.	自分のプレイリストがまだありません。まず作成しましょう。	還沒有自己建的歌單，先建一個吧。
+没有叫这个名字的歌单	No playlist with that name	その名前のプレイリストはありません	沒有叫這個名字的歌單
+已在里面	Already added	追加済み	已在裡面
+正在加…	Adding…	追加中…	正在加…
+加到《{}》	Add to "{}"	「{}」に追加	加到《{}》
+找歌单	Find a playlist	プレイリストを探す	找歌單
+新建歌单	New playlist	新しいプレイリスト	新建歌單
+{} 首	{} {0|song|songs}	{} 曲	{} 首
+复制	Copy	コピー	複製
+只复制网址	Copy link only	リンクだけコピー	只複製網址
+复制文字	Copy text	テキストをコピー	複製文字
+复制卡片链接	Copy card link	カードのリンクをコピー	複製卡片連結
+歌名和歌手	Title and artist	曲名とアーティスト	歌名和歌手
+歌曲链接	Song link	曲のリンク	歌曲連結
+已复制	Copied	コピーしました	已複製
+复制这句	Copy this line	この行をコピー	複製這句
+复制整首歌词	Copy all lyrics	歌詞をすべてコピー	複製整首歌詞
+{}：{}	{}: {}	{}：{}	{}：{}
+选一个人，看看聊了什么	Pick someone to see your chat	相手を選ぶと会話が表示されます	選一個人，看看聊了什麼
+朋友	Friends	友だち	朋友
+歌手和官方	Artists & official	アーティストと公式	歌手和官方
+正在取…	Loading…	読み込み中…	正在取…
+没有歌手和官方发来的私信	No messages from artists or official accounts	アーティストや公式からのメッセージはありません	沒有歌手和官方發來的私訊
+还没有和朋友的私信	No messages with friends yet	友だちとのメッセージはまだありません	還沒有和朋友的私訊
+只能在手机上打开	Opens on mobile only	スマホでのみ開けます	只能在手機上開啟
+点一下播放	Click to play	クリックして再生	點一下播放
+打开歌手主页	Open artist page	アーティストページを開く	開啟歌手個人頁
+点一下打开	Click to open	クリックして開く	點一下開啟
+看看这间房	See this room	このルームを見る	看看這間房
+在浏览器里打开	Open in browser	ブラウザーで開く	在瀏覽器裡開啟
+来自 {}	From {}	{} より	來自 {}
+返回私信列表	Back to messages	メッセージ一覧に戻る	返回私訊清單
+在线	Online	オンライン	線上
+不在线	Offline	オフライン	離線
+昵称：{}	Nickname: {}	ニックネーム：{}	暱稱：{}
+打开{}的主页	Open {}'s profile	{}のページを開く	開啟{}的個人頁
+已邀请	Invited	招待済み	已邀請
+邀请来听	Invite to listen	一緒に聴こうと誘う	邀請來聽
+私信内容	Message	メッセージ内容	私訊內容
+发送	Send	送信	傳送
+围坐	Together	みんなで聴く	圍坐
+设置与账号	Settings and accounts	設定とアカウント	設定與帳號
+房间里还没有歌	No songs in the room yet	ルームにまだ曲がありません	房間裡還沒有歌
+挑一首，或开一间房	Pick a song or start a room	曲を選ぶか、ルームを開きましょう	挑一首，或開一間房
+正在取歌…	Loading song…	曲を読み込み中…	正在取歌…
+静音中，房间还在继续	Muted. The room plays on	ルームは再生中	靜音中，房間還在繼續
+{} / {}，已同步	{} / {}, in sync	{} / {}、同期済み	{} / {}，已同步
+只暂停我的声音	Pause only my sound	自分の音だけ止める	只暫停我的聲音
+听房间的声音	Hear the room	ルームの音を聴く	聽房間的聲音
+正在播放	Now playing	再生中	正在播放
+回到现场	Back to the room	ルームの再生に戻る	回到現場
+你点亮过，共 {} 次	You lit this. {} {0|light|lights} in total	点灯済み、合計 {} 回	你點亮過，共 {} 次
+点亮这首歌，已有 {} 次	Light up this song. {} {0|light|lights} so far	この曲を点灯。現在 {} 回	點亮這首歌，已有 {} 次
+请求切歌	Ask to skip	スキップを依頼	請求切歌
+我的音量	My volume	自分の音量	我的音量
+音量	Volume	音量	音量
+已退出心动模式，队列还在	Heartbeat mode is off. Your queue is still here	ハートモードを終了しました。再生リストはそのままです	已退出心動模式，佇列還在
+先喜欢几首歌，才能从它们出发	Like a few songs first, then we can start from them	まず何曲かお気に入りに入れてください	先喜歡幾首歌，才能從它們出發
+正在取你喜欢的歌，稍等一下	Loading your liked songs. One moment	お気に入りの曲を読み込んでいます。少しお待ちください	正在取你喜歡的歌，稍等一下
+正在进房间，取消后再试	Joining a room. Cancel that first	ルームに参加中です。キャンセルしてからお試しください	正在進房間，取消後再試
+这次没有取到歌，稍后再试	Couldn't get songs this time. Try again later	曲を取得できませんでした。しばらくしてからお試しください	這次沒有取到歌，稍後再試
+心动模式开始了，后面换成了相近的歌	Heartbeat mode is on. Similar songs come next	ハートモードを開始しました。次から似た曲が流れます	心動模式開始了，後面換成了相近的歌
+没有取到新的歌，稍后再试	No new songs came back. Try again later	新しい曲を取得できませんでした。しばらくしてからお試しください	沒有取到新的歌，稍後再試
+好，以后少放这首	Got it. You'll hear this less	わかりました。この曲は控えめにします	好，以後少放這首
+漫游	Radio	おまかせ	漫遊
+心动模式	Heartbeat mode	ハートモード	心動模式
+私人漫游	Personal radio	おまかせ再生	私人漫遊
+一直放下去	Keep playing	ずっと流す	一直放下去
+不用选歌，按你的口味推荐。	Songs picked to your taste.	好みに合う曲が流れます。	不用選歌，按你的口味推薦。
+不用选歌，按你的口味一直放下去。	No need to choose. It keeps playing to your taste.	選ばなくても、好みに合う曲が流れ続けます。	不用選歌，按你的口味一直放下去。
+打开播放页	Open player	プレーヤーを開く	開啟播放頁
+开始漫游	Start radio	再生を始める	開始漫遊
+没有更多了	That's everything	これ以上ありません	沒有更多了
+显示译文	Show translation	翻訳を表示	顯示譯文
+正在显示译文，点一下换成罗马音	Showing translation. Click for romanization	翻訳を表示中。クリックでローマ字に切り替え	正在顯示譯文，點一下換成羅馬音
+隐藏译文	Hide translation	翻訳を隠す	隱藏譯文
+正在显示罗马音，点一下加上译文	Showing romanization. Click to add translation	ローマ字を表示中。クリックで翻訳も表示	正在顯示羅馬音，點一下加上譯文
+正在显示罗马音和译文，点一下都隐藏	Showing both. Click to hide them	ローマ字と翻訳を表示中。クリックで両方隠す	正在顯示羅馬音和譯文，點一下都隱藏
+显示罗马音和译文	Show romanization and translation	ローマ字と翻訳を表示	顯示羅馬音和譯文
+显示罗马音	Show romanization	ローマ字を表示	顯示羅馬音
+只显示原文	Show original only	原文だけ表示	只顯示原文
+还没有取到歌词	No lyrics yet	歌詞がまだありません	還沒有取到歌詞
+双击从“{}”开始	Double-click to start from "{}"	ダブルクリックで「{}」から再生	雙擊從「{}」開始
+翻回封面	Back to cover	ジャケットに戻る	翻回封面
+翻到歌词	Show lyrics	歌詞を見る	翻到歌詞
+没有取到，再试一次	Couldn't load. Try again	読み込めませんでした。もう一度	沒有取到，再試一次
+收起评论	Hide comments	コメントを閉じる	收起評論
+这个邀请已经失效了，请朋友重新发一个	This invite has expired. Ask your friend for a new one	この招待は期限切れです。もう一度送ってもらってください	這個邀請已經失效了，請朋友重新發一個
+匹配需要通知连接，请连接后再试	Matching needs the notification connection. Try again once it's up	マッチングには通知の接続が必要です。接続後にお試しください	配對需要通知連線，請連線後再試
+先选一首歌	Pick a song first	まず曲を選んでください	先選一首歌
+你已经在另一间房里，已接上。离开后才能加入新房间	You're already in another room, so we reconnected you. Leave it to join a new one	すでに別のルームにいるため、そちらに接続しました。退出すると新しいルームに入れます	你已經在另一間房裡，已接上。離開後才能加入新房間
+已加入房间	Joined the room	ルームに参加しました	已加入房間
+未能确认加入，请查看房间状态	Couldn't confirm you joined. Check the room status	参加を確認できませんでした。ルームの状態を確認してください	未能確認加入，請檢視房間狀態
+通知连接已断开，请稍后再试	Notification connection lost. Try again later	通知の接続が切れました。しばらくしてからお試しください	通知連線已斷開，請稍後再試
+请重新选一首歌	Pick a song again	曲を選び直してください	請重新選一首歌
+匹配超时，可以换首歌再试	Matching timed out. Try another song	時間切れです。別の曲でお試しください	配對超時，可以換首歌再試
+没有收到匹配回执，已停止等待	No reply to the match request, so we stopped waiting	マッチングの応答がないため、待機を終了しました	沒有收到配對回執，已停止等待
+这次没匹配到同好，换首歌试试	No match this time. Try another song	今回は見つかりませんでした。別の曲で試してみましょう	這次沒配對到同好，換首歌試試
+（{}）	 ({})	（{}）	（{}）
+未收到取消回执	No reply to the cancel request	キャンセルの応答がありません	未收到取消回執
+已停止等待，未确认服务端取消。{}	Stopped waiting. The server didn't confirm the cancel. {}	待機を終了しました。サーバー側のキャンセルは未確認です。{}	已停止等待，未確認伺服器取消。{}
+账号还在原来的房间里，没有切换	You're still in the original room. Nothing changed	元のルームにいるままです。切り替えていません	帳號還在原來的房間裡，沒有切換
+上一轮还没确认取消，稍后再试	The last round isn't confirmed as cancelled. Try again later	前回のキャンセルがまだ確認できていません。しばらくしてからお試しください	上一輪還沒確認取消，稍後再試
+通知连接已断开，暂时无法换房	Notification connection lost. Can't switch rooms right now	通知の接続が切れたため、今はルームを替えられません	通知連線已斷開，暫時無法換房
+账号仍在房间里，没有重新匹配	You're still in the room. No new match was started	まだルームにいるため、新しいマッチングは始めていません	帳號仍在房間裡，沒有重新配對
+今天	Today	今日	今天
+昨天	Yesterday	昨日	昨天
+更早	Earlier	それ以前	更早
+歌单名要在 1 到 40 字之间	Playlist names need 1 to 40 characters	プレイリスト名は 1～40 文字で入力してください	歌單名要在 1 到 40 字之間
+建好了《{}》	Created "{}"	「{}」を作成しました	建好了《{}》
+正在建…	Creating…	作成中…	正在建…
+建好并加进去	Create and add	作成して追加	建好並加進去
+建歌单	Create	作成	建歌單
+歌单名	Playlist name	プレイリスト名	歌單名
+只有自己能看到	Only visible to me	自分だけに公開	只有自己能看到
+取消	Cancel	キャンセル	取消
+简介最多 {} 字，现在有 {} 字	Descriptions can have up to {} characters. This has {}	説明は {} 文字までです。現在 {} 文字	簡介最多 {} 字，現在有 {} 字
+歌单改好了	Playlist updated	プレイリストを更新しました	歌單改好了
+删掉了《{}》	Deleted "{}"	「{}」を削除しました	刪掉了《{}》
+删除这个歌单	Delete this playlist	このプレイリストを削除	刪除這個歌單
+歌单简介	Playlist description	プレイリストの説明	歌單簡介
+正在保存…	Saving…	保存中…	正在儲存…
+保存	Save	保存	儲存
+里面有 {} 首歌，	It has {} {0|song|songs}. 	{} 曲入っています。	裡面有 {} 首歌，
+《{}》{}删掉后找不回来。歌曲本身不受影响。	"{0}" can't be restored once deleted. {1}The songs themselves aren't affected.	「{0}」は削除すると元に戻せません。{1}曲そのものには影響しません。	《{}》{}刪掉後找不回來。歌曲本身不受影響。
+正在删…	Deleting…	削除中…	正在刪…
+删除	Delete	削除	刪除
+已从歌单移除	Removed from playlist	プレイリストから外しました	已從歌單移除
+歌单里已经没有这首歌了	This song is no longer in the playlist	この曲はもうプレイリストにありません	歌單裡已經沒有這首歌了
+正在移除…	Removing…	削除中…	正在移除…
+确认移除	Remove	外す	確認移除
+移除《{}》	Remove "{}"	「{}」を外す	移除《{}》
+还没有听过的歌	Nothing played yet	まだ何も聴いていません	還沒有聽過的歌
+没有找到这首歌	Couldn't find this song	この曲は見つかりませんでした	沒有找到這首歌
+歌曲	Song	曲	歌曲
+{}{}《{}》	{} {} "{}"	{1}「{2}」を{0}	{}{}《{}》
+打开	Open	開く	開啟
+请先完成当前的房间操作	Finish the current room action first	今のルーム操作を先に終えてください	請先完成目前的房間操作
+这个链接不是多人一起听的邀请，这里打不开	This link isn't a group room invite, so it can't open here	グループルームの招待ではないため、ここでは開けません	這個連結不是多人一起聽的邀請，這裡打不開
+没能登记，系统没有允许	Couldn't register. The system refused	登録できませんでした。システムに拒否されました	沒能登記，系統沒有允許
+没能撤销，请再试一次	Couldn't undo that. Try again	解除できませんでした。もう一度お試しください	沒能撤銷，請再試一次
+没能打开，系统没有允许	Couldn't turn it on. The system refused	オンにできませんでした。システムに拒否されました	沒能開啟，系統沒有允許
+没能关掉，请再试一次	Couldn't turn it off. Try again	オフにできませんでした。もう一度お試しください	沒能關掉，請再試一次
+开机自动启动	Start at sign-in	ログイン時に自動で起動	開機自動啟動
+现在启动的是另一个位置的本程序，勾上就换成这个。	Another copy of this app starts now. Tick to use this one.	今は別の場所にあるこのアプリが起動します。オンにするとこちらに替わります。	現在啟動的是另一個位置的本程式，勾上就換成這個。
+在系统的“启动应用”里被关掉了，勾上会重新打开。	Turned off in the system's startup apps. Tick to turn it back on.	システムの「スタートアップ アプリ」でオフになっています。オンにすると再び有効になります。	在系統的「啟動應用」裡被關掉了，勾上會重新開啟。
+登录系统后直接收在托盘，不弹出窗口。	Starts in the tray without opening a window.	ウィンドウを開かず、トレイで起動します。	登入系統後直接收在系統匣，不彈出視窗。
+用本程序打开一起听邀请	Open Listen Together invites with this app	一緒に聴く招待をこのアプリで開く	用本程式開啟一起聽邀請
+现在由别的程序打开。换成本程序后，在这里关掉就会还给它。	Another app opens them now. If you switch to this one, turning it off here hands them back.	今は別のアプリで開きます。こちらに替えたあとでオフにすると、元のアプリに戻ります。	現在由別的程式開啟。換成本程式後，在這裡關掉就會還給它。
+在浏览器里打开朋友的邀请链接，点加入就会到这里。会先给你看是谁的房间，不会直接加入。	Open a friend's invite in your browser and choose Join to come here. You'll see whose room it is before joining.	友だちの招待リンクをブラウザーで開いて「参加」を押すと、ここに来ます。参加する前に、誰のルームか確認できます。	在瀏覽器裡開啟朋友的邀請連結，點加入就會到這裡。會先給你看是誰的房間，不會直接加入。
+你会先离开现在的房间。	You'll leave the current room first. 	先に今のルームから退出します。	你會先離開現在的房間。
+{}这台电脑上保存的登录、这个账号的播放队列和最近播放都会删掉，下次要重新扫码。歌单和喜欢的歌不受影响。	{}The sign-in, queue and recent plays saved on this computer for this account will be deleted, and you'll need to scan again next time. Your playlists and liked songs aren't affected.	{}このパソコンに保存したログイン情報、このアカウントの再生リストと最近再生した曲を削除します。次回は QR コードの読み取りが必要です。プレイリストとお気に入りには影響しません。	{}這台電腦上儲存的登入、這個帳號的播放佇列和最近播放都會刪掉，下次要重新掃碼。歌單和喜歡的歌不受影響。
+正在退出…	Signing out…	ログアウト中…	正在退出…
+退出登录	Sign out	ログアウト	退出登入
+没能删掉保存的登录，请再试一次	Couldn't delete the saved sign-in. Try again	保存したログイン情報を削除できませんでした。もう一度お試しください	沒能刪掉儲存的登入，請再試一次
+已退出登录	Signed out	ログアウトしました	已退出登入
+已删掉这台电脑上的登录，但网易云没有确认退出	The sign-in on this computer is deleted, but NetEase didn't confirm the sign-out	このパソコンのログイン情報は削除しましたが、NetEase 側のログアウトは確認できませんでした	已刪掉這台電腦上的登入，但網易雲沒有確認退出
+最近私信	Recent chats	最近のメッセージ	最近私訊
+互相关注	Friends	相互フォロー	互相關注
+已关注	Following	フォロー中	已關注
+还没有可以邀请的朋友，可以复制链接发给他们。	No friends to invite yet. You can copy the link and send it.	招待できる友だちがまだいません。リンクをコピーして送れます。	還沒有可以邀請的朋友，可以複製連結發給他們。
+没有找到这个人	Couldn't find this person	見つかりませんでした	沒有找到這個人
+已在房间	In the room	ルームにいます	已在房間
+已发送	Sent	送信済み	已傳送
+邀请	Invite	招待	邀請
+找朋友	Find friends	友だちを探す	找朋友
+复制邀请链接	Copy invite link	招待リンクをコピー	複製邀請連結
+链接已复制	Link copied	リンクをコピーしました	連結已複製
+分享到 QQ	Share to QQ	QQ で共有	分享到 QQ
+当前不在房间中	You're not in a room	ルームに入っていません	目前不在房間中
+演示数据不会打开 QQ	Demo data doesn't open QQ	デモデータでは QQ を開きません	演示資料不會開啟 QQ
+无法打开 QQ，请复制邀请链接	Couldn't open QQ. Copy the invite link instead	QQ を開けませんでした。招待リンクをコピーしてください	無法開啟 QQ，請複製邀請連結
+这首歌暂时没有音源	This song isn't available right now	この曲は現在再生できません	這首歌暫時沒有音源
+正在放这首	This song is playing	この曲を再生中です	正在放這首
+下一首就放《{}》	"{}" plays next	次に「{}」を再生します	下一首就放《{}》
+《{}》排到队列末尾了	"{}" is at the end of the queue	「{}」を再生リストの最後に追加しました	《{}》排到佇列末尾了
+从队列移除《{}》	Removed "{}" from the queue	「{}」を再生リストから外しました	從佇列移除《{}》
+收藏表情	Save sticker	スタンプを保存	收藏貼圖
+下一首播放	Play next	次に再生	下一首播放
+加到队列末尾	Add to queue	再生リストの最後に追加	加到佇列末尾
+推到房间	Recommend to room	ルームにリクエスト	推到房間
+加到歌单	Add to playlist	プレイリストに追加	加到歌單
+查看评论	View comments	コメントを見る	檢視評論
+看歌手	View artist	アーティストを見る	看歌手
+看专辑	View album	アルバムを見る	看專輯
+从队列移除	Remove from queue	再生リストから外す	從佇列移除
+从云盘删除	Delete from cloud	クラウドから削除	從雲端硬碟刪除
+托盘没有启动，全局快捷键用不了	The tray isn't running, so global shortcuts don't work	トレイが起動していないため、グローバルショートカットは使えません	系統匣沒有啟動，全域快捷鍵用不了
+快捷键都恢复成默认的了	Shortcuts are back to defaults	ショートカットを初期設定に戻しました	快捷鍵都恢復成預設的了
+按下新的组合键	Press new keys	新しいキーを押してください	按下新的組合鍵
+未设置	Not set	未設定	未設定
+全局	Global	グローバル	全域
+窗口里	In window	ウィンドウ内	視窗裡
+{}，{}：{}{}	{}, {}: {}{}	{}、{}：{}{}	{}，{}：{}{}
+，被别的程序占用	, taken by another app	、ほかのアプリが使用中	，被別的程式佔用
+打开全局快捷键，窗口不在前面也能用	Turn on global shortcuts, which work in the background	グローバルショートカットをオンにする（ほかのアプリの使用中も有効）	開啟全域快捷鍵，視窗不在前面也能用
+快捷键	Shortcuts	ショートカット	快捷鍵
+点一下格子，再按新的组合键。按 Backspace 清空，按 Esc 不改。	Click a box, then press new keys. Backspace clears it, Esc keeps it.	枠をクリックして新しいキーを押します。Backspace で消去、Esc で変更しません。	點一下格子，再按新的組合鍵。按 Backspace 清空，按 Esc 不改。
+被别的程序占用，用不了：{}。换一个键就行。	Taken by another app: {}. Pick another key.	ほかのアプリが使用中です：{}。別のキーにしてください。	被別的程式佔用，用不了：{}。換一個鍵就行。
+、	, 	、	、
+都恢复成默认的	Reset all	すべて初期設定に戻す	都恢復成預設的
+《{}》已经在喜欢里了	"{}" is already liked	「{}」はすでにお気に入りです	《{}》已經在喜歡裡了
+房间的进度大家共用，不能快进或后退	Everyone shares the room's position, so you can't seek	再生位置は全員で共有しているため、早送りや巻き戻しはできません	房間的進度大家共用，不能快進或後退
+有的快捷键被别的程序占用了，设置里标红的就是	Some shortcuts are taken by other apps. They're marked red in Settings	一部のショートカットはほかのアプリが使用中です。設定で赤く表示しています	有的快捷鍵被別的程式佔用了，設定裡標紅的就是
+音量 {}%	Volume {}%	音量 {}%	音量 {}%
+在一起听里不能直接切歌，可以请求切歌	You can't skip directly while listening together, but you can ask to skip	みんなで聴いているときは直接スキップできません。スキップを依頼できます	在一起聽裡不能直接切歌，可以請求切歌
+传到云盘	Upload to cloud	クラウドにアップロード	傳到雲端硬碟
+传好了 {} 首	Uploaded {} {0|song|songs}	{} 曲をアップロードしました	傳好了 {} 首
+云盘里已经有《{}》了	"{}" is already in your cloud	「{}」はすでにクラウドにあります	雲端硬碟裡已經有《{}》了
+还没有传	Not uploaded yet	未アップロード	還沒有傳
+正在停下…	Stopping…	停止中…	正在停下…
+正在登记…	Registering…	登録中…	正在登記…
+正在上传，共 {}	Uploading, {} in total	アップロード中、全 {}	正在上傳，共 {}
+正在上传 {}%，共 {}	Uploading {}% of {}	アップロード中 {}%、全 {}	正在上傳 {}%，共 {}
+排队中，{}	Waiting, {}	待機中、{}	排隊中，{}
+再传一次《{}》	Upload "{}" again	「{}」をもう一度アップロード	再傳一次《{}》
+知道了	OK	OK	知道了
+不传《{}》	Don't upload "{}"	「{}」をアップロードしない	不傳《{}》
+还有 {} 首在排队	{} more {0|song|songs} waiting	あと {} 曲が待機中	還有 {} 首在排隊
+从云盘删掉了《{}》	Deleted "{}" from cloud	「{}」をクラウドから削除しました	從雲端硬碟刪掉了《{}》
+从云盘删除？	Delete from cloud?	クラウドから削除しますか？	從雲端硬碟刪除？
+《{}》的文件会从云盘里删掉，找不回来。电脑上的原文件不受影响。	The file "{}" will be deleted from your cloud for good. The original on your computer isn't affected.	「{}」のファイルをクラウドから完全に削除します。パソコンの元ファイルには影響しません。	《{}》的檔案會從雲端硬碟裡刪掉，找不回來。電腦上的原檔案不受影響。
+，	, 	、	，
+从云盘删除《{}》	Delete "{}" from cloud	「{}」をクラウドから削除	從雲端硬碟刪除《{}》
+选几首上传	Choose songs to upload	アップロードする曲を選択	選幾首上傳
+云盘里还没有歌。可以把电脑上的歌传上来，也可以直接拖到这里。	No songs in your cloud yet. Upload some from your computer, or drag them here.	クラウドにまだ曲がありません。パソコンの曲をアップロードするか、ここにドラッグしてください。	雲端硬碟裡還沒有歌。可以把電腦上的歌傳上來，也可以直接拖到這裡。
+，共 {}	 of {}	／{}	，共 {}
+{} 首，占用 {}{}	{} {0|song|songs}, using {}{}	{} 曲、使用量 {}{}	{} 首，佔用 {}{}
+上传歌曲	Upload songs	曲をアップロード	上傳歌曲
+播放已列出的	Play listed songs	表示中の曲を再生	播放已列出的
+播放全部	Play all	すべて再生	播放全部
+整理好了	Done	整理を終える	整理好了
+删除歌曲	Delete songs	曲を削除	刪除歌曲
+这是加密的下载文件，传上去也放不了	This is an encrypted download. It won't play even if uploaded	暗号化されたダウンロードファイルです。アップロードしても再生できません	這是加密的下載檔案，傳上去也放不了
+没有传完，云盘里没有变化	The upload didn't finish. Your cloud is unchanged	アップロードが完了しませんでした。クラウドに変更はありません	沒有傳完，雲端硬碟裡沒有變化
+最小化	Minimize	最小化	最小化
+还原	Restore	元に戻す	還原
+最大化	Maximize	最大化	最大化
+缩放 {}%	Zoom {}%	拡大率 {}%	縮放 {}%
+用作背景	Use as background	背景に使う	用作背景
+浅色	Light	ライト	淺色
+深色	Dark	ダーク	深色
+跟随系统	System	自動	跟隨系統
+正在处理…	Working…	処理中…	正在處理…
+换一张图片	Change picture	別の画像にする	換一張圖片
+选一张图片	Choose a picture	画像を選ぶ	選一張圖片
+恢复默认背景	Restore default background	元の背景に戻す	恢復預設背景
+外观	Appearance	外観	外觀
+主题	Theme	テーマ	主題
+缩放	Zoom	拡大率	縮放
+也可以按 Ctrl 加减号，Ctrl 0 还原。	You can also press Ctrl and plus or minus. Ctrl 0 resets it.	Ctrl と＋／－でも変えられます。Ctrl 0 で元に戻ります。	也可以按 Ctrl 加減號，Ctrl 0 還原。
+背景图片	Background picture	背景画像	背景圖片
+PNG、JPEG 或 WebP，20 MB 以内。	PNG, JPEG or WebP, up to 20 MB.	PNG、JPEG、WebP（20 MB まで）	PNG、JPEG 或 WebP，20 MB 以內。
+不模糊	No blur	ぼかしなし	不模糊
+轻微模糊	Slight blur	少しぼかす	輕微模糊
+明显模糊	Strong blur	強くぼかす	明顯模糊
+图片明显	Vivid	はっきり	圖片明顯
+适中	Medium	標準	適中
+图片淡	Faint	淡く	圖片淡
+截图	Screenshot	スクリーンショット	螢幕截圖
+发图片	Send picture	画像を送る	發圖片
+选这张	Choose this	これを選ぶ	選這張
+正在发…	Sending…	送信中…	正在發…
+{}×{}，{}	{}×{}, {}	{}×{}、{}	{}×{}，{}
+不发这张	Don't send this	これを送らない	不發這張
+已经不在房间里了	You're no longer in the room	もうルームにいません	已經不在房間裡了
+看大图：{}	View picture: {}	画像を見る：{}	看大圖：{}
+正在存…	Saving…	保存中…	正在存…
+没有取到这张图片，再试一次	Couldn't load this picture. Try again	この画像を読み込めませんでした。もう一度お試しください	沒有取到這張圖片，再試一次
+表情	Sticker	スタンプ	貼圖
+上一个还没存好，等一下再试	The last one is still saving. Try again in a moment	前のスタンプを保存中です。少し待ってからお試しください	上一個還沒存好，等一下再試
+已存到我的表情	Saved to my stickers	マイスタンプに保存しました	已存到我的貼圖
+添加表情	Add sticker	スタンプを追加	新增貼圖
+加成表情	Add as sticker	スタンプにする	加成貼圖
+整理	Organize	整理	整理
+删除 {} 个	Delete {}	{} 個を削除	刪除 {} 個
+完成	Done	完了	完成
+删掉了 {} 个表情	Deleted {} {0|sticker|stickers}	スタンプを {} 個削除しました	刪掉了 {} 個貼圖
+录语音	Record voice	音声を録音	錄語音
+不要了	Discard	破棄	不要了
+录好了，先听听	Recorded. Have a listen first	録音しました。まず聞いてみましょう	錄好了，先聽聽
+停下	Stop	停止	停下
+试听	Preview	試聴	試聽
+发送语音	Send voice	音声を送信	傳送語音
+说得太短了	Too short	短すぎます	說得太短了
+录音存不下来	Couldn't save the recording	録音を保存できませんでした	錄音存不下來
+停下语音	Stop voice	音声を停止	停下語音
+听语音，{} 秒	Play voice, {} {0|second|seconds}	音声を聞く、{} 秒	聽語音，{} 秒
+录满一分钟了，听听再发	That's one minute. Listen before you send	1 分になりました。聞いてから送りましょう	錄滿一分鐘了，聽聽再發
+这条语音放不出来	This voice message won't play	この音声は再生できません	這條語音放不出來
+小窗没有打开，请再试一次	The mini player didn't open. Try again	ミニプレーヤーを開けませんでした。もう一度お試しください	迷你視窗沒有開啟，請再試一次
+队列里还没有歌	The queue is empty	再生リストは空です	佇列裡還沒有歌
+后面还没有歌	Nothing comes next	次の曲はありません	後面還沒有歌
+顶《{}》，已有 {} 次	Upvote "{}", {} so far	「{}」に投票、現在 {} 票	頂《{}》，已有 {} 次
+已经顶过这首了	You already upvoted this	この曲には投票済みです	已經頂過這首了
+回到主窗口	Back to main window	メインウィンドウに戻る	回到主視窗
+你点亮过这首歌	You lit up this song	この曲を点灯済み	你點亮過這首歌
+点亮这首歌	Light up this song	この曲を点灯	點亮這首歌
+收起音量	Hide volume	音量を閉じる	收起音量
+收起列表	Hide list	リストを閉じる	收起清單
+展开列表	Show list	リストを開く	展開清單
+评论要在 1 到 {} 字之间	Comments need 1 to {} characters	コメントは 1～{} 文字で入力してください	評論要在 1 到 {} 字之間
+回复发出去了	Reply posted	返信しました	回覆發出去了
+评论发出去了	Comment posted	コメントしました	評論發出去了
+{}没有发出去：{}	{} not posted: {}	{}を送信できませんでした：{}	{}沒有發出去：{}
+回复	Reply	返信	回覆
+评论	Comments	コメント	評論
+评论已删除	Comment deleted	コメントを削除しました	評論已刪除
+取消点赞	Remove like	いいねを取り消す	取消按讚
+点赞，已有 {} 个	Like. {} so far	いいね、現在 {} 件	按讚，已有 {} 個
+回复{}	Reply to {}	{}に返信	回覆{}
+正在删除…	Deleting…	削除中…	正在刪除…
+确认删除	Confirm delete	削除する	確認刪除
+收起回复	Hide replies	返信を閉じる	收起回覆
+展开 {} 条回复	Show {} {0|reply|replies}	返信 {} 件を表示	展開 {} 條回覆
+更多回复	More replies	さらに返信を表示	更多回覆
+热门	Top	人気	熱門
+最新	Newest	新着	最新
+{} 条	{} in total	{} 件	{} 條
+还没有评论，来写第一条吧	No comments yet. Write the first one	コメントはまだありません。最初のコメントを書きましょう	還沒有評論，來寫第一條吧
+写评论	Write a comment	コメントを書く	寫評論
+发出评论	Post comment	コメントを投稿	發出評論
+回复 {}	Reply to {}	{} に返信	回覆 {}
+不回复了	Cancel reply	返信をやめる	不回覆了
+我的主页	My profile	マイページ	我的個人頁
+播放《{}》	Play "{}"	「{}」を再生	播放《{}》
+暂无音源	Unavailable	再生不可	暫無音源
+仅试听	Preview only	試聴のみ	僅試聽
+打开专辑《{}》	Open album "{}"	アルバム「{}」を開く	開啟專輯《{}》
+已在队列	In queue	追加済み	已在佇列
+已经在队列里了	Already in the queue	すでに再生リストにあります	已經在佇列裡了
+房间正开着	Your room is open	ルームは開いています	房間正開著
+房间里在放《{}》	The room is playing "{}"	ルームで「{}」を再生中	房間裡在放《{}》
+{} 人在听	{} listening	{} 人が聴いています	{} 人在聽
+回到房间	Back to room	ルームに戻る	回到房間
+今天想和谁一起听？	Who do you want to listen with today?	今日は誰と聴きますか？	今天想和誰一起聽？
+开一间房，朋友进来就能听到同一句。	Start a room, and friends who join hear the same line you do.	ルームを開くと、友だちが同じ瞬間を一緒に聴けます。	開一間房，朋友進來就能聽到同一句。
+去开房	Start a room	ルームを開く	去開房
+每日推荐	Daily picks	毎日のおすすめ	每日推薦
+播放全部 {} 首	Play all {}	全 {} 曲を再生	播放全部 {} 首
+推荐歌单	Recommended playlists	おすすめのプレイリスト	推薦歌單
+按场景和心情找	Browse by scene and mood	シーンや気分で探す	按場景和心情找
+榜单	Charts	ランキング	榜單
+搜过的词会出现在这里	Your searches show up here	検索した言葉がここに表示されます	搜過的詞會出現在這裡
+删除“{}”	Delete "{}"	「{}」を削除	刪除「{}」
+最近搜过	Recent searches	最近の検索	最近搜過
+清空最近搜过	Clear recent searches	最近の検索を消去	清空最近搜過
+大家在搜	Trending searches	みんなの検索	大家在搜
+正在找…	Searching…	検索中…	正在找…
+没有找到“{}”	Nothing found for "{}"	「{}」は見つかりませんでした	沒有找到「{}」
+检查一下昵称有没有写错。	Check the nickname for typos.	ニックネームに間違いがないか確認してください。	檢查一下暱稱有沒有寫錯。
+换一句，或只写其中几个字试试。	Try another line, or just a few words of it.	別の一節か、その一部だけで試してください。	換一句，或只寫其中幾個字試試。
+检查一下错别字，或换成歌手名试试。	Check for typos, or try the artist's name.	誤字がないか確認するか、アーティスト名で試してください。	檢查一下錯別字，或換成歌手名試試。
+返回{}	Back to {}	{}に戻る	返回{}
+没有取到，再试一次，共 {} 首	Couldn't load. Try again, {} {0|song|songs} in total	読み込めませんでした。もう一度、全 {} 曲	沒有取到，再試一次，共 {} 首
+正在取后面的，共 {} 首	Loading more, {} {0|song|songs} in total	続きを読み込み中、全 {} 曲	正在取後面的，共 {} 首
+这里还没有歌	No songs here yet	ここにはまだ曲がありません	這裡還沒有歌
+正在打开…	Opening…	開いています…	正在開啟…
+没有打开成功，返回再试一次	Couldn't open it. Go back and try again	開けませんでした。戻ってもう一度お試しください	沒有開啟成功，返回再試一次
+收藏	Save	保存	收藏
+歌手的个人主页	Artist's profile	アーティストの個人ページ	歌手的個人頁
+改歌单	Edit playlist	プレイリストを編集	改歌單
+移除歌曲	Remove songs	曲を外す	移除歌曲
+收起简介	Hide description	説明を閉じる	收起簡介
+展开简介	Show description	説明を開く	展開簡介
+自己听《{}》？	Play "{}" on your own?	「{}」をひとりで聴きますか？	自己聽《{}》？
+你会留在房间里，只是暂时听不到大家的歌。	You'll stay in the room, but you won't hear its music for now.	ルームには残りますが、しばらくルームの曲は聞こえません。	你會留在房間裡，只是暫時聽不到大家的歌。
+留在现场	Stay with the room	ルームの再生を続ける	留在現場
+选了 {} 首	{} {0|song|songs} selected	{} 曲を選択中	選了 {} 首
+一次最多 5 首，给别人留点位置	Up to 5 at a time, so others get a turn	一度に 5 曲まで。ほかの人の分も残しましょう	一次最多 5 首，給別人留點位置
+确认中…	Confirming…	確認中…	確認中…
+还没有在放的歌。去发现页挑一首，或者不挑，按你的口味一直放下去。	Nothing playing yet. Pick a song in Discover, or let it play to your taste.	再生中の曲はありません。「見つける」で曲を選ぶか、好みに合わせてずっと流しましょう。	還沒有在放的歌。去發現頁挑一首，或者不挑，按你的口味一直放下去。
+顺序播放，点一下换成单曲循环	Playing in order. Click for repeat one	順番に再生中。クリックで 1 曲リピート	順序播放，點一下換成單曲循環
+单曲循环，点一下换成随机播放	Repeating one. Click for shuffle	1 曲リピート中。クリックでシャッフル	單曲循環，點一下換成隨機播放
+随机播放，点一下换成顺序播放	Shuffling. Click to play in order	シャッフル中。クリックで順番に再生	隨機播放，點一下換成順序播放
+正在心动模式，点一下退出	In heartbeat mode. Click to exit	ハートモード中。クリックで終了	正在心動模式，點一下退出
+不喜欢，换一首	Not for me, next song	好みではない、次の曲へ	不喜歡，換一首
+顺序播放	In order	順番に再生	順序播放
+单曲循环	Repeat one	1 曲リピート	單曲循環
+随机播放	Shuffle	シャッフル	隨機播放
+全屏歌词	Full-screen lyrics	全画面の歌詞	全螢幕歌詞
+小窗模式	Mini player	ミニプレーヤー	迷你模式
+接下来	Next	次の曲	接下來
+相似歌曲	Similar songs	似ている曲	相似歌曲
+《{}》	"{}"	『{}』	《{}》
+播放进度	Playback position	再生位置	播放進度
+从你喜欢的歌出发，夹着相近的歌	Starts from songs you like, mixed with similar ones	お気に入りから始めて、似た曲を織り交ぜます	從你喜歡的歌出發，夾著相近的歌
+按你的口味一直放下去	Keeps playing to your taste	好みに合う曲がずっと流れます	按你的口味一直放下去
+列表里有 {} 首	{} {0|song|songs} in the list	リストに {} 曲	清單裡有 {} 首
+相似	Similar	似た曲	相似
+后面的换一批	Refresh what's next	次の曲を入れ替える	後面的換一批
+清空队列，只留正在放的	Clear the queue except the current song	再生中の曲以外を消去	清空佇列，只留正在放的
+队列清空了，只留下正在放的这首	Queue cleared. Only the current song is left	再生リストを消去しました。再生中の曲だけ残しています	佇列清空了，只留下正在放的這首
+撤销	Undo	元に戻す	撤銷
+正在取后面的歌	Loading what's next	次の曲を読み込み中	正在取後面的歌
+后面没有了，会从头开始	That's the end. It starts over from the top	次はありません。最初に戻ります	後面沒有了，會從頭開始
+还没有取到相似歌曲	No similar songs yet	似ている曲がまだありません	還沒有取到相似歌曲
+账号	Account	アカウント	帳號
+正在使用	In use	使用中	正在使用
+已保存登录	Signed in	保存済み	已儲存登入
+切换到这个账号	Switch to this account	このアカウントに切り替え	切換到這個帳號
+扫码添加账号	Scan to add an account	QR コードでアカウントを追加	掃碼新增帳號
+标准	Standard	標準	標準
+极高	High	高音質	極高
+无损	Lossless	ロスレス	無損
+音质从下一首开始生效	The new quality starts with the next song	音質は次の曲から変わります	音質從下一首開始生效
+音质	Audio quality	音質	音質
+高音质需要账号有相应权限。	Higher quality needs an eligible account.	高音質にはアカウントの権限が必要です。	高音質需要帳號有相應權限。
+歌词译文：显示	Lyrics translation: on	歌詞の翻訳：表示	歌詞譯文：顯示
+歌词译文：不显示	Lyrics translation: off	歌詞の翻訳：非表示	歌詞譯文：不顯示
+歌词罗马音：显示	Lyrics romanization: on	歌詞のローマ字：表示	歌詞羅馬音：顯示
+歌词罗马音：不显示	Lyrics romanization: off	歌詞のローマ字：非表示	歌詞羅馬音：不顯示
+切换到小窗模式	Switch to mini player	ミニプレーヤーに切り替え	切換到迷你模式
+定时关闭	Sleep timer	スリープタイマー	定時關閉
+定时关闭：{}	Sleep timer: {}	スリープタイマー：{}	定時關閉：{}
+关窗后留在托盘继续放	Keep playing in the tray after closing	閉じてもトレイで再生を続ける	關窗後留在系統匣繼續放
+有新私信或有人 @ 我时提醒	Notify me of messages and mentions	新しいメッセージや @ があったら知らせる	有新私訊或有人 @ 我時提醒
+鼠标操作	Mouse	マウス操作	滑鼠操作
+在音量条上滚滚轮：调音量。自己听时双击一句歌词，从那里开始放。窄窗口点封面看歌词，再点一下翻回来。	Scroll over the volume bar to change volume. When solo, double-click a lyric line to play from it. In a narrow window, click the cover for lyrics and click again to go back.	音量バーの上でホイールを回すと音量を変えられます。ひとりで聴くときは、歌詞をダブルクリックするとそこから再生します。狭いウィンドウでは、ジャケットをクリックすると歌詞、もう一度で戻ります。	在音量條上轉動滾輪：調音量。自己聽時雙擊一句歌詞，從那裡開始放。窄視窗點封面看歌詞，再點一下翻回來。
+歌曲上点右键：下一首播放、加到队列、加到歌单、查看评论等。“接下来”里的歌可以拖动排序。	Right-click a song to play it next, queue it, add it to a playlist, view comments and more. Drag songs in Next to reorder them.	曲を右クリックすると、次に再生、再生リストやプレイリストへの追加、コメントの表示などができます。「次の曲」はドラッグで並べ替えられます。	歌曲上點右鍵：下一首播放、加到佇列、加到歌單、檢視評論等。「接下來」裡的歌可以拖動排序。
+这是第三方播放器，和网易云音乐官方无关。登录信息只保存在这台电脑上。网易云提示网络有风险时，程序会先问你是否继续，每次打开只问一次；不继续就暂停所有请求 30 分钟。	This is a third-party player, not affiliated with NetEase Cloud Music. Your sign-in stays on this computer. If NetEase reports a network risk, the app asks once per launch whether to continue. If you don't, all requests pause for 30 minutes.	NetEase Cloud Music とは関係のない非公式プレーヤーです。ログイン情報はこのパソコンにだけ保存します。NetEase からネットワークのリスクが通知された場合、続けるかどうかを起動ごとに一度だけ確認します。続けない場合、すべてのリクエストを 30 分間止めます。	這是第三方播放器，和網易雲音樂官方無關。登入資訊只儲存在這台電腦上。網易雲提示網路有風險時，程式會先問你是否繼續，每次開啟只問一次；不繼續就暫停所有請求 30 分鐘。
+你选过不再提示，现在遇到风险会直接继续。	You chose not to be asked again, so the app continues when there's a risk.	「今後表示しない」を選んだため、リスクがあってもそのまま続けます。	你選過不再提示，現在遇到風險會直接繼續。
+恢复风险提示	Ask me again	リスクの確認を再開する	恢復風險提示
+进来坐，歌已经开始了	Come on in, the music has started	さあ中へ。もう曲は始まっています	進來坐，歌已經開始了
+用网易云音乐 App 扫码，就能带着你的歌单和好友一起过来。	Scan with the NetEase Cloud Music app to bring your playlists and friends along.	NetEase Cloud Music アプリで読み取ると、プレイリストと友だちをそのまま使えます。	用網易雲音樂 App 掃碼，就能帶著你的歌單和好友一起過來。
+这是第三方播放器，和网易云音乐官方无关。	This is a third-party player, not affiliated with NetEase Cloud Music.	NetEase Cloud Music とは関係のない非公式プレーヤーです。	這是第三方播放器，和網易雲音樂官方無關。
+登录信息只保存在这台电脑上。	Your sign-in stays on this computer.	ログイン情報はこのパソコンにだけ保存します。	登入資訊只儲存在這台電腦上。
+先不添加，返回	Not now, go back	追加せずに戻る	先不新增，返回
+已扫码	Scanned	読み取り済み	已掃碼
+二维码几分钟后会失效，会自动换新	The code expires in a few minutes and renews itself	QR コードは数分で期限が切れ、自動で更新されます	QR Code 幾分鐘後會失效，會自動換新
+换一个二维码	Get a new code	QR コードを更新	換一個 QR Code
+只显示最近 {} 条	Showing the latest {} only	最新の {} 件だけ表示しています	只顯示最近 {} 條
+没有更早的了	That's the beginning	これより前はありません	沒有更早的了
+正在取更早的…	Loading earlier ones…	以前のものを読み込み中…	正在取更早的…
+{} 次	{} {0|play|plays}	{} 回	{} 次
+已取消关注	Unfollowed	フォローを解除しました	已取消關注
+取消关注？	Unfollow?	フォローを解除しますか？	取消關注？
+不再关注“{}”后，关注天数会清零，再关注也要从头算起。	If you unfollow "{}", your streak resets to zero and starts over if you follow again.	「{}」のフォローを解除すると、フォロー日数は 0 に戻り、再びフォローしても最初からになります。	不再關注「{}」後，關注天數會清零，再關注也要從頭算起。
+取消关注	Unfollow	フォロー解除	取消關注
+等级 {}，听过 {} 首	Level {}, {} songs played	レベル {}、{} 曲再生	等級 {}，聽過 {} 首
+关注	Following	フォロー中	關注
+粉丝	Followers	フォロワー	粉絲
+发私信	Message	メッセージを送る	發私訊
+喜欢的音乐	Liked songs	お気に入り	喜歡的音樂
+创建	Created	作成	建立
+创建的歌单	Playlists	プレイリスト	建立的歌單
+我的收藏	Saved	保存済み	我的收藏
+收藏的歌单	Saved playlists	保存したプレイリスト	收藏的歌單
+云盘	Cloud	クラウド	雲端硬碟
+排行	Ranking	ランキング	排行
+听歌排行	Ranking	ランキング	聽歌排行
+最近	Recent	最近	最近
+最近播放	Recent	最近の再生	最近播放
+心动模式：从喜欢的歌出发，夹着相近的歌一直放	Heartbeat mode: start from liked songs and keep playing similar ones	ハートモード：お気に入りから始めて、似た曲を流し続ける	心動模式：從喜歡的歌出發，夾著相近的歌一直放
+取消挑选	Stop picking	選択をやめる	取消挑選
+挑几首推到房间	Pick songs for the room	ルームにリクエストする曲を選ぶ	挑幾首推到房間
+还没有关注的人	Not following anyone yet	まだ誰もフォローしていません	還沒有關注的人
+还没有粉丝	No followers yet	フォロワーはまだいません	還沒有粉絲
+全部 {}	All {}	すべて {}	全部 {}
+你们都喜欢 {}	You both like {}	ふたりのお気に入り {}	你們都喜歡 {}
+最近一周	Last week	直近 1 週間	最近一週
+全部	All time	全期間	全部
+听歌足迹	Listening history	聴いた記録	聽歌足跡
+还没有记录	No history yet	まだ記録がありません	還沒有記錄
+最近一周没有记录	Nothing in the last week	直近 1 週間の記録はありません	最近一週沒有記錄
+没有取到，点一下标签再试	Couldn't load. Click the tab to try again	読み込めませんでした。タブをクリックしてもう一度お試しください	沒有取到，點一下標籤再試
+还没有收藏专辑	No saved albums yet	保存したアルバムはまだありません	還沒有收藏專輯
+还没有收藏歌手	No saved artists yet	保存したアーティストはまだいません	還沒有收藏歌手
+这里还没有歌单	No playlists here yet	ここにはまだプレイリストがありません	這裡還沒有歌單
+没有公开的歌单	No public playlists	公開プレイリストはありません	沒有公開的歌單
+{} 个	{} in total	{} 件	{} 個
+找到正在放的歌	Go to the current song	再生中の曲へ	找到正在放的歌
+回到顶部	Back to top	先頭に戻る	回到頂部
+有新消息，回到最新	New messages. Go to latest	新着メッセージ。最新へ	有新訊息，回到最新
+回到最新	Go to latest	最新へ	回到最新
+系统推荐	System pick	おすすめ	系統推薦
+我推的	Picked by me	自分のリクエスト	我推的
+房友推的	Picked by a member	メンバーのリクエスト	房友推的
+{}推的	Picked by {}	{}のリクエスト	{}推的
+我的房间	My room	自分のルーム	我的房間
+一起听房间	Listening room	みんなで聴くルーム	一起聽房間
+{}的房间	{}'s room	{}のルーム	{}的房間
+，{}	, {}	、{}	，{}
+{}，{} 人在线{}	{}, {} online{}	{}、{} 人が参加中{}	{}，{} 人在線上{}
+换一间	Switch room	ルームを替える	換一間
+邀请好友	Invite friends	友だちを招待	邀請好友
+离开	Leave	退出	離開
+正在等第一首歌	Waiting for the first song	最初の曲を待っています	正在等第一首歌
+全屏看歌词	Lyrics full screen	歌詞を全画面で見る	全螢幕看歌詞
+你现在没有在听房间的声音，点“回到现场”就跟上。	You're not hearing the room now. Click "Back to the room" to catch up.	今はルームの音を聴いていません。「ルームの再生に戻る」を押すと追いつきます。	你現在沒有在聽房間的聲音，點「回到現場」就跟上。
+你正在自己听《{}》，房间里还在继续放。点“回到现场”就跟上。	You're playing "{}" on your own while the room goes on. Click "Back to the room" to catch up.	「{}」をひとりで聴いています。ルームは続いています。「ルームの再生に戻る」を押すと追いつきます。	你正在自己聽《{}》，房間裡還在繼續放。點「回到現場」就跟上。
+查看{}	View {}	{}を見る	檢視{}
+邀请好友入座	Invite friends to join	友だちを招待する	邀請好友入座
+展开队列	Show queue	再生リストを開く	展開佇列
+还没有歌	No songs yet	まだ曲がありません	還沒有歌
+还有 {} 首	{} more {0|song|songs}	あと {} 曲	還有 {} 首
+展开	Show	開く	展開
+打开聊天	Open chat	チャットを開く	開啟聊天
+还没有人说话，来打个招呼	Nobody has said anything yet. Say hi	まだ誰も話していません。あいさつしてみましょう	還沒有人說話，來打個招呼
+收起面板	Hide panel	パネルを閉じる	收起面板
+听过	Played	履歴	聽過
+聊天	Chat	チャット	聊天
+成员	People	参加者	成員
+收起	Hide	閉じる	收起
+推一首歌	Recommend a song	曲をリクエスト	推一首歌
+搜索要推的歌	Search songs to recommend	リクエストする曲を検索	搜尋要推的歌
+输入歌名或歌手，按回车	Type a title or artist and press Enter	曲名かアーティスト名を入力して Enter	輸入歌名或歌手，按 Enter
+已推	Added	追加済み	已推
+推	Add	追加	推
+撤回《{}》	Withdraw "{}"	「{}」を取り下げる	撤回《{}》
+队列空了	The queue is empty	再生リストは空です	佇列空了
+推一首，别让房间安静下来	Recommend a song to keep the room going	曲をリクエストして、ルームを盛り上げましょう	推一首，別讓房間安靜下來
+放过的歌会留在这里	Played songs show up here	再生した曲がここに残ります	放過的歌會留在這裡
+点亮 {} 次{}	Lit up {} {0|time|times}{}	点灯 {} 回{}	點亮 {} 次{}
+，你也点亮过	, including by you	、自分も点灯済み	，你也點亮過
+{}《{}》	{} "{}"	{}「{}」	{}《{}》
+离开后用《{}》重新匹配，成功后自动加入新房间。如果没匹配到，也不会回到当前房间。	We'll leave and match again with "{}", then join the new room automatically. If there's no match, you won't return to this room.	退出して「{}」で改めてマッチングし、見つかれば自動で新しいルームに入ります。見つからなくても、今のルームには戻りません。	離開後用《{}》重新配對，成功後自動加入新房間。如果沒配對到，也不會回到目前房間。
+先选一首歌，离开后用它重新匹配。如果没匹配到，也不会回到当前房间。	Pick a song to match with after leaving. If there's no match, you won't return to this room.	退出後のマッチングに使う曲を選んでください。見つからなくても、今のルームには戻りません。	先選一首歌，離開後用它重新配對。如果沒配對到，也不會回到目前房間。
+上次用的	Used last time	前回の曲	上次用的
+房间在放	Playing in the room	ルームで再生中	房間在放
+正在放的	Playing now	再生中	正在放的
+没有找到，换个词试试	Nothing found. Try other words	見つかりませんでした。別の言葉でお試しください	沒有找到，換個詞試試
+正在取今天的推荐…	Loading today's picks…	今日のおすすめを読み込み中…	正在取今天的推薦…
+匹配用	For matching	マッチング用	配對用
+换一首歌来匹配	Match with another song	別の曲でマッチング	換一首歌來配對
+换一批	Show others	ほかの曲を見る	換一批
+留在这里	Stay here	ここに残る	留在這裡
+正在换房…	Switching rooms…	ルームを替えています…	正在換房…
+离开并匹配	Leave and match	退出してマッチング	離開並配對
+第一首放	Play first	最初に再生	第一首放
+开一间	Start one	ルームを開く	開一間
+进朋友的房间	Join a friend	友だちのルームに入る	進朋友的房間
+匹配同好	Find a match	マッチング	配對同好
+粘贴后会先看看是谁的房间、在放什么，不会直接加入。	After you paste it, you'll see whose room it is and what's playing before joining.	貼り付けると、誰のルームで何が流れているかを先に確認できます。すぐには参加しません。	貼上後會先看看是誰的房間、在放什麼，不會直接加入。
+房间还开着	The room is still open	ルームは開いています	房間還開著
+正在放《{}》	Playing "{}"	「{}」を再生中	正在放《{}》
+正在查看房间…	Checking the room…	ルームを確認中…	正在檢視房間…
+正在核对结果…	Checking the result…	結果を確認中…	正在核對結果…
+正在加入…	Joining…	参加中…	正在加入…
+加入房间	Join room	ルームに参加	加入房間
+{}邀请你一起听	{} invites you to listen together	{}から一緒に聴こうと招待されています	{}邀請你一起聽
+手机扫码	Scan with phone	スマホで読み取る	手機掃碼
+也可以用手机网易云音乐扫码，同一账号加入后这里会自动接上。	You can also scan with NetEase Cloud Music on your phone. Once the same account joins, this app connects automatically.	スマホの NetEase Cloud Music でも読み取れます。同じアカウントで参加すると、ここも自動でつながります。	也可以用手機網易雲音樂掃碼，同一帳號加入後這裡會自動接上。
+邀请链接	Invite link	招待リンク	邀請連結
+允许陌生人匹配进来	Let strangers match in	知らない人のマッチング参加を許可	允許陌生人配對進來
+搜一首歌来匹配	Search a song to match with	マッチングする曲を検索	搜一首歌來配對
+搜第一首歌	Search for the first song	最初の曲を検索	搜第一首歌
+用《{}》匹配	Match with "{}"	「{}」でマッチング	用《{}》配對
+请先选一首歌	Pick a song first	まず曲を選んでください	請先選一首歌
+开始匹配	Start matching	マッチングを開始	開始配對
+尚未确认上一轮已取消，{} 秒后可以重新匹配。	The last round isn't confirmed as cancelled. You can match again in {} {0|second|seconds}.	前回のキャンセルが未確認です。{} 秒後に再開できます。	尚未確認上一輪已取消，{} 秒後可以重新配對。
+尚未连上通知服务，连接后才能匹配。	Not connected to the notification service yet. Matching needs it.	通知サービスに未接続です。接続するとマッチングできます。	尚未連上通知服務，連線後才能配對。
+等待时可以继续自己听，匹配成功后会自动加入房间。	You can keep listening on your own while waiting. You'll join automatically once matched.	待っている間もひとりで聴けます。見つかると自動でルームに入ります。	等待時可以繼續自己聽，配對成功後會自動加入房間。
+正在开房…	Starting the room…	ルームを開いています…	正在開房…
+开一间公开房	Start a public room	公開ルームを開く	開一間公開房
+开一间私密房	Start a private room	非公開ルームを開く	開一間私密房
+好友可以用邀请进来，喜欢同类歌的陌生人也可能被匹配进来。	Friends can join by invite, and strangers with similar taste may be matched in.	友だちは招待で入れます。好みの近い知らない人がマッチングで入ることもあります。	好友可以用邀請進來，喜歡同類歌的陌生人也可能被配對進來。
+只有拿到邀请的好友能进来。	Only friends with the invite can join.	招待を受け取った友だちだけが入れます。	只有拿到邀請的好友能進來。
+把朋友发来的多人一起听邀请贴在这里。	Paste a group room invite from a friend here.	友だちから届いたグループルームの招待をここに貼り付けてください。	把朋友發來的多人一起聽邀請貼在這裡。
+选一首喜欢的歌，和口味相近的人一起听。	Pick a song you love and listen with people who share your taste.	好きな曲を選んで、好みの近い人と一緒に聴きましょう。	選一首喜歡的歌，和口味相近的人一起聽。
+就用正在放的歌开场，也可以换一首或搜一首。开好之前，你的歌会接着放。	Open with the song that's playing, or pick or search for another. Your music keeps playing until the room is ready.	再生中の曲で始めるか、別の曲を選ぶか検索します。ルームが開くまで、今の曲は流れ続けます。	就用正在放的歌開場，也可以換一首或搜一首。開好之前，你的歌會接著放。
+先挑一首歌，它会是房间里的第一首。没有合适的就搜一首。	Pick a song to open the room with. If nothing fits, search for one.	ルームで最初に流す曲を選びましょう。なければ検索してください。	先挑一首歌，它會是房間裡的第一首。沒有合適的就搜一首。
+想和谁一起听？	Who do you want to listen with?	誰と聴きますか？	想和誰一起聽？
+正在看你在不在房间里	Checking whether you're in a room	ルームに入っているか確認中	正在看你在不在房間裡
+已在其他设备加入房间？	Joined a room on another device?	ほかの端末でルームに参加しましたか？	已在其他裝置加入房間？
+现在接上	Connect now	今すぐつなぐ	現在接上
+正在查看	Checking	確認中	正在檢視
+正在查看房间状态…	Checking room status…	ルームの状態を確認中…	正在檢視房間狀態…
+正在提交匹配…	Sending match request…	マッチングを申請中…	正在提交配對…
+正在寻找同好…	Looking for a match…	相手を探しています…	正在尋找同好…
+匹配成功，正在加入…	Matched. Joining…	見つかりました。参加中…	配對成功，正在加入…
+正在取消匹配…	Cancelling the match…	マッチングをキャンセル中…	正在取消配對…
+正在核对房间状态…	Checking room status…	ルームの状態を照合中…	正在核對房間狀態…
+《{}》 · {}	"{}" · {}	「{}」 · {}	《{}》 · {}
+已等待 {} 秒，剩余 {} 秒	Waited {} s, {} s left	{} 秒経過、残り {} 秒	已等待 {} 秒，剩餘 {} 秒
+取消匹配	Cancel matching	マッチングをやめる	取消配對
+已取消匹配	Matching cancelled	マッチングをキャンセルしました	已取消配對
+手机扫码加入	Join by phone	スマホで読み取って参加	手機掃碼加入
+用手机网易云音乐扫码。同一账号加入房间后，这里会自动接上。	Scan with NetEase Cloud Music on your phone. Once the same account joins the room, this app connects automatically.	スマホの NetEase Cloud Music で読み取ってください。同じアカウントでルームに入ると、ここも自動でつながります。	用手機網易雲音樂掃碼。同一帳號加入房間後，這裡會自動接上。
+网易云提示网络环境有风险	NetEase reports a network risk	NetEase からネットワークのリスクが通知されました	網易雲提示網路環境有風險
+继续使用可能让账号被进一步限制，例如要求验证或暂时不能放歌。这次打开程序期间不会再问。	Continuing may lead to further limits on your account, such as verification or paused playback. You won't be asked again until you restart the app.	続けると、認証を求められたり一時的に再生できなくなったりと、アカウントの制限が強まることがあります。アプリを終了するまで再度確認しません。	繼續使用可能讓帳號被進一步限制，例如要求驗證或暫時不能放歌。這次開啟程式期間不會再問。
+选“先暂停”会停止所有请求 30 分钟。	"Pause" stops all requests for 30 minutes.	「一時停止」を選ぶと、すべてのリクエストを 30 分間止めます。	選「先暫停」會停止所有請求 30 分鐘。
+以后不再提示	Don't ask again	今後表示しない	以後不再提示
+以后不再提示，直接继续	Don't ask again, just continue	今後表示せず、そのまま続ける	以後不再提示，直接繼續
+先暂停	Pause	一時停止	先暫停
+同意并继续	Continue	同意して続ける	同意並繼續
+删除这个歌单？	Delete this playlist?	このプレイリストを削除しますか？	刪除這個歌單？
+取消喜欢？	Unlike this song?	お気に入りから外しますか？	取消喜歡？
+《{}》会从“我喜欢的”里移除。	"{}" will be removed from your liked songs.	「{}」をお気に入りの曲から外します。	《{}》會從「我喜歡的」裡移除。
+退出“{}”？	Sign out of "{}"?	「{}」からログアウトしますか？	退出「{}」？
+换一间房？	Switch rooms?	ルームを替えますか？	換一間房？
+去不了这间房	Can't join this room	このルームには入れません	去不了這間房
+{}。你还在现在的房间里。	{}. You're still in your current room.	{}。今のルームにいるままです。	{}。你還在現在的房間裡。
+你推的 {} 首歌还在排队。	{} {0|song|songs} you picked {0|is|are} still in the queue. 	リクエストした {} 曲がまだ再生待ちです。	你推的 {} 首歌還在排隊。
+正在看那边的房间…	Checking that room…	相手のルームを確認中…	正在看那邊的房間…
+那边的房间还开着。	That room is still open.	相手のルームは開いています。	那邊的房間還開著。
+那边正在放《{}》。	That room is playing "{}".	相手のルームでは「{}」を再生中です。	那邊正在放《{}》。
+切换到这间房？	Switch to this room?	このルームに切り替えますか？	切換到這間房？
+切换到{}的房间？	Switch to {}'s room?	{}のルームに切り替えますか？	切換到{}的房間？
+{}会先离开现在的房间；如果没能加入，也不会自动回来。	{}You'll leave your current room first. If you can't join, you won't be put back.	{}先に今のルームから退出します。参加できなくても、自動では戻りません。	{}會先離開現在的房間；如果沒能加入，也不會自動回來。
+正在切换…	Switching…	切り替え中…	正在切換…
+离开并加入	Leave and join	退出して参加	離開並加入
+退出一起听，开始{}？	Leave the room and start {}?	ルームを退出して{}を始めますか？	退出一起聽，開始{}？
+{}是一个人听的，不能和一起听同时开着。{}退出后，房间里的其他人照常听。	{} is for listening on your own and can't run with a shared room. {}When you leave, the others keep listening.	{}はひとりで聴く機能のため、みんなで聴くのと同時には使えません。{}退出しても、ほかの人はそのまま聴けます。	{}是一個人聽的，不能和一起聽同時開著。{}退出後，房間裡的其他人照常聽。
+留在房间	Stay in room	ルームに残る	留在房間
+退出并开始	Leave and start	退出して始める	退出並開始
+退出并漫游	Leave and start radio	退出しておまかせ再生	退出並漫遊
+{}离开后，你现在听的不受影响。	{}What you're playing now isn't affected when you leave.	{}退出しても、今聴いている曲には影響しません。	{}離開後，你現在聽的不受影響。
+也可以先收起来，边逛边听。{}离开后，房间里的歌会转成你自己的队列接着放。	You can also hide this and browse while listening. {}When you leave, the room's songs carry on as your own queue.	画面を閉じて、聴きながらほかを見ることもできます。{}退出すると、ルームの曲は自分の再生リストとして続きます。	也可以先收起來，邊逛邊聽。{}離開後，房間裡的歌會轉成你自己的佇列接著放。
+要离开这间房吗？	Leave this room?	このルームを退出しますか？	要離開這間房嗎？
+先留着	Not now	やめておく	先留著
+收起，继续听	Hide and keep listening	閉じて聴き続ける	收起，繼續聽
+正在离开…	Leaving…	退出中…	正在離開…
+离开房间	Leave room	ルームを退出	離開房間
+清空搜索词	Clear search	検索語を消去	清空搜尋詞
+歌名、歌手，或一句歌词	Title, artist or a lyric line	曲名、アーティスト、歌詞の一節	歌名、歌手，或一句歌詞
+说点什么	Say something	メッセージを入力	說點什麼
+写点什么	Write something	メッセージを入力	寫點什麼
+搜歌名或歌手	Search title or artist	曲名かアーティスト名で検索	搜歌名或歌手
+粘贴朋友发来的邀请链接	Paste an invite link from a friend	友だちからの招待リンクを貼り付け	貼上朋友發來的邀請連結
+给歌单起个名字	Name your playlist	プレイリストの名前	給歌單起個名字
+写几句简介，可以留空	Add a description (optional)	説明（省略できます）	寫幾句簡介，可以留空
+写评论，大家都能看到	Write a comment. Everyone can see it	コメントを書く（全員に公開されます）	寫評論，大家都能看到
+等待扫码	Waiting for scan	読み取りを待っています	等待掃碼
+没能恢复提示，请再试一次	Couldn't restore the prompt. Try again	確認を元に戻せませんでした。もう一度お試しください	沒能恢復提示，請再試一次
+已恢复，遇到风险会先问你	Restored. You'll be asked when there's a risk	元に戻しました。リスクがあるときに確認します	已恢復，遇到風險會先問你
+通知连接已断开，匹配已停止	Notification connection lost. Matching stopped	通知の接続が切れたため、マッチングを中止しました	通知連線已斷開，配對已停止
+还在这里继续放歌。点图标打开窗口，右键可以退出。	Still playing here. Click the icon to open the window, or right-click to quit.	ここで再生を続けています。アイコンをクリックするとウィンドウが開き、右クリックで終了できます。	還在這裡繼續放歌。點圖示開啟視窗，右鍵可以退出。
+没能播放这首歌，请检查声音设备	Couldn't play this song. Check your sound device	この曲を再生できませんでした。サウンドデバイスを確認してください	沒能播放這首歌，請檢查聲音裝置
+声音设备断开了，接上后会接着放	Sound device disconnected. Playback resumes when it's back	サウンドデバイスが切断されました。接続すると続きから再生します	聲音裝置斷開了，接上後會接著放
+声音设备接上了	Sound device connected	サウンドデバイスが接続されました	聲音裝置接上了
+这些歌暂时没有音源	These songs aren't available right now	これらの曲は現在再生できません	這些歌暫時沒有音源
+已加入喜欢	Added to liked songs	お気に入りに追加しました	已加入喜歡
+已取消喜欢	Removed from liked songs	お気に入りから外しました	已取消喜歡
+这间房已经结束了	This room has ended	このルームは終了しました	這間房已經結束了
+先选第一首歌	Pick the first song	最初の曲を選んでください	先選第一首歌
+你已经在一间房里，已为你接上	You're already in a room, so we connected you	すでにルームにいるため、そちらに接続しました	你已經在一間房裡，已為你接上
+房间开好了，邀请朋友来听吧	Your room is ready. Invite some friends	ルームを開きました。友だちを招待しましょう	房間開好了，邀請朋友來聽吧
+{}，正在核对是否已开房	{}. Checking whether the room was created	{}。ルームが開いたか確認しています	{}，正在核對是否已開房
+已离开房间，正在取歌	Left the room. Loading your song	退出しました。曲を読み込み中です	已離開房間，正在取歌
+已离开房间，接着放你自己的队列	Left the room. Your own queue continues	退出しました。自分の再生リストの続きを流します	已離開房間，接著放你自己的佇列
+已离开房间	Left the room	ルームを退出しました	已離開房間
+先开一间房，再把歌推给大家	Start a room first, then recommend songs	曲をリクエストするには、先にルームを開いてください	先開一間房，再把歌推給大家
+已在队列里	Already in the queue	すでに再生リストにあります	已在佇列裡
+已推进房间	Added to the room	ルームに追加しました	已推進房間
+顶了一下	Upvoted	投票しました	頂了一下
+点亮了这首歌	You lit up this song	この曲を点灯しました	點亮了這首歌
+已撤回	Withdrawn	取り下げました	已撤回
+已请求切歌	Asked to skip	スキップを依頼しました	已請求切歌
+一次最多推 5 首	Up to 5 songs at a time	一度にリクエストできるのは 5 曲までです	一次最多推 5 首
+{} 首都推进房间了	Added all {} {0|song|songs} to the room	{} 曲すべてをルームに追加しました	{} 首都推進房間了
+推进了 {} 首，其余没有成功：{}	Added {} {0|song|songs}. The rest failed: {}	{} 曲を追加しました。残りは失敗しました：{}	推進了 {} 首，其餘沒有成功：{}
+房间里还没有歌在放	Nothing is playing in the room yet	ルームで再生中の曲はまだありません	房間裡還沒有歌在放
+消息要在 1 到 100 字之间	Messages need 1 to 100 characters	メッセージは 1～100 文字で入力してください	訊息要在 1 到 100 字之間
+消息要在 1 到 500 字之间	Messages need 1 to 500 characters	メッセージは 1～500 文字で入力してください	訊息要在 1 到 500 字之間
+邀请已发给{}	Invite sent to {}	{}に招待を送りました	邀請已發給{}
+邀请卡片没能发出，已把链接发给{}	Couldn't send the invite card, so {} got the link instead	招待カードを送れなかったため、{}にリンクを送りました	邀請卡片沒能發出，已把連結發給{}
+正在取二维码	Getting a code	QR コードを取得中	正在取 QR Code
+已扫码，请在手机上确认	Scanned. Confirm on your phone	読み取りました。スマホで確認してください	已掃碼，請在手機上確認
+登录成功，但没能保存：{}	Signed in, but couldn't save it: {}	ログインしましたが、保存できませんでした：{}	登入成功，但沒能儲存：{}
+粉丝 {}	{} {0|follower|followers}	フォロワー {}	粉絲 {}
+相似歌手	Similar artists	似ているアーティスト	相似歌手
+还没有专辑	No albums yet	アルバムはまだありません	還沒有專輯
+没有找到相似的歌手	No similar artists found	似ているアーティストは見つかりませんでした	沒有找到相似的歌手
+定时到了，已停掉你这边的声音	Time's up. Your sound is off	時間になったので、自分の音を止めました	定時到了，已停掉你這邊的聲音
+定时到了，已经停下	Time's up. Playback stopped	時間になったので停止しました	定時到了，已經停下
+还剩 {} 分钟	{} min left	残り {} 分	還剩 {} 分鐘
+放完这首就停	Stops after this song	この曲が終わったら停止	放完這首就停
+到点只停你这边的声音，不离开房间，其他人照常听。	Only your sound stops. You stay in the room and the others keep listening.	止まるのは自分の音だけです。ルームからは退出せず、ほかの人はそのまま聴けます。	到點只停你這邊的聲音，不離開房間，其他人照常聽。
+到点自动暂停，程序不会退出。	Playback pauses when time's up. The app keeps running.	時間になると一時停止します。アプリは終了しません。	到點自動暫停，程式不會退出。
+放完这首	After this song	この曲が終わったら	放完這首
+{} 分钟	{} min	{} 分	{} 分鐘
+现在没有在放的歌	Nothing is playing now	再生中の曲がありません	現在沒有在放的歌
+{} 分钟后停	Stops in {} min	{} 分後に停止	{} 分鐘後停
+到点后先把正在放的那首放完	Finish the current song first	再生中の曲が終わってから停止	到點後先把正在放的那首放完
+取消定时	Cancel timer	タイマーを取り消す	取消定時
+定时已取消	Timer cancelled	タイマーを取り消しました	定時已取消
+语种	Language	言語	語種
+风格	Style	ジャンル	風格
+场景	Scene	シーン	場景
+情感	Mood	気分	情感
+这一类还没有歌单	No playlists in this category yet	このカテゴリにはまだプレイリストがありません	這一類還沒有歌單
+{} 小时	{} h	{} 時間	{} 小時
+{} 小时 {} 分	{} h {} min	{} 時間 {} 分	{} 小時 {} 分
+{} 月 {} 日，{}	{}/{}, {}	{} 月 {} 日、{}	{} 月 {} 日，{}
+{} 年，{}，放了 {} 次	{}, {}, {} {2|play|plays}	{} 年、{}、{} 回再生	{} 年，{}，放了 {} 次
+一共 {}，听了 {} 天	{} in total over {} {1|day|days}	合計 {}、{} 日間	一共 {}，聽了 {} 天
+累计 {}	{} in total	累計 {}	累計 {}
+这周	This week	今週	這週
+这个月	This month	今月	這個月
+每天	Daily	日ごと	每天
+每年	Yearly	年ごと	每年
+数据来自网易云，包含你在所有设备上听的。	From NetEase Cloud Music, across all your devices.	NetEase Cloud Music のデータです。すべての端末で聴いた分を含みます。	資料來自網易雲，包含你在所有裝置上聽的。
+收起表情	Hide stickers	スタンプを閉じる	收起貼圖
+选中{}	Select {}	{}を選択	選中{}
+发送{}	Send {}	{}を送信	傳送{}
+图片表情	Picture stickers	画像スタンプ	圖片貼圖
+提到{}	Mention {}	{}にメンション	提到{}
+聊天内容	Chat message	チャットの内容	聊天內容
+返回成员	Back to people	参加者に戻る	返回成員
+还在排队	Still queued	再生待ち	還在排隊
+放过的	Played	再生済み	放過的
+{}，正在放	{}, playing now	{}、再生中	{}，正在放
+在这间房还没推过歌	No picks in this room yet	このルームではまだリクエストしていません	在這間房還沒推過歌
+已离开	Left	退出済み	已離開
+房主	Host	ホスト	房主
+推了 {} 首	{} {0|pick|picks}	リクエスト {} 曲	推了 {} 首
+还没推歌	No picks yet	リクエストなし	還沒推歌
+收到 {} 次点亮	lit up {} {0|time|times}	点灯 {} 回	收到 {} 次點亮
+给{}发私信	Message {}	{}にメッセージを送る	給{}發私訊
+最近一次没有报上去：{}	Last report failed: {}	前回は送信できませんでした：{}	最近一次沒有報上去：{}
+只对当前账号有效，听满 10 秒才报。听过的歌会进网易云的最近播放和听歌排行，也会影响推荐。	For this account only. Songs count after 10 seconds. They'll appear in your NetEase recent plays and ranking, and affect recommendations.	今のアカウントだけに適用し、10 秒以上聴いた曲を送信します。NetEase の最近再生した曲とランキングに反映され、おすすめにも影響します。	只對目前帳號有效，聽滿 10 秒才報。聽過的歌會進網易雲的最近播放和聽歌排行，也會影響推薦。
+最近一次报了 {} 秒：《{}》	Last reported {} {0|second|seconds}: "{}"	前回の送信 {} 秒：「{}」	最近一次報了 {} 秒：《{}》
+把听歌时长报给网易云	Report listening time to NetEase	聴いた時間を NetEase に送信する	把聽歌時長報給網易雲
+{}万	{}0K	{}万	{}萬
+账号槽位名无效	Invalid account slot	アカウントの保存先が無効です	帳號槽位名無效
+没有保存的登录	No saved sign-in	保存したログイン情報がありません	沒有儲存的登入
+登录文件损坏	The sign-in file is damaged	ログイン情報のファイルが壊れています	登入檔案損壞
+账号已满	No room for more accounts	これ以上アカウントを追加できません	帳號已滿
+无法限制登录目录的访问权限，未保存	Couldn't restrict access to the sign-in folder, so nothing was saved	ログイン情報フォルダーのアクセスを制限できないため、保存しませんでした	無法限制登入目錄的訪問權限，未儲存
+登录已失效，请重新扫码	Your sign-in expired. Scan again	ログインの有効期限が切れました。もう一度 QR コードを読み取ってください	登入已失效，請重新掃碼
+网易云仍提示网络环境有风险，这次没有成功	NetEase still reports a network risk. This didn't go through	NetEase からのリスク通知が続いているため、完了できませんでした	網易雲仍提示網路環境有風險，這次沒有成功
+网易云提示网络环境有风险，已暂停请求，约 {} 分钟后再试	NetEase reports a network risk. Requests are paused for about {} {0|minute|minutes}	NetEase からリスクが通知されたため、リクエストを止めています。約 {} 分後にお試しください	網易雲提示網路環境有風險，已暫停請求，約 {} 分鐘後再試
+网络没有回应：{}	No response from the network: {}	ネットワークの応答がありません：{}	網路沒有回應：{}
+{} 年，{} 首	{}, {} {1|song|songs}	{} 年、{} 曲	{} 年，{} 首
+现场	Live	ライブ	現場
+精选	Best of	ベスト	精選
+{} 年，{}	{}, {}	{} 年、{}	{} 年，{}
+操作已取消	Cancelled	キャンセルしました	操作已取消
+超时	Timed out	タイムアウト	超時
+连接失败	Connection failed	接続できませんでした	連線失敗
+返回内容无法识别	Couldn't read the reply	応答を読み取れませんでした	返回內容無法識別
+网易云拒绝了请求（{}）	NetEase refused the request ({})	NetEase にリクエストを拒否されました（{}）	網易雲拒絕了請求（{}）
+{} 首歌，{} 张专辑	{} {0|song|songs}, {} {1|album|albums}	{} 曲、アルバム {} 枚	{} 首歌，{} 張專輯
+网易云没有确认加入，歌单没有变化	NetEase didn't confirm it was added. The playlist is unchanged	追加を確認できませんでした。プレイリストに変更はありません	網易雲沒有確認加入，歌單沒有變化
+网易云没有确认移除，歌单没有变化	NetEase didn't confirm it was removed. The playlist is unchanged	削除を確認できませんでした。プレイリストに変更はありません	網易雲沒有確認移除，歌單沒有變化
+没有拿到新歌单	The new playlist didn't come back	新しいプレイリストを取得できませんでした	沒有拿到新歌單
+0 首	0 songs	0 曲	0 首
+没有取到可见范围	Couldn't get who can see it	公開範囲を取得できませんでした	沒有取到可見範圍
+只能改自己建的歌单	You can only edit your own playlists	編集できるのは自分のプレイリストだけです	只能改自己建的歌單
+“我喜欢的”请用红心来改	Use the heart to change your liked songs	お気に入りの曲はハートで変更してください	「我喜歡的」請用紅心來改
+没有取到歌单里的歌	Couldn't load the playlist's songs	プレイリストの曲を取得できませんでした	沒有取到歌單裡的歌
+没有找到这个用户	Couldn't find this user	ユーザーが見つかりませんでした	沒有找到這個使用者
+没有取到收藏状态	Couldn't check whether it's saved	保存済みかどうかを確認できませんでした	沒有取到收藏狀態
+这首歌当前账号没有可用音源	This song isn't available for your account	このアカウントではこの曲を再生できません	這首歌目前帳號沒有可用音源
+网易云没有确认评论已发出	NetEase didn't confirm the comment was posted	コメントの投稿を確認できませんでした	網易雲沒有確認評論已發出
+没能清除未读	Couldn't mark as read	既読にできませんでした	沒能清除未讀
+无法确认当前房间	Couldn't confirm the current room	今のルームを確認できませんでした	無法確認目前房間
+安全校验超时，尚未提交	The security check timed out. Nothing was sent	安全確認がタイムアウトしました。まだ送信していません	安全校驗超時，尚未提交
+未能完成安全校验，尚未提交	The security check didn't complete. Nothing was sent	安全確認を完了できませんでした。まだ送信していません	未能完成安全校驗，尚未提交
+安全校验未完成	The security check didn't finish	安全確認が完了していません	安全校驗未完成
+网易云未完成安全校验，尚未提交	NetEase didn't complete the security check. Nothing was sent	NetEase の安全確認が完了しませんでした。まだ送信していません	網易雲未完成安全校驗，尚未提交
+缺少操作回执	No receipt for this action	操作の応答がありません	缺少操作回執
+房间或邀请人信息有误	The room or inviter is wrong	ルームか招待者の情報に誤りがあります	房間或邀請人資訊有誤
+未能加入房间	Couldn't join the room	ルームに参加できませんでした	未能加入房間
+没有收到目标房间的快照	The room's details didn't come back	ルームの情報を取得できませんでした	沒有收到目標房間的快照
+这次没能开始匹配	Couldn't start matching this time	マッチングを開始できませんでした	這次沒能開始配對
+缺少匹配提交时间	The match has no start time	マッチングの開始時刻がありません	缺少配對提交時間
+匹配时长无效	The match length is invalid	マッチングの時間が無効です	配對時長無效
+网易云没有确认取消匹配	NetEase didn't confirm the cancel	マッチングのキャンセルを確認できませんでした	網易雲沒有確認取消配對
+没能开房，换一首歌再试	Couldn't start the room. Try another song	ルームを開けませんでした。別の曲でお試しください	沒能開房，換一首歌再試
+没有收到房间信息	The room's details didn't arrive	ルームの情報が届きませんでした	沒有收到房間資訊
+没能退出房间	Couldn't leave the room	ルームを退出できませんでした	沒能退出房間
+没有取得聊天室凭据	Couldn't get chat access	チャットの認証情報を取得できませんでした	沒有取得聊天室憑據
+没有取得通知凭据	Couldn't get notification access	通知の認証情報を取得できませんでした	沒有取得通知憑據
+操作没有成功	That didn't work	操作できませんでした	操作沒有成功
+这条消息没有发出去	This message wasn't sent	このメッセージは送信されませんでした	這條訊息沒有發出去
+下载失败	Download failed	ダウンロードできませんでした	下載失敗
+写入缓存失败	Couldn't write to the cache	キャッシュに書き込めませんでした	寫入快取失敗
+登录服务没有回应	The sign-in service didn't respond	ログインサービスの応答がありません	登入服務沒有回應
+没有拿到二维码	Couldn't get a code	QR コードを取得できませんでした	沒有拿到 QR Code
+网易云拒绝了登录	NetEase refused the sign-in	NetEase にログインを拒否されました	網易雲拒絕了登入
+这张图片打不开	This picture can't be opened	この画像を開けません	這張圖片打不開
+没能准备好要复制的图片	Couldn't prepare the picture to copy	コピーする画像を準備できませんでした	沒能準備好要複製的圖片
+没能放进剪贴板	Couldn't put it on the clipboard	クリップボードに入れられませんでした	沒能放進剪貼簿
+剪贴板正被别的程序占着，再试一次	Another app is using the clipboard. Try again	ほかのアプリがクリップボードを使用中です。もう一度お試しください	剪貼簿正被別的程式佔著，再試一次
+暂停我的声音	Pause my sound	自分の音を止める	暫停我的聲音
+锁定歌词，不挡鼠标	Lock lyrics, clicks pass through	歌詞をロックしてクリックを通す	鎖定歌詞，不擋滑鼠
+打开窗口	Open window	ウィンドウを開く	開啟視窗
+退出	Quit	終了	退出
+空格	Space	スペース	空格
+播放或暂停	Play or pause	再生／一時停止	播放或暫停
+后退 5 秒	Back 5 sec	5 秒戻る	後退 5 秒
+快进 5 秒	Ahead 5 sec	5 秒進む	快進 5 秒
+调大音量	Volume up	音量を上げる	調大音量
+调小音量	Volume down	音量を下げる	調小音量
+这个键不能用作快捷键	This key can't be a shortcut	このキーはショートカットに使えません	這個鍵不能用作快捷鍵
+全局快捷键要带上 Ctrl、Alt 或 Win，或者用 F1 到 F12，不然会影响别的程序打字	Global shortcuts need Ctrl, Alt or Win, or F1 to F12. Otherwise they'd get in the way of typing	グローバルショートカットには Ctrl、Alt、Win のいずれか、または F1～F12 が必要です。ほかのアプリの入力を妨げるためです	全域快捷鍵要帶上 Ctrl、Alt 或 Win，或者用 F1 到 F12，不然會影響別的程式打字
+{} 已经用来编辑文字或缩放了	{} is already used for editing or zoom	{} は文字の編集か拡大縮小に使われています	{} 已經用來編輯文字或縮放了
+{} 已经用在“{}”上了	{} is already used for "{}"	{} は「{}」に使われています	{} 已經用在「{}」上了
+加入多人一起听	Join a listening room	みんなで聴くルームに参加	加入多人一起聽
+[语音] {} 秒	[Voice] {} s	[音声] {} 秒	[語音] {} 秒
+[卡片] {}	[Card] {}	[カード] {}	[卡片] {}
+[一起听邀请] {}	[Room invite] {}	[ルームの招待] {}	[一起聽邀請] {}
+周四	Thu	木曜日	週四
+周五	Fri	金曜日	週五
+周六	Sat	土曜日	週六
+周日	Sun	日曜日	週日
+周一	Mon	月曜日	週一
+周二	Tue	火曜日	週二
+周三	Wed	水曜日	週三
+{}月{}日	{}/{}	{}月{}日	{}月{}日
+{}年{}月{}日	{}-{}-{}	{}年{}月{}日	{}年{}月{}日
+握手失败：{}	Handshake failed: {}	接続の準備に失敗しました：{}	握手失敗：{}
+握手内容无法识别	Couldn't read the handshake	接続の応答を読み取れませんでした	握手內容無法識別
+连接超时	Connection timed out	接続がタイムアウトしました	連線超時
+连接断开	Connection lost	接続が切れました	連線斷開
+没有回应	No response	応答がありません	沒有回應
+聊天室拒绝连接（{}）	The chat room refused the connection ({})	チャットルームに接続を拒否されました（{}）	聊天室拒絕連線（{}）
+聊天室连接已被移出（{}）	Removed from the chat room ({})	チャットルームから切断されました（{}）	聊天室連線已被移出（{}）
+读不到这个文件	Couldn't read this file	このファイルを読み取れません	讀不到這個檔案
+这是文件夹，请选里面的歌	This is a folder. Choose the songs inside	フォルダーです。中の曲を選んでください	這是資料夾，請選裡面的歌
+不是能上传的音乐文件	Not a music file that can be uploaded	アップロードできる音楽ファイルではありません	不是能上傳的音樂檔案
+这个文件是空的	This file is empty	このファイルは空です	這個檔案是空的
+单个文件不能超过 500 MB	Files can be up to 500 MB	1 ファイルは 500 MB までです	單個檔案不能超過 500 MB
+已停下	Stopped	停止しました	已停下
+未知专辑	Unknown album	不明なアルバム	未知專輯
+未知艺术家	Unknown artist	不明なアーティスト	未知藝術家
+文件传完了，但没有登记上，云盘里没有变化	The file uploaded but wasn't registered. Your cloud is unchanged	ファイルは送信できましたが登録できませんでした。クラウドに変更はありません	檔案傳完了，但沒有登記上，雲端硬碟裡沒有變化
+网易云没有删掉这首	NetEase didn't delete this song	NetEase 側でこの曲を削除できませんでした	網易雲沒有刪掉這首
+图片不能超过 20 MB	Pictures can be up to 20 MB	画像は 20 MB までです	圖片不能超過 20 MB
+只能发 PNG、JPEG、GIF、WebP、BMP 图片	Only PNG, JPEG, GIF, WebP and BMP pictures can be sent	送信できる画像は PNG、JPEG、GIF、WebP、BMP だけです	只能發 PNG、JPEG、GIF、WebP、BMP 圖片
+图片	Picture	画像	圖片
+录音中断了	Recording was interrupted	録音が中断されました	錄音中斷了
+没能打开麦克风，请检查设备和系统的麦克风权限	Couldn't open the microphone. Check the device and the system's microphone permission	マイクを使えませんでした。機器とシステムのマイクの許可を確認してください	沒能開啟麥克風，請檢查裝置和系統的麥克風權限
+麦克风没有声音传来，可能断开了	No sound from the microphone. It may be disconnected	マイクから音が届きません。切断された可能性があります	麥克風沒有聲音傳來，可能斷開了
+这个账号现在用的上传方式还不支持	This account uses an upload method that isn't supported yet	このアカウントのアップロード方式にはまだ対応していません	這個帳號現在用的上傳方式還不支援
+没有拿到上传凭据，请再试一次	Couldn't get upload access. Try again	アップロードの認証情報を取得できませんでした。もう一度お試しください	沒有拿到上傳憑據，請再試一次
+上传没有成功，还没有发出去	The upload failed. Nothing was sent	アップロードに失敗しました。まだ送信していません	上傳沒有成功，還沒有發出去
+上传中断，还没有发出去	The upload was interrupted. Nothing was sent	アップロードが中断されました。まだ送信していません	上傳中斷，還沒有發出去
+网易云没有收下这条消息：{}	NetEase didn't accept this message: {}	NetEase がメッセージを受け付けませんでした：{}	網易雲沒有收下這條訊息：{}
+网易云没有收下这条消息	NetEase didn't accept this message	NetEase がメッセージを受け付けませんでした	網易雲沒有收下這條訊息
+没有收到回执，不确定有没有发出去，先看看聊天记录	No receipt, so it may or may not have been sent. Check the chat first	応答がなく、送信できたか不明です。先にチャットを確認してください	沒有收到回執，不確定有沒有發出去，先看看聊天記錄
+没有收到回执，不确定邀请有没有发出去，先看看聊天记录	No receipt, so the invite may or may not have been sent. Check the chat first	応答がなく、招待を送れたか不明です。先にチャットを確認してください	沒有收到回執，不確定邀請有沒有發出去，先看看聊天記錄
+没能存下这个表情	Couldn't save this sticker	スタンプを保存できませんでした	沒能存下這個貼圖
+一次最多删 100 个表情	Delete up to 100 stickers at a time	一度に削除できるスタンプは 100 個までです	一次最多刪 100 個貼圖
+没能删掉表情	Couldn't delete the stickers	スタンプを削除できませんでした	沒能刪掉貼圖
+没有同步到房间	Not synced to the room	ルームに同期できませんでした	沒有同步到房間
+关注了你	Follows you	フォローされています	關注了你
+官方账号	Official account	公式アカウント	官方帳號
+[图片]	[Picture]	[画像]	[圖片]
+[语音]	[Voice]	[音声]	[語音]
+[暂不支持显示的消息]	[Message can't be shown yet]	[まだ表示できないメッセージです]	[暫不支援顯示的訊息]
+通知内容无法识别	Couldn't read the notification	通知を読み取れませんでした	通知內容無法識別
+握手失败（{}）	Handshake failed ({})	接続の準備に失敗しました（{}）	握手失敗（{}）
+通知服务拒绝登录（{}）	The notification service refused the sign-in ({})	通知サービスにログインを拒否されました（{}）	通知服務拒絕登入（{}）
+同一账号在别处接收通知	The same account is receiving notifications elsewhere	同じアカウントが別の場所で通知を受信しています	同一帳號在別處接收通知
+私密好友房	Private room	非公開ルーム	私密好友房
+公开好友房	Public room	公開ルーム	公開好友房
+匹配房	Matched room	マッチングルーム	配對房
+多人房间	Group room	グループルーム	多人房間
+没有找到一起听的邀请链接	No Listen Together invite link found	一緒に聴く招待リンクが見つかりません	沒有找到一起聽的邀請連結
+这是双人一起听的链接，请让朋友发多人房间的邀请	This link is for a two-person session. Ask for a group room invite	これはふたり用のリンクです。グループルームの招待を送ってもらってください	這是雙人一起聽的連結，請讓朋友發多人房間的邀請
+这是跟听邀请，请让朋友发多人房间的邀请	This is a follow-along invite. Ask for a group room invite	これは「ついて聴く」招待です。グループルームの招待を送ってもらってください	這是跟聽邀請，請讓朋友發多人房間的邀請
+邀请链接不完整	The invite link is incomplete	招待リンクが不完全です	邀請連結不完整
+邀请你来网易云音乐一起听	Join me on NetEase Cloud Music to listen together	NetEase Cloud Music で一緒に聴こう	邀請你來網易雲音樂一起聽
+{} 邀请你来网易云音乐一起听	{} invites you to listen together on NetEase Cloud Music	{}から NetEase Cloud Music で一緒に聴こうと招待されています	{} 邀請你來網易雲音樂一起聽
+🎧 大家围坐听歌，就等你啦！\n{}\n{}	🎧 We're all listening together. Come join us!\n{}\n{}	🎧 みんなで音楽を聴いています。あとはあなただけ！\n{}\n{}	🎧 大家圍坐聽歌，就等你啦！\n{}\n{}
+打不开这个文件	Couldn't open this file	このファイルを開けませんでした	打不開這個檔案
+图片要在 20 MB 以内	Pictures can be up to 20 MB	画像は 20 MB までです	圖片要在 20 MB 以內
+请选 PNG、JPEG 或 WebP 图片	Choose a PNG, JPEG or WebP picture	PNG、JPEG、WebP の画像を選んでください	請選 PNG、JPEG 或 WebP 圖片
+这张图片读不出来，换一张试试	Couldn't read this picture. Try another	この画像を読み取れません。別の画像でお試しください	這張圖片讀不出來，換一張試試
+没能保存背景	Couldn't save the background	背景を保存できませんでした	沒能儲存背景
+播放##设置	Playback	再生	播放
+网络没有准备好，请稍后再试	The network isn't ready. Try again later.	ネットワークの準備ができていません。あとでもう一度お試しください。	網路還沒準備好，請稍後再試
+没有连上 GitHub，请稍后再试	Couldn't reach GitHub. Try again later.	GitHub に接続できませんでした。あとでもう一度お試しください。	沒有連上 GitHub，請稍後再試
+没有看懂新版本的说明	Couldn't read the release info.	新しいバージョンの情報を読み取れませんでした。	沒有看懂新版本的說明
+新版本存不下来，请看看磁盘空间	Couldn't save the update. Check your disk space.	更新を保存できませんでした。ディスクの空きを確認してください。	新版本存不下來，請看看磁碟空間
+下载断了，请再试一次	The download was interrupted. Try again.	ダウンロードが中断されました。もう一度お試しください。	下載中斷了，請再試一次
+下载的文件和发布的不一样，没有安装	The download doesn't match the published file, so it wasn't installed.	ダウンロードしたファイルが公開されたものと一致しないため、インストールしませんでした。	下載的檔案和發布的不一樣，沒有安裝
+安装程序没有打开：{}	Couldn't start the installer: {}	インストーラーを起動できませんでした：{}	安裝程式沒有開啟：{}
+请到发布页下载新版本	Download the new version from the release page	リリースページから新しいバージョンをダウンロードしてください	請到發布頁下載新版本
+有新版本 {}，在设置里更新	Version {} is out. Update it in Settings.	バージョン {} があります。設定から更新できます。	有新版本 {}，在設定裡更新
+更新	Updates	アップデート	更新
+现在是 {}	You have {}	現在のバージョン：{}	目前是 {}
+检查更新	Check for updates	更新を確認	檢查更新
+正在检查…	Checking…	確認しています…	正在檢查…
+现在是 {}，已经是最新的了	You have {}, the latest version	現在のバージョン：{}（最新）	目前是 {}，已經是最新的了
+再检查一次	Check again	もう一度確認	再檢查一次
+下载 {}	Download {}	{} をダウンロード	下載 {}
+去发布页下载 {}	Get {} from the release page	リリースページで {} をダウンロード	去發布頁下載 {}
+看看改了什么	What's new	変更点を見る	看看改了什麼
+正在下载 {}，{}%	Downloading {}, {}%	{} をダウンロード中、{}%	正在下載 {}，{}%
+重新打开，换成 {}	Restart to update to {}	再起動して {} に更新	重新開啟，換成 {}
+下载好了。换的时候会先退出，也会离开现在的房间。	Ready to install. The app will close first, and you'll leave the room.	準備ができました。更新時にアプリが終了し、ルームからも退出します。	下載好了。換的時候會先退出，也會離開現在的房間。
+下载好了。换的时候会先退出，几秒后自己打开。	Ready to install. The app will close and reopen in a few seconds.	準備ができました。アプリが終了し、数秒後に開き直します。	下載好了。換的時候會先退出，幾秒後自己開啟。
+自动检查更新	Check for updates automatically	更新を自動で確認	自動檢查更新
+只在有新版本时说一声，要不要更新由你定。	You'll get a short note when there's a new version. Updating is up to you.	新しいバージョンがあるときにお知らせします。更新するかどうかは自分で選べます。	只在有新版本時說一聲，要不要更新由你決定。
+再试一次	Try again	もう一度試す	再試一次
+关于	About	このアプリについて	關於
+项目仓库	Source code	リポジトリ	專案儲存庫
+作者	Author	作者	作者
+许可证	Licence	ライセンス	授權條款
+第三方组件	Components	使用ライブラリ	第三方元件
+开源许可	Open-source licences	オープンソースライセンス	開源授權

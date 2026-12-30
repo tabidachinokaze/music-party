@@ -3,33 +3,42 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  CARGO_TERM_COLOR: always
+  RUST_VERSION: 1.100.1
 jobs:
-  check:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # 22.04 so the binary also runs on older distributions
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - if: runner.os == 'Linux'
+        run: sudo tools/linux/deps.sh
+      - run: rustup toolchain install "$RUST_VERSION" --profile minimal && rustup default "$RUST_VERSION"
+      - uses: actions/cache@v4
         with:
-          version: 11.26.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run check
-      - run: pnpm exec install-electron
-      - run: pnpm exec playwright install --with-deps chromium
-      - name: Desktop integration tests
-        run: dbus-run-session -- xvfb-run -a pnpm test:desktop
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: desktop-test-results
-          path: test-results/
-          retention-days: 7
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: test-${{ matrix.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: test-${{ matrix.os }}-${{ env.RUST_VERSION }}-
+      - run: cargo test --locked --lib --bins --features shot
+      - name: Open the window
+        if: runner.os == 'Linux'
+        run: cargo build --locked --features shot --bin music-party && tools/linux/smoke.sh target/debug/music-party

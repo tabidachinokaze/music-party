@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Music Party
+Name[zh_CN]=一起听
+Name[zh_TW]=一起聽
+Comment=Listen to NetEase Cloud Music together with friends
+Comment[zh_CN]=和朋友一起听网易云音乐
+Comment[zh_TW]=和朋友一起聽網易雲音樂
+Comment[ja]=友だちと一緒に NetEase Cloud Music を聴く
+Exec=music-party %u
+Icon=music-party
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+StartupWMClass=music-party

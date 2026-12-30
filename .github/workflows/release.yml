@@ -7,53 +7,61 @@ permissions:
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
+env:
+  CARGO_TERM_COLOR: always
+  RUST_VERSION: 1.100.1
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            target: linux
-          - os: windows-latest
-            target: win
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    env:
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+  version:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.26.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - name: Verify release version
-        shell: bash
+      - name: Tag must match the version in Cargo.toml
         run: |
-          node -e 'const v = require("./package.json").version; if (process.env.GITHUB_REF_NAME !== `v${v}` || !/^\d+\.\d+\.\d+$/.test(v)) throw new Error("Tag must match a stable package version");'
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run check
-      - run: pnpm exec install-electron
-      - if: matrix.target == 'linux'
-        run: pnpm exec playwright install --with-deps chromium
-      - if: matrix.target == 'linux'
-        run: dbus-run-session -- xvfb-run -a pnpm test:desktop
-      - run: pnpm run dist:${{ matrix.target }}
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$GITHUB_REF_NAME" == "v$v" ]]
+      - name: Release notes must be about this version
+        run: grep -q "^# Music Party ${GITHUB_REF_NAME#v}$" docs/RELEASE-NOTES.md
+  test:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+  build:
+    needs: version
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo tools/linux/deps.sh
+      - run: rustup toolchain install "$RUST_VERSION" --profile minimal && rustup default "$RUST_VERSION"
+      - run: cargo build --locked --release --bin music-party
+      - if: runner.os == 'Linux'
+        run: tools/linux/pack.sh
+      - name: Install Inno Setup
+        if: runner.os == 'Windows'
+        run: |
+          curl -fsSL --retry 5 -o inno.exe https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe
+          echo "8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0 *inno.exe" | sha256sum -c
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Process ./inno.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER' -Wait
+          ./tools/pack.ps1 -Skip
       - uses: actions/upload-artifact@v4
         with:
-          name: release-${{ matrix.target }}
+          name: release-${{ runner.os }}
           path: |
-            dist/*.AppImage
             dist/*.exe
-            dist/*.blockmap
-            dist/latest*.yml
+            dist/*.AppImage
           if-no-files-found: error
           retention-days: 14
   publish:
-    needs: build
+    needs: [test, build]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -62,19 +70,20 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
-          path: release-assets
+          path: assets
           merge-multiple: true
-      - name: Publish version and update manifests together
-        shell: bash
+      - name: Publish the files and the update feed together
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test -f release-assets/latest-linux.yml
-          test -f release-assets/latest.yml
+          v=${GITHUB_REF_NAME#v}
+          tools/feed.sh "assets/music-party-$v-win-x64.exe" > assets/latest.yml
+          tools/feed.sh "assets/music-party-$v-linux-x86_64.AppImage" > assets/latest-linux.yml
+          # A draft is invisible to the updaters until everything is uploaded
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
-            gh release upload "$GITHUB_REF_NAME" release-assets/* --clobber
+            gh release upload "$GITHUB_REF_NAME" assets/* --clobber
           else
-            gh release create "$GITHUB_REF_NAME" release-assets/* --verify-tag --draft --title "Music Party $GITHUB_REF_NAME" --notes-file docs/RELEASE-NOTES.md
+            gh release create "$GITHUB_REF_NAME" assets/* --verify-tag --draft --title "Music Party $GITHUB_REF_NAME" --notes-file docs/RELEASE-NOTES.md
           fi
           gh release edit "$GITHUB_REF_NAME" --draft=false --latest

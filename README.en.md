@@ -2,32 +2,51 @@
 
 [简体中文](README.md)
 
-Music Party is an unofficial desktop player for NetEase Cloud Music’s **Listen Together** group rooms. Join friends who use the official mobile app, listen in sync, add songs to the shared queue, chat in the room, and exchange private messages.
+A third-party desktop player for NetEase Cloud Music, built around listening together. You and friends on the official phone app can share a room, hear the same second of the same song, pick songs, light them up and chat.
 
-[Download v0.13.1 for Windows or Linux (x64)](https://github.com/tabidachinokaze/music-party/releases/tag/v0.13.1) · [Report an issue](https://github.com/tabidachinokaze/music-party/issues)
+[Download (Windows / Linux)](https://github.com/tabidachinokaze/music-party/releases/latest) · [Release notes](docs/RELEASE-NOTES.md) · [Report a problem](https://github.com/tabidachinokaze/music-party/issues)
 
-## Join your first listening room
+## What it does
 
-1. Scan the player’s sign-in QR code with the NetEase Cloud Music mobile app. Click the headphones in the playback bar to open **Listen Together**.
-2. Paste a friend’s group invitation link, or choose a song to create a room and share the invitation. If your account is already in a room, you can resume it from the same panel.
-3. Songs you recommend enter the room’s shared queue. Pausing on your computer pauses playback only on that device.
+- **Together**: open a private or public room, join from an invite link, or get matched by a song. The queue, history, people and chat share one page, and the room's songs can carry on as your own queue after you leave.
+- **Solo**: daily picks, personal radio, heart mode, search, playlists, artists, charts, cloud drive, comments and listening rankings.
+- **Lyrics**: word by word, translated and romanized, in full screen or floating on the desktop.
+- **Messages**: text, pictures, stickers and voice, plus invite and song cards you can open directly.
+- **Small comforts**: mini player, tray, media keys, custom shortcuts, sleep timer, dark theme and your own background.
+- **Four languages**: 简体中文, 繁體中文, English and 日本語. The first launch follows your system.
 
-Click the album cover in the playback bar to open **Now Playing**. In a narrow window, use the lyrics button to see the full lyrics.
+## Install
 
-The interface follows your system’s preferred languages on first launch and falls back to English. You can also choose English, Simplified Chinese, Traditional Chinese, or Japanese under **Settings → Appearance → Interface language**.
+| System | File | Notes |
+| --- | --- | --- |
+| Windows 10 1903 or later, 64-bit | `music-party-VERSION-win-x64.exe` | Installs for the current user without administrator rights. It is not code-signed, so Windows may say it "protected your PC"; choose "More info" to run it |
+| Linux x86_64, glibc 2.35 or later | `music-party-VERSION-linux-x86_64.AppImage` | Make it executable and run it. Needs a graphics driver with Vulkan |
 
-## Development
+Sign in by scanning the code with the NetEase Cloud Music phone app. When a new version is out the app tells you, and you can install it from Settings → Updates. Automatic checks can be turned off.
 
-With Node.js 24 and pnpm 11.26.0 installed, run these commands from the repository root.
+### Upgrading from 0.13.1 or earlier
 
-```sh
-pnpm install --frozen-lockfile
-pnpm exec install-electron
-pnpm dev
-```
+Update from inside the old version, or download and install the new one. On Windows the old version is removed once the new one is in place. Your sign-in does not carry over, so scan the code again.
 
-Run `pnpm run check` to check types and formatting, run unit tests, and build the app. The [player guide](docs/ADAPTIVE-PLAYER.md), [API reference](docs/ui-data/README.md), and [release instructions](docs/RELEASING.md) are in Chinese.
+### Differences on Linux
 
-## License
+- No global shortcuts; media keys work.
+- When both Wayland and XWayland are available it uses XWayland, because hiding to the tray, keeping the mini player on top and click-through lyrics are not possible on Wayland.
+- The tray needs StatusNotifierItem support. On GNOME, install the AppIndicator extension. Without a tray, closing the window quits.
+- "Share to QQ" is Windows only.
 
-Music Party’s source code is licensed under the GNU Affero General Public License, version 3 only (`AGPL-3.0-only`). Third-party components are subject to their respective terms. [License text](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+## Your data
+
+Sign-ins, preferences and caches stay on your computer: `%LOCALAPPDATA%\music-party` on Windows, `~/.local/share/music-party` on Linux. The app talks only to NetEase and its messaging service, and to GitHub when checking for updates. Listening time is not reported unless you turn that on. Uninstalling leaves this data in place.
+
+Members-only, preview and unavailable songs follow your account's rights. There is no way around them here.
+
+## Contributing
+
+Start with the [development guide](docs/DEVELOPMENT.md) (in Chinese, like the other developer docs): [features and interface rules](docs/DESIGN.md) · [releasing](docs/RELEASING.md) · [NetEase API notes](docs/api/README.md)
+
+## Licence
+
+[AGPL-3.0-only](LICENSE). Open-source components are listed in the [third-party notices](THIRD_PARTY_NOTICES.md).
+
+This project is not affiliated with NetEase Cloud Music, a trademark of its owner.

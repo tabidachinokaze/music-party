@@ -1,26 +1,41 @@
-# 打包与发布
+# 发布
 
-## 本地打包
+## 步骤
 
-安装依赖后运行 `pnpm run pack` 生成可执行目录，或在 Linux 上运行 `pnpm run dist:linux` 生成 AppImage，在 Windows 上运行 `pnpm run dist:win` 生成 NSIS 安装包。文件写入 `dist/`。
+1. 改 `Cargo.toml` 的版本号，运行一次 `cargo check` 更新 `Cargo.lock`。
+2. 改写[发布说明](RELEASE-NOTES.md)，第一行必须是 `# Music Party <版本>`。
+3. 推到 `main`，等 CI 通过。
+4. 打标签并推送：
 
-升级 API 依赖时需复核 [NMTID 补丁](../patches/ncm-api-4.40.1.patch)。它基于上游提交 `a8c781fd64faab17fedfd46e0615a2609307f163`，当前适用于 `@neteasecloudmusicapienhanced/api@4.40.1`。
+   ```sh
+   git tag -a v1.0.0 -m "Music Party v1.0.0"
+   git push origin v1.0.0
+   ```
 
-## 发布正式版
+[发布流程](../.github/workflows/release.yml)会核对标签和版本号，跑完测试，编出 Windows 安装包和 Linux AppImage，先放进草稿，文件齐了再公开。中途失败可以重新运行；已经公开的版本不会被改动，要修就发新版本。
 
-1. 更新 `package.json` 的 `x.y.z` 版本号和[发布说明](RELEASE-NOTES.md)。运行 `pnpm install --frozen-lockfile`、`pnpm run check` 和 `pnpm test:desktop`。
-2. 将发布提交推送到 `main`，确认 CI 通过。从该提交创建并推送版本标签。
+## 产物
 
-```sh
-version=$(node -p "require('./package.json').version")
-git tag -a "v$version" -m "Music Party v$version"
-git push origin "v$version"
+| 文件 | 用途 |
+| --- | --- |
+| `music-party-<版本>-win-x64.exe` | Windows 安装包 |
+| `music-party-<版本>-linux-x86_64.AppImage` | Linux |
+| `latest.yml`、`latest-linux.yml` | 更新说明：版本、文件名、大小和 SHA-512 |
+
+文件名和更新说明的格式不能改：0.13.1 及更早的 Electron 版也靠它们升级上来。
+
+## 在本机打包
+
+```powershell
+./tools/pack.ps1          # 编正式版并打包，已经编好的加 -Skip
 ```
 
-[发布工作流](../.github/workflows/release.yml)分别构建 Linux 和 Windows 产物。两边成功后才发布安装包、blockmap 和 `latest*.yml`，并将版本标记为 latest。后续修订另发新版本。
+需要 [Inno Setup 7](https://jrsoftware.org/isinfo.php)。Linux 先编正式版，再运行 `tools/linux/pack.sh`。产物都在 `dist`。
 
-## 应用内更新
+## 安装包做的事
 
-- 从 0.7.0 起，客户端在启动 30 秒后及之后每 6 小时检查 [GitHub Releases](https://github.com/tabidachinokaze/music-party/releases)，也可在设置页手动检查。用户选择下载、确认安装后重启。更早版本需先手动安装一次。
-- Windows NSIS 安装包目前未签名。Linux 原位更新要求从可写目录启动 AppImage；解包或开发环境使用发布页手动更新。macOS 应用内安装尚未开放。更新包由 `electron-updater` 按清单校验 SHA-512。
-- 安装时按当前运行版本处理房间。从 0.13.0 安装更新会尝试退房，最多等 3 秒。从 0.13.1 安装后续更新会保留房间记录，同一账号重启后由官方状态确认能否接回。[单窗口播放器使用说明](ADAPTIVE-PLAYER.md#一起听)
+- 只装给当前用户，默认在 `%LOCALAPPDATA%\Programs\music-party`。
+- 装之前请正在运行的程序退出，最多等 15 秒。
+- 装好后卸载 Electron 版，补上被它删掉的同名快捷方式。只认它自己的卸载编号，不动别的程序。
+- 卸载时撤掉开机自启和邀请链接的登记，保留登录和缓存。
+- 没有代码签名。
