@@ -365,7 +365,7 @@ impl Shell {
             return match end {
                 End::Busy => out.children(jobs).child(sub("正在取…")),
                 End::Done => out.children(jobs).child(sub("云盘里还没有歌。可以把电脑上的歌传上来，也可以直接拖到这里。")).child(up),
-                _ => out.children(jobs).children(self.end("cloud-more", End::Bad, |t, cx| t.load_cloud(true, cx), cx)),
+                _ => out.children(jobs).children(self.end("cloud-more", End::Bad, None, |t, cx| t.load_cloud(true, cx), cx)),
             };
         }
         let (all, more) = (songs.clone(), k.more);
@@ -392,7 +392,7 @@ impl Shell {
             rows = rows.child(if tidy { self.shred_row(i, &songs[i], fit, cx) } else { self.track("cloud", &songs, i, false, fit, cx) })
         }
         // 先把取到的铺完，再去取下一批
-        let next = if n < songs.len() { self.end("cloud-show", End::of(false, false, true), |t, cx| t.show_more(cx), cx) } else { self.end("cloud-more", end, |t, cx| t.load_cloud(false, cx), cx) };
+        let next = if n < songs.len() { self.end("cloud-show", End::of(false, false, true), Some(false), |t, cx| t.show_more(cx), cx) } else { self.end("cloud-more", end, super::ease::rolls(&self.list_scroll), |t, cx| t.load_cloud(false, cx), cx) };
         out.child(bar).children(jobs).child(rows).children(next)
     }
 

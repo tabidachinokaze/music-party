@@ -174,13 +174,14 @@ impl Shell {
     }
     /// 聊天最前面：快翻到时自己取更早的。总在，高度可以是 0
     pub(super) fn talks_head(&self, cx: &mut Context<Self>) -> Div {
-        self.older_line("talks-more", self.leaf_end(Book::Talks), 12., |t, cx| t.older(Book::Talks, cx), cx)
+        self.older_line("talks-more", self.leaf_end(Book::Talks), 12., self.talks.len(), self.past.leaves[Book::Talks as usize].at.is_some(), |t, cx| t.older(Book::Talks, cx), cx)
     }
-    /// 到头时抵掉下面 `gap` 的间距
-    pub(super) fn older_line(&self, id: &'static str, end: End, gap: f32, go: fn(&mut Self, &mut Context<Self>), cx: &mut Context<Self>) -> Div {
+    /// 一共 `n` 条，`cut` 是前面还有、但不再往前取。没几条时不说到头了，抵掉下面 `gap` 的间距
+    pub(super) fn older_line(&self, id: &'static str, end: End, gap: f32, n: usize, cut: bool, go: fn(&mut Self, &mut Context<Self>), cx: &mut Context<Self>) -> Div {
         let line = div().relative().flex().flex_none().items_center().justify_center();
         match end {
-            End::Done => line.mb(px(-gap)),
+            End::Done if n < 20 => line.mb(px(-gap)),
+            End::Done => line.h(px(32.)).child(tiny(if cut { format!("只显示最近 {MOST} 条") } else { "没有更早的了".into() })),
             End::Busy => line.h(px(32.)).child(tiny("正在取更早的…")),
             End::Bad => line.h(px(32.)).child(txt(id, "没有取到，再试一次").h(px(32.)).text_size(px(12.)).on_click(cx.listener(move |t, _, _, cx| go(t, cx)))),
             End::More => {
@@ -213,9 +214,11 @@ impl Shell {
         let s = self.pick_scroll(book);
         window_of(f32::from(s.offset().y), high(&s), 8. * zoom(), ROW * zoom(), n)
     }
+    /// 待播是播放队列，取完了不用说“没有更多”
     pub(super) fn picks_end(&self, book: Book, cx: &mut Context<Self>) -> Option<Div> {
         let go: fn(&mut Self, &mut Context<Self>) = if book == Book::Queue { |t, cx| t.older(Book::Queue, cx) } else { |t, cx| t.older(Book::Played, cx) };
-        self.end(if book == Book::Queue { "queue-more" } else { "played-more" }, self.leaf_end(book), go, cx)
+        self.end(if book == Book::Queue { "queue-more" } else { "played-more" }, self.leaf_end(book), Some(book == Book::Played && super::ease::rolls(&self.pick_scroll(book)) == Some(true)), go, cx)
+            .map(|d| d.when(self.leaf_end(book) == End::Done, super::ease::clear_up))
     }
 }
 

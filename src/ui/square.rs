@@ -116,9 +116,9 @@ impl Shell {
         let head = div().flex_none().child(groups).child(cats);
         let page = page.child(head);
         if list.is_empty() {
-            return page.child(if busy { sub("正在取…").into_any_element() } else if end == End::Done { sub("这一类还没有歌单").into_any_element() } else { div().children(self.end("square-more", end, |t, cx| t.more_square(cx), cx)).into_any_element() }).into_any_element();
+            return page.child(if busy { sub("正在取…").into_any_element() } else if end == End::Done { sub("这一类还没有歌单").into_any_element() } else { div().children(self.end("square-more", end, None, |t, cx| t.more_square(cx), cx)).into_any_element() }).into_any_element();
         }
         let grid = self.grid("sq", &list, fit, Kind::List, cx);
-        page.child(div().flex_none().child(grid).children(self.end("square-more", end, |t, cx| t.more_square(cx), cx))).into_any_element()
+        page.child(div().flex_none().child(grid).children(self.end("square-more", end, super::ease::rolls(&self.square.scroll), |t, cx| t.more_square(cx), cx))).into_any_element()
     }
 }

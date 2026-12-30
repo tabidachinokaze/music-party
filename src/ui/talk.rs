@@ -159,7 +159,7 @@ impl Shell {
             }
             body = body.child(g);
             let end = End::of(self.stickers.busy, self.stickers.bad, !self.stickers.todo.is_empty());
-            body = body.children(self.end("sticker-more", end, |t, cx| t.more_stickers(cx), cx));
+            body = body.children(self.end("sticker-more", end, super::ease::rolls(&self.media.grid), |t, cx| t.more_stickers(cx), cx));
         } else {
             let mut g = div().grid().grid_cols(8);
             for (i, f) in FACES.split(' ').enumerate() {
@@ -435,7 +435,7 @@ impl Shell {
             rows = rows.child(div().pt(px(8.)).child(sub("在这间房还没推过歌")));
         }
         // 正在重读第一页时，已有的照常显示
-        rows = rows.children(self.end("who-more", more, |t, cx| t.load_person(t.person.as_ref().and_then(|p| p.more.clone()), cx), cx));
+        rows = rows.children(self.end("who-more", more, (!picks.is_empty()).then_some(picks.len() > 12), |t, cx| t.load_person(t.person.as_ref().and_then(|p| p.more.clone()), cx), cx));
         Some(div().flex().flex_col().flex_1().min_h_0().child(head).child(rows))
     }
     pub fn about(m: &Member, owner: u64) -> String {

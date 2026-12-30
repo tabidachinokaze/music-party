@@ -321,7 +321,7 @@ impl Shell {
         if got.songs.is_empty() && got.cards.is_empty() && got.people.is_empty() {
             return outer.child(page.child(div().child(div().text_size(px(17.)).font_weight(FontWeight::BOLD).child(format!("没有找到“{}”", self.found.word))).child(sub(if tab == 4 { "检查一下昵称有没有写错。" } else if tab == 5 { "换一句，或只写其中几个字试试。" } else { "检查一下错别字，或换成歌手名试试。" })))).into_any_element();
         }
-        let next = self.end("more-hits", end, |t, cx| t.more_hits(cx), cx);
+        let next = self.end("more-hits", end, super::ease::rolls(&self.search_scroll), |t, cx| t.more_hits(cx), cx);
         let hits = match tab {
             0 => self.tracks("hit", &Arc::new(got.songs.clone()), 0..got.songs.len(), false, fit, cx),
             1 => self.grid("ar", &got.cards, fit, Kind::Artist, cx),
@@ -380,9 +380,11 @@ impl Shell {
             if see.end + 30 >= n && !self.more_off {
                 self.more_songs(cx)
             }
-            rows = rows.child(div().flex().h(px(44.)).items_center().child(if self.more_off { txt("more-songs", format!("没有取到，再试一次，共 {} 首", l.total)).on_click(cx.listener(|t, _, _, cx| t.more_songs(cx))).into_any_element() } else { sub(format!("正在取后面的，共 {} 首", l.total)).into_any_element() }));
+            rows = rows.child(div().flex().h(px(44.)).items_center().justify_center().child(if self.more_off { txt("more-songs", format!("没有取到，再试一次，共 {} 首", l.total)).on_click(cx.listener(|t, _, _, cx| t.more_songs(cx))).into_any_element() } else { sub(format!("正在取后面的，共 {} 首", l.total)).into_any_element() }));
         } else if l.songs.is_empty() {
             rows = rows.child(sub("这里还没有歌"))
+        } else if super::ease::rolls(&self.list_scroll) == Some(true) {
+            rows = rows.child(div().flex().h(px(44.)).items_center().justify_center().child(tiny(super::ease::NO_MORE)))
         }
         rows
     }
@@ -641,7 +643,7 @@ impl Shell {
                     let r = row(("sim", i)).cursor_pointer().child(art).child(self.song_pair(format!("sim-ar{i}"), &s, cx)).child(sub(clock(s.ms))).on_click(cx.listener(move |t, _, _, cx| t.play_list(vec![one.clone()], 0, cx)));
                     list = list.child(self.with_menu(r, s.clone(), Origin::One, cx));
                 }
-                list = list.children(self.end("aside-more", End::of(false, false, left > 0), |t, cx| {
+                list = list.children(self.end("aside-more", End::of(false, false, left > 0), Some(!next && super::ease::rolls(&self.aside_scroll) == Some(true)), |t, cx| {
                     t.aside_n += 60;
                     cx.notify()
                 }, cx))

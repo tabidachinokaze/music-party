@@ -1,6 +1,6 @@
 //! 邀请好友：先列最近私信过的，再列关注的人。翻到底接着取，搜索时一直取到搜得到或者没有了。
 use super::widgets::px;
-use super::{ease::End, shell::*, widgets::*};
+use super::{ease::{End, rolls}, shell::*, widgets::*};
 use crate::core::{
     model::{Chat, Friend},
     share,
@@ -103,7 +103,7 @@ impl Shell {
             };
             list = list.child(div().flex().flex_none().items_center().gap(px(12.)).h(px(56.)).child(face).child(pair(f.who.clone(), note)).child(side));
         }
-        list = list.children(self.end("guests-more", end, |t, cx| t.more_guests(cx), cx));
+        list = list.children(self.end("guests-more", end, rolls(&self.guests.list), |t, cx| t.more_guests(cx), cx));
         box_.child(div().flex().items_center().child(title).child(tint(ic("dlg-x", "x", "关闭", c(INK))).on_click(cx.listener(|t, _, _, cx| {
             t.dialog = None;
             cx.notify()

@@ -226,7 +226,7 @@ impl Shell {
                     return out.child(sub("还没有专辑"));
                 }
                 let grid = self.grid("sg-al", &cards, side, Kind::Album, cx);
-                out.pt(px(8.)).when(ready, |d| d.child(grid)).children(self.end("sg-more", end, |t, cx| t.more_albums(cx), cx))
+                out.pt(px(8.)).when(ready, |d| d.child(grid)).children(self.end("sg-more", end, if cards.is_empty() { None } else { super::ease::rolls(&self.list_scroll) }, |t, cx| t.more_albums(cx), cx))
             }
             Part::Alike => match self.singer.alike.clone() {
                 Some(l) if l.is_empty() => out.child(sub("没有找到相似的歌手")),

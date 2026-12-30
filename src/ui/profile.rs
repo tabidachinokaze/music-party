@@ -590,7 +590,7 @@ impl Shell {
             let (list, end) = (k.list.clone(), End::of(k.busy, k.bad, k.next.is_some()));
             let none = list.is_empty() && end == End::Done;
             let rows = self.people("friend", &list, cx);
-            return out.child(rows).when(none, |d| d.child(sub(if i == 0 { "还没有关注的人" } else { "还没有粉丝" }))).children(self.end("crowd-more", end, |t, cx| t.more_crowd(cx), cx));
+            return out.child(rows).when(none, |d| d.child(sub(if i == 0 { "还没有关注的人" } else { "还没有粉丝" }))).children(self.end("crowd-more", end, if list.is_empty() { None } else { super::ease::rolls(&self.list_scroll) }, |t, cx| t.more_crowd(cx), cx));
         }
         let retry = |label: &'static str| div().flex().child(txt("who-retry", label).on_click(cx.listener(|t, _, _, cx| if t.page == Page::Library { t.load_own(cx) } else { t.load_who(cx) })));
         // 歌单还没取到
@@ -635,7 +635,7 @@ impl Shell {
             }
             View::Heard => {
                 let (n, rows) = (self.heard.len(), self.heard_rows(fit, cx));
-                out.child(rows).children(self.end("heard-more", End::of(false, false, self.shown < n), |t, cx| t.show_more(cx), cx))
+                out.child(rows).children(self.end("heard-more", End::of(false, false, self.shown < n), super::ease::rolls(&self.list_scroll).filter(|_| n > 0), |t, cx| t.show_more(cx), cx))
             }
             v => {
                 let shelf = self.who.shelf.clone().unwrap_or_default();
@@ -672,7 +672,7 @@ impl Shell {
                 }
                 let n = self.shown.min(cards.len());
                 let grid = self.grid("mine", &cards[..n], fit, kind, cx);
-                out.child(grid).children(self.end("cards-more", End::of(false, false, n < cards.len()), |t, cx| t.show_more(cx), cx))
+                out.child(grid).children(self.end("cards-more", End::of(false, false, n < cards.len()), super::ease::rolls(&self.list_scroll), |t, cx| t.show_more(cx), cx))
             }
         }
     }

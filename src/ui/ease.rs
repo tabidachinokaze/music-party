@@ -61,6 +61,16 @@ pub(super) fn sung(l: &Line, ms: u64, ink: Hsla) -> StyledText {
     StyledText::new(l.text.clone()).with_highlights(past.into_iter().chain(part.map(|(r, k)| (r, paint(ink.opacity(k))))))
 }
 
+/// 列表取完了
+pub(super) const NO_MORE: &str = "没有更多了";
+/// 内容比看得见的地方长，能滚动
+pub(super) fn rolls(s: &ScrollHandle) -> Option<bool> {
+    Some(f32::from(s.max_offset().y) > 0.)
+}
+/// 回到顶部的按钮浮在列表下边正中时，留出它的位置，不压住末尾的字
+pub(super) fn clear_up(d: Div) -> Div {
+    d.h(px(96.)).pb(px(52.))
+}
 /// 列表末尾现在的样子
 #[derive(Clone, Copy, PartialEq)]
 pub enum End {
@@ -216,11 +226,12 @@ impl Shell {
 
     // —— 滚到底自己取 ——
 
-    /// 放在列表末尾：快滚到时调用 `go`；失败了才要点一下
-    pub(super) fn end(&self, id: &'static str, end: End, go: fn(&mut Self, &mut Context<Self>), cx: &mut Context<Self>) -> Option<Div> {
-        let line = div().relative().flex().flex_none().items_center().h(px(44.));
+    /// 放在列表末尾：快滚到时调用 `go`；失败了才要点一下。
+    /// `long` 是列表长到能滚动，取完了要说一声；列表还空着时给 `None`，和别的说明一样靠左
+    pub(super) fn end(&self, id: &'static str, end: End, long: Option<bool>, go: fn(&mut Self, &mut Context<Self>), cx: &mut Context<Self>) -> Option<Div> {
+        let line = div().relative().flex().flex_none().items_center().h(px(44.)).when(long.is_some(), |d| d.justify_center());
         match end {
-            End::Done => None,
+            End::Done => (long == Some(true)).then(|| line.child(tiny(NO_MORE))),
             End::Busy => Some(line.child(sub("正在取…"))),
             End::Bad => Some(line.child(txt(id, "没有取到，再试一次").on_click(cx.listener(move |t, _, _, cx| go(t, cx))))),
             End::More => {

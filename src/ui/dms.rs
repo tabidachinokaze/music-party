@@ -1,6 +1,6 @@
 //! 私信：左边分成朋友、歌手和官方两组，右边是聊天。都是翻到头再接着取。
 use super::widgets::px;
-use super::{ease::End, look, pages::top, past::{MOST, below, join}, roam::{afloat, down_btn, up_btn}, room_view::bubble, shell::*, widgets::*};
+use super::{ease::{End, rolls}, look, pages::top, past::{MOST, below, join}, roam::{afloat, down_btn, up_btn}, room_view::bubble, shell::*, widgets::*};
 use crate::core::{letter::{Slip, To, linked, moment, pause}, model::{Card, Chat, Kind, Media, Message, Shared}};
 use gpui_kit::{prelude::*, *};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -225,7 +225,7 @@ impl Shell {
                 .child(div().h(px(18.)).when(m.unread > 0 && !on, |d| d.child(div().min_w(px(18.)).px(px(5.)).rounded_full().bg(c(LAMP)).text_color(c(LAMP_INK)).text_size(px(12.)).line_height(px(18.)).text_center().child(if m.unread > 99 { "99+".into() } else { m.unread.to_string() }))));
             list = list.child(row(("chat", m.uid)).min_h(px(60.)).px(px(10.)).mx(px(-10.)).rounded(px(18.)).cursor_pointer().when(on, |d| d.bg(sf(0.6))).child(face).child(pair(m.who.clone(), m.last.clone())).child(side).on_click(cx.listener(move |t, _, _, cx| t.open_chat(m.clone(), cx))));
         }
-        list = list.children(self.end("chats-more", end, |t, cx| t.more_chats(cx), cx));
+        list = list.children(self.end("chats-more", end, rolls(&self.dms.list), |t, cx| t.more_chats(cx), cx).map(|d| d.when(end == End::Done, super::ease::clear_up)));
         let up = (f32::from(self.dms.list.offset().y) < -480. * look::zoom()).then(|| afloat(up_btn(self.dms.list.clone(), cx)));
         div().w(px(w)).flex_none().h_full().flex().flex_col().gap(px(6.)).child(top().child(h1("私信"))).child(tabs).child(div().relative().flex_1().min_h_0().mx(px(-10.)).child(list).children(up))
     }
@@ -260,7 +260,7 @@ impl Shell {
         let now = now_ms();
         let end = End::of(self.dms.old_busy, self.dms.old_bad, self.dms.more && self.history.len() < MOST);
         // 消息少的时候靠下放
-        let first = div().flex_1().flex().flex_col().justify_end().child(self.older_line("dms-more", end, 0., |t, cx| t.older_dms(cx), cx));
+        let first = div().flex_1().flex().flex_col().justify_end().child(self.older_line("dms-more", end, 0., self.history.len(), self.dms.more, |t, cx| t.older_dms(cx), cx));
         let mut list = div().id("thread").size_full().overflow_y_scroll().track_scroll(&self.dm_scroll).flex().flex_col().gap(px(10.)).child(first);
         let mut before: Option<(u64, u64)> = None;
         for (i, m) in self.history.clone().into_iter().enumerate() {

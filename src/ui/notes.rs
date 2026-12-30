@@ -329,7 +329,7 @@ impl Shell {
             list = list.child(self.note_row(0, m, cx))
         }
         let end = End::of(busy, bad, more);
-        list = list.children(self.end("notes-more", end, |t, cx| t.more_notes(cx), cx));
+        list = list.children(self.end("notes-more", end, if self.notes.list.is_empty() { None } else { super::ease::rolls(&self.aside_scroll) }, |t, cx| t.more_notes(cx), cx));
         if end == End::Done && self.notes.list.is_empty() {
             list = list.child(sub("还没有评论，来写第一条吧"))
         }
