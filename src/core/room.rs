@@ -330,6 +330,10 @@ pub fn mentions(text: &str, name: &str) -> bool {
     !name.is_empty() && text.match_indices(&format!("@{name}")).any(|(i, m)| text[i + m.len()..].chars().next().is_none_or(char::is_whitespace))
 }
 
+/// 官方发表情时，正文只写一句“（升级App到最新版本即可查看该消息）”，真正的图在 `emoji` 里
+fn filler(t: &str) -> bool {
+    t.trim_matches(['（', '）', '(', ')', ' ']).starts_with("升级App到最新版本")
+}
 /// 房间聊天记录，旧的在前
 pub fn talks(v: &Value, me: u64) -> Vec<Talk> {
     let mut out: Vec<_> = v
@@ -340,7 +344,11 @@ pub fn talks(v: &Value, me: u64) -> Vec<Talk> {
                 .filter_map(|r| {
                     let b = &r["imChatRoomMsgBody"];
                     let sticker = Sticker::parse(&r["emoji"]).or_else(|| Sticker::parse(&b["emoji"]));
-                    let t = ["msg", "mainStateText", "text"].iter().map(|k| text(&b[*k])).find(|s| !s.is_empty()).or_else(|| sticker.as_ref().map(|s| format!("[{}]", s.name)))?;
+                    let t = ["msg", "mainStateText", "text"].iter().map(|k| text(&b[*k])).find(|s| !s.is_empty());
+                    let t = match t {
+                        Some(t) if !filler(&t) => t,
+                        t => sticker.as_ref().map(|s| format!("[{}]", s.name)).or(t.map(|_| tr("[暂不支持显示的消息]").into()))?,
+                    };
                     Some(Talk { uid: num(&r["sendUid"]), who: text(&r["nickname"]), text: t, time: num(&r["sendTime"]), event: num(&r["msgType"]) != 0, sticker })
                 })
                 .collect()
@@ -403,6 +411,17 @@ mod tests {
 
     fn t(version: u64, biz: u64, played: u64, at: Instant) -> Timeline {
         Timeline::parse(&json!({"playSong": {"songId": 1, "songBizId": biz}, "version": version, "playedTime": played, "songDuration": 10_000}), at).unwrap()
+    }
+
+    #[test]
+    fn stickers_do_not_ask_to_upgrade() {
+        let say = |emoji: Value, words: &str| json!({"sendUid": 1, "msgType": 0, "emoji": emoji, "imChatRoomMsgBody": {"text": words}});
+        let pic = json!({"emojiId": 9, "emojiName": "", "emojiImgUrl": "http://p1.music.126.net/a.png"});
+        let filler = "（升级App到最新版本即可查看该消息）";
+        let l = talks(&json!([say(pic.clone(), filler), say(Value::Null, filler), say(pic, "看这个"), say(Value::Null, "升级App到底有什么用")]), 2);
+        let words: Vec<_> = l.iter().map(|t| t.text.as_str()).collect();
+        assert_eq!(words, ["[表情]", "[暂不支持显示的消息]", "看这个", "升级App到底有什么用"]);
+        assert!(l[0].sticker.is_some() && l[1].sticker.is_none());
     }
 
     #[test]

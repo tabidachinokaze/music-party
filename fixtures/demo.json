@@ -2101,7 +2101,7 @@
      "msgType": 0,
      "sendTime": 1700000420000,
      "emoji": {"emojiId": "9223372036854775820", "emojiGroupId": "-1", "emojiName": "船", "emojiImgUrl": "https://p1.music.126.net/demo/s2.png", "width": 160, "height": 160, "format": "gif"},
-     "imChatRoomMsgBody": {}
+     "imChatRoomMsgBody": {"text": "（升级App到最新版本即可查看该消息）"}
     },
     {
      "sendUid": 1101,

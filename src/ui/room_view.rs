@@ -3,7 +3,7 @@ use crate::core::tongue::tr;
 use crate::tf;
 use super::{ease::{LYRIC, Type}, look, past::Book, roam::gap, shell::*, widgets::*};
 use super::widgets::px;
-use crate::core::{api::Op, matching::Phase, model::{Song, clock}, room::Pick};
+use crate::core::{api::Op, matching::Phase, model::{Song, clock}, room::{Pick, Talk}};
 use std::time::Instant;
 use gpui_kit::component::input::Input;
 use gpui_kit::{prelude::*, *};
@@ -203,13 +203,20 @@ impl Shell {
         match self.talks.iter().rev().find(|t| !t.event).cloned() {
             Some(t) => {
                 let url = self.avatar_of(t.uid);
-                b = b.child(self.face(&url, &t.who, 32., cx)).child(bubble(t.text, false).truncate())
+                b = b.child(self.face(&url, &t.who, 32., cx)).child(self.glimpse(&t, cx))
             }
             None => b = b.child(sub(tr("还没有人说话，来打个招呼"))),
         }
         div().flex().flex_none().gap(px(if fit.phone() { 8. } else { 36. })).when(fit.phone(), |d| d.flex_col()).child(a.when(fit.phone(), |d| d.flex_none())).when(!short, |d| d.child(b.when(fit.phone(), |d| d.flex_none())))
     }
 
+    /// 最近一句话的预览：表情和图片直接放小图
+    fn glimpse(&mut self, t: &Talk, cx: &mut Context<Self>) -> AnyElement {
+        match &t.sticker {
+            Some(s) => self.sticker_img(s, 40., true, cx),
+            None => bubble(t.text.clone(), false).truncate().into_any_element(),
+        }
+    }
     fn avatar_of(&self, uid: u64) -> String {
         self.room.as_ref().and_then(|r| r.members.iter().find(|m| m.uid == uid)).map(|m| m.avatar.clone()).unwrap_or_default()
     }
@@ -313,7 +320,7 @@ impl Shell {
             for (i, t) in last.into_iter().rev().enumerate() {
                 let url = self.avatar_of(t.uid);
                 let face = self.face(&url, &t.who, 32., cx);
-                out = out.child(div().id(("brief", i)).role(Role::Button).aria_label(tr("打开聊天")).flex().flex_none().items_center().gap(px(8.)).h(px(44.)).cursor_pointer().child(face).child(bubble(t.text, false).truncate()).on_click(cx.listener(|t, _, _, cx| {
+                out = out.child(div().id(("brief", i)).role(Role::Button).aria_label(tr("打开聊天")).flex().flex_none().items_center().gap(px(8.)).h(px(44.)).cursor_pointer().child(face).child(self.glimpse(&t, cx)).on_click(cx.listener(|t, _, _, cx| {
                     t.tab = Tab::Chat;
                     cx.notify()
                 })));
