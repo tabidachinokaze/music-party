@@ -287,6 +287,8 @@ pub struct Shell {
     pub(super) cancellations: MatchCancellations,
     pub entry_note: String,
     pub matched_with: Option<Song>,
+    /// 换房弹窗里新选的匹配用的歌
+    pub rematch: Option<Song>,
     pub link: Entity<InputState>,
     pub invite_in: Option<Result<(Invite, Peek), String>>,
     /// 看过有效邀请后，这段时间内查得勤一些
@@ -608,6 +610,7 @@ impl Shell {
             cancellations,
             entry_note: String::new(),
             matched_with: None,
+            rematch: None,
             link,
             invite_in: None,
             join_until: Instant::now(),
@@ -876,6 +879,10 @@ impl Shell {
                         "open" => t.open_room = true,
                         "join" => t.lobby = Lobby::Invite,
                         "match" => t.lobby = Lobby::Match,
+                        "matched" => {
+                            if let Some(r) = &mut t.room { r.kind = 3 }
+                            t.matched_with = t.daily.get(3).cloned()
+                        }
                         "badlink" => t.read_invite("https://example.com".into(), cx),
                         _ => {}
                     }
@@ -2374,6 +2381,7 @@ impl Shell {
         (self.open_room, self.lobby, self.invite_in) = Default::default();
         self.join_until = Instant::now();
         (self.seeds, self.seed_at, self.seed_busy, self.stickers) = Default::default();
+        self.rematch = None;
         self.drop_media(cx);
         (self.chats_known, self.told_at) = (false, None);
         self.likes.clear();

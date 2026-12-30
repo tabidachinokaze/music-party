@@ -3,6 +3,7 @@ use super::shell::{Lobby, Page, Shell};
 use crate::core::{
     api::{self, Error, Res},
     matching::{Outcome, Phase, Signal, Window},
+    model::Song,
     room::{Invite, Room},
 };
 use futures_util::{
@@ -312,6 +313,11 @@ impl Shell {
         cx.notify()
     }
 
+    /// 换房时匹配用的歌：弹窗里选的，不然是上次匹配用的，再不然是房间正在放的
+    pub(super) fn rematch_song(&self) -> Option<Song> {
+        [&self.rematch, &self.matched_with, &self.room_song].into_iter().flatten().find(|s| s.id > 0 && !s.dead).cloned()
+    }
+
     /// 只在用户确认后换房。无论退房回执如何，下一步都要核对账号是否空闲。
     pub(super) fn change_room(&mut self, cx: &mut Context<Self>) {
         if self.entry.busy() || self.busy.contains("leave") {
@@ -325,8 +331,8 @@ impl Shell {
         }
         let matched = self.matched_with.is_some();
         let Some(id) = self.room.as_ref().filter(|r| r.can_rematch(matched)).map(|r| r.id.clone()) else { return };
-        let Some(song) = self.matched_with.clone().or_else(|| self.room_song.clone()).filter(|s| s.id > 0 && !s.dead) else {
-            return self.tell("还没有可用于匹配的歌", cx);
+        let Some(song) = self.rematch_song() else {
+            return self.tell("先选一首歌", cx);
         };
         let seq = self.entry.next(Phase::Changing);
         let (a, permit) = (self.api.clone(), self.entry.permit.clone());
