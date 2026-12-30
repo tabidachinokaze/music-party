@@ -1,6 +1,6 @@
 # Music Party 1.0.0
 
-用 Rust 重写的全新版本。界面重新设计，安装包约为旧版的五分之一，启动更快，占用更少。
+用 Rust 重写的全新版本。界面重新设计，Windows 安装包从 135 MB 减到 12 MB。
 
 - **一起听。** 开房、进房、匹配都在程序里完成，进度跟着房间走，换歌几乎同时。邀请发出去是一张卡片，点网页上的邀请也能直接打开程序。
 - **自己听。** 新增私人漫游、心动模式、歌单分类、云盘上传、听歌足迹和定时关闭。
@@ -17,7 +17,7 @@
 
 ---
 
-A new version, rewritten in Rust with a redesigned interface.
+A new version, rewritten in Rust with a redesigned interface. The Windows installer went from 135 MB to 12 MB.
 
 - **Together:** create, join and match rooms in the app, with playback following the room closely.
 - **Solo:** personal radio, heart mode, playlist categories, cloud uploads, listening history and a sleep timer.
