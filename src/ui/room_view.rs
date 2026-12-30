@@ -341,14 +341,20 @@ impl Shell {
         rows = rows.child(gap(see.start));
         for (i, p) in list.iter().enumerate().take(see.end).skip(see.start) {
             let art = self.cov(&p.cover, &p.title, 44., 12., cx);
-            let say = tf!("点亮 {} 次{}", p.lit, if p.liked { tr("，你也点亮过") } else { "" });
-            // 放过的不能再点亮，只看，所以悬停也没有底色
-            let lit = hint(num(("lit", i), "lamp", p.lit, 40., say.clone(), c(if p.liked { 0x8A4A12 } else { INK })).cursor_default(), say);
+            let lit = self.lit_mark(("lit", i), p);
             let r = row(("pl", i)).child(art).child(pair(p.title.clone(), tf!("{}，{}", p.artist, self.by(p)))).child(lit);
             rows = rows.child(self.with_pick_menu(r, p, cx));
         }
         rows = rows.child(gap(list.len() - see.end)).children(self.picks_end(Book::Played, cx));
         div().relative().flex_1().min_h_0().mx(px(-6.)).child(rows).children(self.picks_top(Book::Played, cx))
+    }
+
+    /// 放过的歌被点亮几次。不能再点亮，只看，所以悬停也没有底色。
+    /// 放过以后接口总说“我点亮过”，不能信，只认这次在房间里记下的
+    pub(super) fn lit_mark(&self, id: impl Into<ElementId>, p: &Pick) -> Stateful<Div> {
+        let mine = self.lit.contains(&p.biz_id);
+        let say = tf!("点亮 {} 次{}", p.lit, if mine { tr("，你也点亮过") } else { "" });
+        hint(num(id, "lamp", p.lit, 40., say.clone(), c(if mine { 0x8A4A12 } else { INK })).cursor_default(), say)
     }
 
     fn people_tab(&mut self, cx: &mut Context<Self>) -> Div {

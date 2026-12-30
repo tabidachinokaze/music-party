@@ -26,8 +26,6 @@ pub struct Pick {
     pub ups: u64,
     pub upped: bool,
     pub lit: u64,
-    /// 我点亮过
-    pub liked: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -257,7 +255,6 @@ pub fn picks(v: &Value) -> Vec<Pick> {
                         ups: num(&s["upCnt"]),
                         upped: s["uped"].as_bool().or(x["uped"].as_bool()).unwrap_or(false),
                         lit: num(&s["zanCnt"]),
-                        liked: x["liked"].as_bool().unwrap_or(false),
                     }
                 })
                 .collect()

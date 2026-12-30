@@ -430,12 +430,15 @@ impl Shell {
                 let art = self.cov(&p.cover, &p.title, 44., 12., cx);
                 let note = if p.biz_id == playing { tf!("{}，正在放", p.artist) } else { p.artist.clone() };
                 let (key, title, whole) = (p.biz_id, p.title.clone(), p.clone());
-                // 放过的和正在放的右边不放按钮，再推一次从右键菜单走
+                // 放过的和正在放的右边不放按钮，只写点亮次数；再推一次从右键菜单走
                 let act = (wait && playing != key).then(|| {
                     let q = p.clone();
                     hint(tint(num(("who-up", key), "top", p.ups, 40., tf!("顶《{}》，已有 {} 次", p.title, p.ups), c(if p.upped { 0x8A4A12 } else { INK }))), tf!("顶《{}》，已有 {} 次", p.title, p.ups)).on_click(cx.listener(move |t, _, _, cx| if q.upped { t.tell(tr("已经顶过这首了"), cx) } else { t.on_pick(Op::Up, &q, cx) }))
                 });
-                let r = row(("who", key)).child(art).child(pair(title, note)).children(act);
+                // 正在放的还在变，以房间里的为准
+                let now = self.room.as_ref().and_then(|r| r.now.as_ref()).filter(|n| n.biz_id == key).map(|n| n.lit);
+                let lit = (!wait || playing == key).then(|| self.lit_mark(("who-lit", key), &Pick { lit: now.unwrap_or(p.lit).max(p.lit), ..p.clone() }));
+                let r = row(("who", key)).child(art).child(pair(title, note)).children(act).children(lit);
                 rows = rows.child(self.with_pick_menu(r, &whole, cx));
             }
         }
