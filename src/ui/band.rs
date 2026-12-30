@@ -1,7 +1,7 @@
 //! 桌面歌词：没有底的两行字，浮在别的窗口上面。鼠标移上来才出现按钮；锁上以后鼠标直接点到下面的东西。
 use super::widgets::px;
 use super::{ease::sung, look, shell::*, widgets::*};
-use crate::core::{desk, memo};
+use crate::core::{desk, lyric::Line, memo};
 use gpui_kit::{prelude::*, *};
 use std::time::{Duration, Instant};
 
@@ -9,6 +9,9 @@ use std::time::{Duration, Instant};
 const W: f32 = 900.;
 const SIZES: [f32; 6] = [22., 26., 30., 36., 42., 50.];
 const KEYS: f32 = 44.;
+/// 一行字能占的宽；字体
+const ROOM: f32 = W - 40.;
+const FONT: &str = "Microsoft YaHei UI";
 /// 按钮和底淡入淡出用多久；解锁按钮的大小
 const FADE: Duration = Duration::from_millis(140);
 const OPEN: f32 = 36.;
@@ -44,9 +47,55 @@ impl Fade {
         self.since.is_some_and(|t| now.saturating_duration_since(t) < FADE)
     }
 }
+/// 播放位置隔一会儿才报一次，照着画会一顿一顿。中间按时间往前走，再慢慢往报来的位置靠
+#[derive(Default)]
+struct Glide(Option<Going>);
+struct Going {
+    /// 画到 `base` 再加 `more` 毫秒。分开记，免得小数不够用
+    base: u64,
+    more: f32,
+    then: Instant,
+    /// 上次报来的位置，和它什么时候变的
+    told: u64,
+    since: Instant,
+}
+impl Glide {
+    fn at(&mut self, told: u64, moving: bool, now: Instant) -> u64 {
+        let fresh = Going { base: told, more: 0., then: now, told, since: now };
+        let g = match self.0.take().filter(|_| moving) {
+            Some(mut g) => {
+                if g.told != told { (g.told, g.since) = (told, now) }
+                // 报来的位置停住了，多半在缓冲，画面也停住
+                if now.saturating_duration_since(g.since) < Duration::from_millis(100) {
+                    let here = g.more + now.saturating_duration_since(g.then).as_secs_f32() * 1000.;
+                    let off = told as f32 - g.base as f32 - here;
+                    // 差得多是跳转或换歌
+                    if off.abs() > 150. { g = fresh } else { g.more = (here + off * 0.08).max(g.more) }
+                } else if told.abs_diff(g.base + g.more as u64) > 150 {
+                    g = fresh
+                }
+                g.then = now;
+                // 走久了重新起算
+                if g.more > 10_000. { (g.base, g.more) = (g.base + g.more as u64, g.more.fract()) }
+                g
+            }
+            None => fresh,
+        };
+        let at = g.base + g.more as u64;
+        self.0 = Some(g);
+        at
+    }
+}
+/// 一行字怎么上色：整行一个颜色；扫到第几像素，左边右边各一个颜色；放不下时逐字变色
+enum Face {
+    Plain(Hsla),
+    Swept(f32, Hsla, Hsla),
+    Styled(StyledText, Hsla),
+}
 #[derive(Default)]
 pub struct Held {
     pub set: memo::Band,
+    glide: Glide,
     hwnd: Option<isize>,
     fade: Fade,
     /// 锁着，鼠标正停在解锁按钮上
@@ -105,14 +154,38 @@ fn settle(at: [f32; 2], h: f32, lock: bool, window: &Window, cx: &mut App) {
 }
 
 /// 带深色边的一行字。界面库没有描边，在八个方向各垫一份
-fn edged(size: f32, h: f32, face: impl IntoElement, text: &str) -> Div {
+fn edged(size: f32, h: f32, face: Face, text: &str) -> Div {
     let line = || div().w_full().h(px(h)).line_height(px(h)).text_size(px(size)).font_weight(FontWeight::BOLD).text_center().truncate();
     let far = (size / 18.).clamp(1., 2.4);
     let mut out = div().relative().w_full().h(px(h));
     for (x, y) in [(-1., 0.), (1., 0.), (0., -1.), (0., 1.), (-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7), (0.7, 0.7), (0., 1.9)] {
         out = out.child(line().absolute().left(px(x * far)).top(px(y * far)).text_color(raw(EDGE).opacity(0.5)).child(text.to_string()))
     }
-    out.child(line().absolute().left_0().top_0().child(face))
+    match face {
+        Face::Plain(ink) => out.child(line().absolute().left_0().top_0().text_color(ink).child(text.to_string())),
+        Face::Styled(t, rest) => out.child(line().absolute().left_0().top_0().text_color(rest).child(t)),
+        // 同一行字叠着画两遍，各露一边，位置分毫不差
+        Face::Swept(cut, sang, rest) => {
+            let half = |from: f32, wide: f32, ink: Hsla| {
+                let text = line().absolute().top_0().left(px(-from)).w(px(ROOM)).text_color(ink).child(text.to_string());
+                div().absolute().top_0().left(px(from)).w(px(wide)).h(px(h)).overflow_hidden().child(text)
+            };
+            out.child(half(0., cut, sang)).child(half(cut, ROOM - cut, rest))
+        }
+    }
+}
+/// 唱到这一行的第几像素。放不下、要省略的行量不准，返回 None
+fn swept(l: &Line, ms: u64, size: f32, window: &Window) -> Option<f32> {
+    let run = TextRun { len: l.text.len(), font: font(FONT).bold(), color: raw(0), background_color: None, underline: None, strikethrough: None };
+    let row = window.text_system().shape_line(l.text.clone().into(), gpui_kit::px(size), &[run], None);
+    let (wide, x) = (f32::from(row.width), |i: usize| f32::from(row.x_for_index(i)));
+    if wide > ROOM { return None }
+    let (done, part) = l.sung(ms);
+    let at = part.map_or_else(|| x(done), |(r, k)| x(r.start) + (x(r.end) - x(r.start)) * k);
+    let cut = if at <= 0. { 0. } else { (ROOM - wide) / 2. + at };
+    // 对齐到屏幕像素，字才不会跟着抖
+    let k = window.scale_factor();
+    Some((cut * k).round() / k)
 }
 
 impl Band {
@@ -135,8 +208,11 @@ impl Render for Band {
         let (win, now) = (hwnd(window), Instant::now());
         self.shell.update(cx, |t, cx| {
             t.band.hwnd = win;
-            if t.band.fade.busy(now) { window.request_animation_frame() }
-            t.band_view(t.band.fade.level(now), cx)
+            let singing = t.moving();
+            if singing || t.band.fade.busy(now) { window.request_animation_frame() }
+            let told = t.heard_at();
+            let ms = t.band.glide.at(told, singing, now);
+            t.band_view(t.band.fade.level(now), ms, window, cx)
         })
     }
 }
@@ -263,8 +339,8 @@ impl Shell {
         if self.band.fade.turn(at.is_some() || self.band.over, Instant::now()) { b.update(cx, |_, cx| cx.notify()) }
     }
 
-    /// `see` 是按钮和底露出来多少，0 到 1
-    fn band_view(&mut self, see: f32, cx: &mut Context<Self>) -> AnyElement {
+    /// `see` 是按钮和底露出来多少，0 到 1；`ms` 是唱到哪里
+    fn band_view(&mut self, see: f32, ms: u64, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let set = self.band.set.clone();
         let over = see > 0. && !set.lock;
         let big = self.band.size();
@@ -278,11 +354,12 @@ impl Shell {
             (None, None) => ("一起听".to_string(), "还没有在放的歌".into()),
         };
         let (h1, h2) = ((big * 1.4).round(), (small(big) * 1.5).round());
+        let size = fitted(&main, big);
         let face = match &line {
-            Some(l) if !l.words.is_empty() => div().text_color(raw(rest)).child(sung(l, self.heard_at(), raw(sang))),
-            _ => div().text_color(raw(sang)).child(main.clone()),
+            Some(l) if !l.words.is_empty() => swept(l, ms, size, window).map_or_else(|| Face::Styled(sung(l, ms, raw(sang)), raw(rest)), |x| Face::Swept(x, raw(sang), raw(rest))),
+            _ => Face::Plain(raw(sang)),
         };
-        let words = div().w_full().px(px(20.)).child(edged(fitted(&main, big), h1, face.truncate(), &main)).child(edged(fitted(&low, small(big)), h2, div().text_color(raw(0xFFFFFF)).truncate().child(low.clone()), &low));
+        let words = div().w_full().px(px(20.)).child(edged(size, h1, face, &main)).child(edged(fitted(&low, small(big)), h2, Face::Plain(raw(0xFFFFFF)), &low));
         let keys = over.then(|| {
             let ink = wt(0.95);
             let key = |id: &'static str, name: &str, label: &'static str| ic(id, name, label, ink).occlude().size(px(36.)).hover(|s| s.bg(wt(0.18)));
@@ -323,7 +400,7 @@ impl Shell {
             .size_full()
             .flex()
             .flex_col()
-            .font_family("Microsoft YaHei UI")
+            .font_family(FONT)
             .rounded(px(22.))
             .when(over, |d| d.bg(raw(0x12303F).opacity(0.62 * see)))
             .when(!set.lock, |d| d.window_control_area(WindowControlArea::Drag))
@@ -348,8 +425,29 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::{FADE, Fade, KEYS, W, fitted, on_open, place};
-    use std::time::Instant;
+    use super::{FADE, Fade, Glide, KEYS, W, fitted, on_open, place};
+    use std::time::{Duration, Instant};
+    #[test]
+    fn progress_glides_between_reports() {
+        let (mut g, t) = (Glide::default(), Instant::now());
+        let mut last = g.at(5000, true, t);
+        assert_eq!(last, 5000);
+        // 位置 20 毫秒报一次，画面 7 毫秒一帧
+        for i in 1..3000u64 {
+            let ms = i * 7;
+            let now = g.at(5000 + ms / 20 * 20, true, t + Duration::from_millis(ms));
+            assert!(now >= last && now - last <= 9, "{last} -> {now}");
+            assert!(now.abs_diff(5000 + ms) <= 25);
+            last = now
+        }
+        // 缓冲时报来的位置不动，画面停住，不来回抖
+        let (told, from) = (5000 + 2999 * 7 / 20 * 20, 2999 * 7);
+        let still: Vec<_> = (1..200u64).map(|i| g.at(told, true, t + Duration::from_millis(from + i * 7))).collect();
+        assert!(still.windows(2).all(|w| w[1] >= w[0]) && still[20..].iter().all(|v| *v == still[20]));
+        // 跳转马上跟过去，停下来就用报来的
+        let t = t + Duration::from_secs(30);
+        assert_eq!((g.at(90_000, true, t), g.at(1000, true, t), g.at(990, false, t)), (90_000, 1000, 990));
+    }
     #[test]
     fn fades_from_where_it_was() {
         let (mut f, t) = (Fade::default(), Instant::now());
