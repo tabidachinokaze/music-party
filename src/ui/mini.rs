@@ -28,6 +28,8 @@ pub struct Held {
     pub on: bool,
     /// 小卡左上角在桌面上的位置，展开列表也只算小卡
     pub at: Option<[i32; 2]>,
+    /// 窗口句柄，和上次画的时候鼠标在不在上面
+    seen: Option<(isize, bool)>,
     /// 演示截图时当作鼠标停在上面
     pub over: bool,
     /// 音量滑块放出来了；鼠标离开一会儿才收，拖出去一点不会断
@@ -136,8 +138,12 @@ impl Render for Mini {
             let m = &self.shell.read(cx).mini;
             if let Some(at) = m.at { settle(at.map(|v| v as f32), zoom, m.list.then_some(m.up), window, cx) }
         }
-        let over = window.is_window_hovered();
-        self.shell.update(cx, |t, cx| t.mini_card(over, cx))
+        let win = hwnd(window);
+        let over = win.is_some_and(|h| desk::pointer(h, false).is_some());
+        self.shell.update(cx, |t, cx| {
+            t.mini.seen = win.map(|h| (h, over));
+            t.mini_card(over, cx)
+        })
     }
 }
 
@@ -209,8 +215,9 @@ impl Shell {
     /// 有字正在唱时只重画小窗，主界面不用跟着动
     pub(super) fn stir_mini(&self, cx: &mut Context<Self>) {
         if let Some((_, m)) = &self.mini.win {
+            let turned = self.mini.seen.is_some_and(|(h, was)| desk::pointer(h, false).is_some() != was);
             // 音量滑块到时候该收了，也要重画
-            if self.moving() || self.mini.vol && !self.mini.held() { m.update(cx, |_, cx| cx.notify()) }
+            if turned || self.moving() || self.mini.vol && !self.mini.held() { m.update(cx, |_, cx| cx.notify()) }
         }
     }
 

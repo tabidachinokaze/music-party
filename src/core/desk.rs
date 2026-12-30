@@ -182,6 +182,32 @@ pub fn ghost(hwnd: isize, on: bool) {
     }
 }
 
+/// 锁着的歌词上，鼠标停在解锁按钮上时才接得住点击，移开又点到下面
+pub fn pass(hwnd: isize, on: bool) {
+    let win = HWND(hwnd as _);
+    unsafe {
+        let old = GetWindowLongPtrW(win, GWL_EXSTYLE);
+        let bit = WS_EX_TRANSPARENT.0 as isize;
+        SetWindowLongPtrW(win, GWL_EXSTYLE, if on { old | bit } else { old & !bit });
+    }
+}
+
+/// 鼠标在窗口里的位置，按宽和高的比例。`through` 是不管上面有没有盖着别的窗口。
+/// 能拖动的空白在系统看来不算窗口里面，从按钮移过去会先收到一次“离开”，照着画就会闪，所以直接看位置
+pub fn pointer(hwnd: isize, through: bool) -> Option<(f32, f32)> {
+    let win = HWND(hwnd as _);
+    let (mut at, mut r) = (POINT::default(), RECT::default());
+    unsafe {
+        GetCursorPos(&mut at).ok()?;
+        GetWindowRect(win, &mut r).ok()?;
+        if !through && GetAncestor(WindowFromPoint(at), GA_ROOT) != win { return None }
+    }
+    inside((at.x, at.y), (r.left, r.top, r.right, r.bottom))
+}
+fn inside((x, y): (i32, i32), (l, t, r, b): (i32, i32, i32, i32)) -> Option<(f32, f32)> {
+    (x >= l && x < r && y >= t && y < b).then(|| ((x - l) as f32 / (r - l) as f32, (y - t) as f32 / (b - t) as f32))
+}
+
 /// 两个程序之间递一段文字。系统规定的样子
 #[repr(C)]
 struct Parcel {

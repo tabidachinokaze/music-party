@@ -3,11 +3,15 @@ use super::widgets::px;
 use super::{ease::sung, look, shell::*, widgets::*};
 use crate::core::{desk, memo};
 use gpui_kit::{prelude::*, *};
+use std::time::{Duration, Instant};
 
 /// 窗口宽；字号的几档；上面一排按钮的高度
 const W: f32 = 900.;
 const SIZES: [f32; 6] = [22., 26., 30., 36., 42., 50.];
 const KEYS: f32 = 44.;
+/// 按钮和底淡入淡出用多久；解锁按钮的大小
+const FADE: Duration = Duration::from_millis(140);
+const OPEN: f32 = 36.;
 /// 唱过的颜色、没唱到的颜色、叫法
 const TINTS: [(u32, u32, &str); 5] = [(0xFFC27A, 0xFFFFFF, "灯色"), (0x7FD4F2, 0xFFFFFF, "河色"), (0xA6E3B4, 0xFFFFFF, "叶色"), (0xFFABC0, 0xFFFFFF, "粉色"), (0xFFFFFF, 0xAFC0C9, "白色")];
 /// 字的深色边，什么底上都看得清
@@ -16,9 +20,37 @@ const EDGE: u32 = 0x0C1C25;
 pub struct Band {
     shell: Entity<Shell>,
 }
+/// 慢慢出现、慢慢消失。中途反悔就从当时的样子接着走
+#[derive(Default)]
+struct Fade {
+    on: bool,
+    from: f32,
+    since: Option<Instant>,
+}
+impl Fade {
+    fn level(&self, now: Instant) -> f32 {
+        let to = if self.on { 1. } else { 0. };
+        let Some(t) = self.since else { return to };
+        let done = (now.saturating_duration_since(t).as_secs_f32() / FADE.as_secs_f32()).min(1.);
+        self.from + (to - self.from) * done
+    }
+    /// 真的变了才返回 true
+    fn turn(&mut self, on: bool, now: Instant) -> bool {
+        if self.on == on { return false }
+        *self = Self { from: self.level(now), on, since: Some(now) };
+        true
+    }
+    fn busy(&self, now: Instant) -> bool {
+        self.since.is_some_and(|t| now.saturating_duration_since(t) < FADE)
+    }
+}
 #[derive(Default)]
 pub struct Held {
     pub set: memo::Band,
+    hwnd: Option<isize>,
+    fade: Fade,
+    /// 锁着，鼠标正停在解锁按钮上
+    key: bool,
     /// 演示截图时当作鼠标停在上面
     pub over: bool,
     busy: bool,
@@ -44,6 +76,11 @@ fn tall(big: f32) -> f32 {
 fn fitted(text: &str, big: f32) -> f32 {
     let w: f32 = text.chars().map(|c| if c.is_ascii() { 0.58 } else { 1. }).sum::<f32>() * big;
     big * ((W - 48.) / w.max(1.)).clamp(0.6, 1.)
+}
+/// 锁着时解锁按钮占的地方，在按钮那一排的正中
+fn on_open(x: f32, y: f32) -> bool {
+    let (l, t) = ((W - OPEN) / 2., 4. + (KEYS - OPEN) / 2.);
+    x >= l && x < l + OPEN && y >= t && y < t + OPEN
 }
 /// 摆在哪里：记住的地方还看得见就用它，否则放主屏下边正中。屏幕是 `(左, 上, 宽, 高)`，第一块是主屏
 fn place(at: Option<[i32; 2]>, h: f32, screens: &[(f32, f32, f32, f32)]) -> ((f32, f32), usize) {
@@ -95,8 +132,12 @@ impl Render for Band {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // 有自己的字号，不跟着界面缩放
         look::zoom_to(1., window);
-        let over = window.is_window_hovered();
-        self.shell.update(cx, |t, cx| t.band_view(over, cx))
+        let (win, now) = (hwnd(window), Instant::now());
+        self.shell.update(cx, |t, cx| {
+            t.band.hwnd = win;
+            if t.band.fade.busy(now) { window.request_animation_frame() }
+            t.band_view(t.band.fade.level(now), cx)
+        })
     }
 }
 
@@ -158,6 +199,7 @@ impl Shell {
     /// `off` 是用户关掉的；退出程序时不算，下次打开还在
     pub(super) fn shut_band(&mut self, off: bool, cx: &mut Context<Self>) {
         self.band.set.on &= !off;
+        (self.band.hwnd, self.band.fade, self.band.key) = (None, Fade::default(), false);
         cx.notify();
         if let Some((w, _)) = self.band.win.take() {
             // 可能正是从它上面点的，等这次点击处理完再关
@@ -169,6 +211,7 @@ impl Shell {
     /// 改了字号或锁定：重新摆一次。字号变了，歌词的中线不动
     fn rest_band(&mut self, was: f32, cx: &mut Context<Self>) {
         let h = tall(self.band.size());
+        self.band.key = false;
         if let (Some((w, _)), Some(at)) = (&self.band.win, self.band.set.at) {
             let (w, lock, at) = (*w, self.band.set.lock, [at[0] as f32, (at[1] as f32 + (was - h) / 2.).round()]);
             cx.defer(move |cx| {
@@ -183,7 +226,7 @@ impl Shell {
         self.rest_band(h, cx);
         if self.band.set.lock {
             // 在歌词上点的，主窗口多半看不见
-            let say = "桌面歌词锁上了，鼠标可以点到下面。要解锁，右键点托盘图标，或者到设置里。";
+            let say = "桌面歌词锁上了，鼠标可以点到下面。要解锁，把鼠标移到歌词上，点上面的锁。";
             match &self.desk {
                 Some(d) if !self.active => d.tell(say),
                 _ => self.tell(say, cx),
@@ -206,9 +249,24 @@ impl Shell {
         }
     }
 
-    fn band_view(&mut self, over: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// 看鼠标在不在歌词上，锁着时还要看是不是停在解锁按钮上
+    pub(super) fn feel_band(&mut self, cx: &mut Context<Self>) {
+        let (Some(win), Some((_, b))) = (self.band.hwnd, &self.band.win) else { return };
+        let (b, lock) = (b.clone(), self.band.set.lock);
+        let at = desk::pointer(win, lock);
+        let key = lock && at.is_some_and(|(x, y)| on_open(x * W, y * tall(self.band.size())));
+        if key != self.band.key {
+            self.band.key = key;
+            // 会触发窗口消息，等手头的事做完再改
+            cx.spawn(async move |_, _| desk::pass(win, !key)).detach()
+        }
+        if self.band.fade.turn(at.is_some() || self.band.over, Instant::now()) { b.update(cx, |_, cx| cx.notify()) }
+    }
+
+    /// `see` 是按钮和底露出来多少，0 到 1
+    fn band_view(&mut self, see: f32, cx: &mut Context<Self>) -> AnyElement {
         let set = self.band.set.clone();
-        let over = (over || self.band.over) && !set.lock;
+        let over = see > 0. && !set.lock;
         let big = self.band.size();
         let (sang, rest, _) = TINTS[set.tint as usize % TINTS.len()];
         let at = self.line();
@@ -249,6 +307,17 @@ impl Shell {
             .child(key("band-lock", "lock", "锁定，不挡鼠标").on_click(cx.listener(|t, _, _, cx| t.lock_band(cx))))
             .child(key("band-x", "x", "关闭桌面歌词").on_click(cx.listener(|t, _, _, cx| t.shut_band(true, cx))))
         });
+        // 锁着时只露一个解锁按钮，没有底，图标和字一样带深色边
+        let open = (see > 0. && set.lock).then(|| {
+            let mut key = ic("band-open", "unlock", "解锁桌面歌词", wt(1.)).occlude().size(px(OPEN)).hover(|s| s.bg(raw(EDGE).opacity(0.7)));
+            let mut edge = div().absolute().inset_0();
+            for (x, y) in [(-1.2, 0.), (1.2, 0.), (0., -1.2), (0., 1.2), (-0.9, -0.9), (0.9, -0.9), (-0.9, 0.9), (0.9, 0.9)] {
+                let at = (OPEN - 20.) / 2.;
+                edge = edge.child(icon("unlock", 20., raw(EDGE).opacity(0.5)).absolute().left(px(at + x)).top(px(at + y)))
+            }
+            key = key.child(edge).child(icon("unlock", 20., wt(1.)).absolute().left(px((OPEN - 20.) / 2.)).top(px((OPEN - 20.) / 2.)));
+            div().flex().items_center().justify_center().h(px(KEYS)).child(key.on_click(cx.listener(|t, _, _, cx| t.lock_band(cx))))
+        });
         div()
             .id("band")
             .size_full()
@@ -256,10 +325,10 @@ impl Shell {
             .flex_col()
             .font_family("Microsoft YaHei UI")
             .rounded(px(22.))
-            .when(over, |d| d.bg(raw(0x12303F).opacity(0.62)))
+            .when(over, |d| d.bg(raw(0x12303F).opacity(0.62 * see)))
             .when(!set.lock, |d| d.window_control_area(WindowControlArea::Drag))
             // 按钮出来时歌词不动
-            .child(div().flex_none().h(px(KEYS + 4.)).pt(px(4.)).children(keys))
+            .child(div().flex_none().h(px(KEYS + 4.)).pt(px(4.)).opacity(see).children(keys).children(open))
             .child(words)
             .into_any_element()
     }
@@ -279,7 +348,24 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::{W, fitted, place};
+    use super::{FADE, Fade, KEYS, W, fitted, on_open, place};
+    use std::time::Instant;
+    #[test]
+    fn fades_from_where_it_was() {
+        let (mut f, t) = (Fade::default(), Instant::now());
+        assert_eq!(f.level(t), 0.);
+        assert!(f.turn(true, t) && !f.turn(true, t));
+        assert_eq!((f.level(t), f.level(t + FADE)), (0., 1.));
+        let half = t + FADE / 2;
+        assert!(f.turn(false, half));
+        assert!((f.level(half) - 0.5).abs() < 0.01 && f.busy(half));
+        assert!(f.level(half + FADE) == 0. && !f.busy(half + FADE));
+    }
+    #[test]
+    fn only_the_unlock_button_takes_the_mouse() {
+        assert!(on_open(W / 2., 4. + KEYS / 2.));
+        assert!(!on_open(W / 2. + 20., 4. + KEYS / 2.) && !on_open(W / 2., KEYS + 10.));
+    }
     #[test]
     fn long_lines_shrink_but_not_too_far() {
         assert_eq!(fitted("短句", 30.), 30.);

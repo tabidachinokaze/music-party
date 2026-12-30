@@ -1329,7 +1329,10 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(33)).await;
-                if this.update(cx, |t, cx| if t.singing() || t.sounding() { cx.notify() } else { t.stir_mini(cx); t.stir_band(cx) }).is_err() {
+                if this.update(cx, |t, cx| {
+                    t.feel_band(cx);
+                    if t.singing() || t.sounding() { cx.notify() } else { t.stir_mini(cx); t.stir_band(cx) }
+                }).is_err() {
                     return;
                 }
             }
