@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use gpui_kit::{prelude::*, *};
 use music_party::core::{desk, memo, outside, startup, tongue};
-use music_party::ui::{MatchCancellations, shell::Shell};
+use music_party::ui::{MatchCancellations, frame, shell::Shell};
 
 /// 藏起窗口、小窗置顶、歌词不挡鼠标，这些 Wayland 都不给普通程序做，所以有 X11（含 XWayland）就用它
 #[cfg(target_os = "linux")]
@@ -62,11 +62,12 @@ fn main() {
     gpui_kit::application().run(move |cx: &mut App| {
         gpui_kit::init(cx);
         music_party::ui::look::paint_kit(false, cx);
-        let bounds = Bounds::centered(None, size(px(1360.), px(860.)), cx);
+        let (bounds, display_id) = frame::last(cx);
         let opened = gpui_kit::open_window(
             WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(360.), px(600. + music_party::ui::look::TOP))),
+                window_bounds: Some(bounds),
+                display_id,
+                window_min_size: Some(size(px(frame::LEAST.0), px(frame::LEAST.1))),
                 app_id: Some("music-party".into()),
                 icon: desk::window_icon(),
                 window_decorations: cfg!(target_os = "linux").then_some(WindowDecorations::Client),

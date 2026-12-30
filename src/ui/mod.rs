@@ -9,6 +9,7 @@ mod ease;
 mod entry;
 pub use entry::MatchCancellations;
 mod extra;
+pub mod frame;
 mod guests;
 mod handy;
 mod notes;

@@ -714,7 +714,7 @@ impl Shell {
                     t.tray = !t.tray;
                     cx.notify()
                 })),
-        ).child(
+        ).child(self.frame_setting(cx)).child(
             div()
                 .id("set-notify")
                 .role(Role::CheckBox)

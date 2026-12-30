@@ -15,9 +15,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 use x11rb::connection::Connection;
+use x11rb::properties::{WmSizeHints, WmSizeHintsSpecification};
 use x11rb::protocol::shape::{ConnectionExt as _, SK, SO};
 use x11rb::protocol::xproto::*;
 use x11rb::rust_connection::RustConnection;
+use x11rb::wrapper::ConnectionExt as _;
 use zbus::blocking::Connection as Bus;
 use zbus::zvariant::{ObjectPath, Value};
 
@@ -463,6 +465,36 @@ pub fn bring_back(win: isize) {
         }
         // 2：用户自己要的，不当成抢焦点
         let e = ClientMessageEvent::new(32, w, x.active, [2, 0, 0, 0, 0]);
+        x.c.send_event(false, x.root, EventMask::SUBSTRUCTURE_NOTIFY | EventMask::SUBSTRUCTURE_REDIRECT, e)?;
+        Ok(())
+    })
+}
+/// 窗口里面的左上角在屏幕上的哪里。界面库报的有时是相对边框的，不能用
+pub fn spot(win: isize) -> Option<(i32, i32)> {
+    let mut at = None;
+    on(win, |x, w| {
+        let p = x.c.translate_coordinates(w, x.root, 0, 0)?.reply()?;
+        at = Some((p.dst_x.into(), p.dst_y.into()));
+        Ok(())
+    });
+    at
+}
+/// 主窗口就要在这个地方，单位是屏幕像素。不说明的话，窗口管理器会自己找地方摆。
+/// 按窗口里面算位置，窗口管理器给它加不加边框都一样。最大化要在窗口显示之前写明，已经显示了的再说一声
+pub fn stay(win: isize, (l, t): (i32, i32), full: bool) {
+    on(win, |x, w| {
+        let mut h = WmSizeHints::get_normal_hints(&x.c, w)?.reply()?.unwrap_or_default();
+        h.position = Some((WmSizeHintsSpecification::UserSpecified, l, t));
+        h.win_gravity = Some(Gravity::STATIC);
+        h.set_normal_hints(&x.c, w)?;
+        // 最大化以前也要先摆好，还原时才回得来
+        x.c.configure_window(w, &ConfigureWindowAux::new().x(l).y(t))?;
+        if !full { return Ok(()) }
+        let atom = |n: &[u8]| -> Result<Atom, Box<dyn std::error::Error>> { Ok(x.c.intern_atom(false, n)?.reply()?.atom) };
+        let (state, tall, wide) = (atom(b"_NET_WM_STATE")?, atom(b"_NET_WM_STATE_MAXIMIZED_VERT")?, atom(b"_NET_WM_STATE_MAXIMIZED_HORZ")?);
+        x.c.change_property32(PropMode::APPEND, w, state, AtomEnum::ATOM, &[tall, wide])?;
+        // 1：加上；最后的 1：普通程序
+        let e = ClientMessageEvent::new(32, w, state, [1, tall, wide, 1, 0]);
         x.c.send_event(false, x.root, EventMask::SUBSTRUCTURE_NOTIFY | EventMask::SUBSTRUCTURE_REDIRECT, e)?;
         Ok(())
     })

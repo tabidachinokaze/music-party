@@ -29,8 +29,10 @@ cargo test --lib --bins --features shot
 | --- | --- |
 | `tools/shot.ps1 <命令文件> 1360x860` | Windows：按命令操作界面并截图。文件首行可以写 `#页名 状态 语言`，如 `#room leave en` |
 | `tools/windows/caption.ps1 <程序>` | Windows：用真实的系统消息点标题栏的最小化、最大化和关闭。改过标题栏要跑一遍，截图看不出按钮失灵 |
+| `tools/windows/frame.ps1 <程序>` | Windows：同样核对主窗口的位置、大小和最大化，包括最小化时关闭、被强行结束、显示器拔掉 |
 | `tools/linux/smoke.sh <程序>` | Linux：打开窗口，确认真的画出了内容 |
 | `tools/linux/check/desk.sh <程序>` | Linux：托盘、媒体控制、提醒、单实例、歌词、小窗 |
+| `tools/linux/check/frame.sh <程序>` | Linux：关掉再打开，主窗口还在原来的地方、原来的大小、是不是最大化 |
 | `tools/linux/check/update.sh <程序>` | Linux：AppImage 从检查到换上新版的全过程 |
 
 Linux 的几个脚本自己开虚拟桌面，不需要显示器和显卡。

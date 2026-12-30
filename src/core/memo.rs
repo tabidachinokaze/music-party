@@ -16,6 +16,8 @@ pub struct Prefs {
     pub romaji: bool,
     /// 关窗后留在托盘
     pub tray: bool,
+    /// 记住主窗口的位置和大小，默认不记
+    pub place: bool,
     /// 点网页上的邀请时用本程序打开
     pub links: bool,
     /// 已经提示过“还在托盘里”
@@ -49,7 +51,7 @@ pub struct Prefs {
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, romaji: false, tray: true, links: false, told: false, notify: true, report: vec![], keys: false, binds: Default::default(), band: Band::default(), mini_at: None, theme: 0, renew: true, lang: String::new(), zoom: 100, blur: 1, veil: 1, recent: vec![], uid: String::new() }
+        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, romaji: false, tray: true, place: false, links: false, told: false, notify: true, report: vec![], keys: false, binds: Default::default(), band: Band::default(), mini_at: None, theme: 0, renew: true, lang: String::new(), zoom: 100, blur: 1, veil: 1, recent: vec![], uid: String::new() }
     }
 }
 
@@ -69,6 +71,14 @@ impl Default for Band {
     fn default() -> Self {
         Self { on: false, lock: false, at: None, size: 2, tint: 0, guess: true }
     }
+}
+
+/// 主窗口：没有最大化时的左、上、宽、高，以及是不是最大化
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Frame {
+    pub at: Option<[f32; 4]>,
+    pub full: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -106,6 +116,12 @@ pub fn prefs() -> Prefs {
 }
 pub fn save_prefs(p: &Prefs) {
     let _ = write("prefs.json", p);
+}
+pub fn frame() -> Frame {
+    read("window.json")
+}
+pub fn save_frame(f: &Frame) {
+    let _ = write("window.json", f);
 }
 pub fn queue(uid: u64) -> Kept {
     let mut k: Kept = read(&format!("queue-{uid}.json"));

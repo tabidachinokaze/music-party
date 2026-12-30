@@ -368,6 +368,7 @@ pub struct Shell {
     /// 开机时直接收在托盘，窗口还没露过面
     unseen: bool,
     pub(super) mini: super::mini::Held,
+    pub(super) frame: super::frame::Held,
     pub(super) band: super::band::Held,
     /// 主窗口句柄
     home: isize,
@@ -702,6 +703,7 @@ impl Shell {
             auto: Default::default(),
             unseen: startup::in_tray(),
             mini: super::mini::Held::new(prefs.mini_at),
+            frame: super::frame::Held::new(),
             band: super::band::Held::new(prefs.band.clone()),
             home: hwnd(window).unwrap_or(0),
             desk: None,
@@ -759,6 +761,7 @@ impl Shell {
             // 没人看着时不去取二维码，打开窗口再取
             (false, true) => {}
         }
+        t.watch_frame(window, cx);
         t.ticker(window, cx);
         if !demo { t.watch_updates(cx) }
         if t.band.set.on { t.open_band(cx) }
@@ -1279,6 +1282,7 @@ impl Shell {
     }
     /// 有变化才写
     pub fn save(&mut self, cx: &mut Context<Self>) {
+        self.keep_frame();
         if self.api.offline {
             return;
         }
@@ -1287,7 +1291,7 @@ impl Shell {
             Some(a) if std::env::var_os("MP_ACCOUNT").is_none() => a.uid.clone(),
             _ => self.prefs.uid.clone(),
         };
-        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, romaji: self.romaji, tray: self.tray, links: self.prefs.links, told: self.prefs.told, notify: self.notify, report: self.report.clone(), keys: self.keys, binds: self.binds.0.clone(), band: self.band.set.clone(), mini_at: self.mini.at, theme: self.theme, renew: self.renew_auto, lang: self.lang.clone(), zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
+        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, romaji: self.romaji, tray: self.tray, place: self.frame.on, links: self.prefs.links, told: self.prefs.told, notify: self.notify, report: self.report.clone(), keys: self.keys, binds: self.binds.0.clone(), band: self.band.set.clone(), mini_at: self.mini.at, theme: self.theme, renew: self.renew_auto, lang: self.lang.clone(), zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
         if p != self.prefs {
             memo::save_prefs(&p);
             self.prefs = p
