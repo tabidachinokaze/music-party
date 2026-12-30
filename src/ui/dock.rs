@@ -90,12 +90,11 @@ impl Shell {
             let love = if dark { c(0xF2917A) } else { c(LOVE) };
             play = play.child(ic("like", if on { "heart*" } else { "heart" }, if on { tr("取消喜欢") } else { tr("喜欢") }, if on { love } else { fg }).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(move |t, _, _, cx| t.like(&one, cx))));
             let (lit, mine) = self.room.as_ref().and_then(|r| r.now.as_ref()).map_or((0, false), |n| (n.lit, self.lit.contains(&n.biz_id)));
-            // 点过赞是实心暖色；没点过只有一层淡淡的底
-            let (face, over, mark) = if mine { (c(LAMP), c(0xF4B880), c(LAMP_INK)) } else if dark { (wt(0.13), wt(0.24), c(LAMP)) } else { (ca(LAMP, 0.26), ca(LAMP, 0.44), raw(0x8A4A12)) };
+            // 和红心一样没有底，点过赞的图标是实心暖色
+            let mark = if !mine { fg } else if dark { c(LAMP) } else { raw(0x8A4A12) };
             play = play.child(
-                ic("thumb", "thumb", if mine { tf!("你点过赞，共 {} 个", lit) } else { tf!("给这首歌点赞，已有 {} 个", lit) }, mark)
+                ic("thumb", if mine { "thumb-on*" } else { "thumb" }, if mine { tf!("你点过赞，共 {} 个", lit) } else { tf!("给这首歌点赞，已有 {} 个", lit) }, mark)
                     .size(px(46.))
-                    .bg(face)
                     .hover(move |s| s.bg(over))
                     .when(lit > 0, |d| d.child(div().absolute().right(px(1.)).top(px(1.)).min_w(px(18.)).px(px(4.)).rounded(px(9.)).bg(if dark { wt(1.) } else { c(INK) }).text_color(if dark { raw(INK) } else { wt(1.) }).text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::BOLD).text_center().child(short(lit))))
                     .on_click(cx.listener(|t, _, _, cx| t.on_current(Op::Light, cx))),

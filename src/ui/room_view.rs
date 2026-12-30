@@ -354,7 +354,7 @@ impl Shell {
     pub(super) fn lit_mark(&self, id: impl Into<ElementId>, p: &Pick) -> Stateful<Div> {
         let mine = self.lit.contains(&p.biz_id);
         let say = tf!("{} 个赞{}", p.lit, if mine { tr("，你也点过赞") } else { "" });
-        hint(num(id, "thumb", p.lit, 40., say.clone(), c(if mine { 0x8A4A12 } else { INK })).cursor_default(), say)
+        hint(num(id, if mine { "thumb-on*" } else { "thumb" }, p.lit, 40., say.clone(), c(if mine { 0x8A4A12 } else { INK })).cursor_default(), say)
     }
 
     fn people_tab(&mut self, cx: &mut Context<Self>) -> Div {
