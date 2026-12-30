@@ -334,6 +334,7 @@ fn menu(hwnd: HWND) {
             let name: String = l.title.chars().take(24).collect();
             let _ = AppendMenuW(m, MF_STRING | MF_GRAYED, 0, &HSTRING::from(name.replace('&', "&&")));
             add(1, match (l.playing, l.in_room) {
+                _ if l.aside => tr("停止，回到房间的歌"),
                 (true, true) => tr("暂停我的声音"),
                 (false, true) => tr("听房间的声音"),
                 (true, false) => tr("暂停"),

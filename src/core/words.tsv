@@ -103,7 +103,7 @@
 只暂停我的声音	Pause only my sound	自分の音だけ止める	只暫停我的聲音
 听房间的声音	Hear the room	ルームの音を聴く	聽房間的聲音
 正在播放	Now playing	再生中	正在播放
-回到现场	Back to the room	ルームの再生に戻る	回到現場
+停止，回到房间的歌	Stop and return to the room	停止してルームの曲に戻る	停止，回到房間的歌
 你点过赞，共 {} 个	You liked this. {} {0|like|likes} in total	いいね済み、合計 {} 件	你按過讚，共 {} 個
 给这首歌点赞，已有 {} 个	Like this song. {} {0|like|likes} so far	この曲にいいね。現在 {} 件	按讚這首歌，已有 {} 個
 请求切歌	Ask to skip	スキップを依頼	請求切歌
@@ -418,9 +418,6 @@ PNG、JPEG 或 WebP，20 MB 以内。	PNG, JPEG or WebP, up to 20 MB.	PNG、JPEG
 移除歌曲	Remove songs	曲を外す	移除歌曲
 收起简介	Hide description	説明を閉じる	收起簡介
 展开简介	Show description	説明を開く	展開簡介
-自己听《{}》？	Play "{}" on your own?	「{}」をひとりで聴きますか？	自己聽《{}》？
-你会留在房间里，只是暂时听不到大家的歌。	You'll stay in the room, but you won't hear its music for now.	ルームには残りますが、しばらくルームの曲は聞こえません。	你會留在房間裡，只是暫時聽不到大家的歌。
-留在现场	Stay with the room	ルームの再生を続ける	留在現場
 选了 {} 首	{} {0|song|songs} selected	{} 曲を選択中	選了 {} 首
 一次最多 5 首，给别人留点位置	Up to 5 at a time, so others get a turn	一度に 5 曲まで。ほかの人の分も残しましょう	一次最多 5 首，給別人留點位置
 确认中…	Confirming…	確認中…	確認中…
@@ -542,8 +539,7 @@ PNG、JPEG 或 WebP，20 MB 以内。	PNG, JPEG or WebP, up to 20 MB.	PNG、JPEG
 离开	Leave	退出	離開
 正在等第一首歌	Waiting for the first song	最初の曲を待っています	正在等第一首歌
 全屏看歌词	Lyrics full screen	歌詞を全画面で見る	全螢幕看歌詞
-你现在没有在听房间的声音，点“回到现场”就跟上。	You're not hearing the room now. Click "Back to the room" to catch up.	今はルームの音を聴いていません。「ルームの再生に戻る」を押すと追いつきます。	你現在沒有在聽房間的聲音，點「回到現場」就跟上。
-你正在自己听《{}》，房间里还在继续放。点“回到现场”就跟上。	You're playing "{}" on your own while the room goes on. Click "Back to the room" to catch up.	「{}」をひとりで聴いています。ルームは続いています。「ルームの再生に戻る」を押すと追いつきます。	你正在自己聽《{}》，房間裡還在繼續放。點「回到現場」就跟上。
+你正在自己听《{}》，放完自动回到房间的歌。想马上回来，点停止。	You're playing "{}" on your own. The room's music returns when it ends, or press Stop to return now.	「{}」をひとりで聴いています。終わるとルームの曲に戻ります。すぐ戻るには停止を押します。	你正在自己聽《{}》，放完自動回到房間的歌。想馬上回來，點停止。
 查看{}	View {}	{}を見る	檢視{}
 邀请好友入座	Invite friends to join	友だちを招待する	邀請好友入座
 展开队列	Show queue	再生リストを開く	展開佇列

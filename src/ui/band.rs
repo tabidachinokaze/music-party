@@ -393,7 +393,8 @@ impl Shell {
             let (least, most) = (set.size == 0, set.size as usize + 1 >= SIZES.len());
             let mut row = div().flex().items_center().justify_center().gap(px(4.)).h(px(KEYS));
             if solo { row = row.child(key("band-prev", "prev", tr("上一首")).on_click(cx.listener(|t, _, _, cx| t.step(-1, cx)))) }
-            row = row.child(key("band-play", if self.playing { "pause" } else { "play" }, if self.playing { tr("暂停") } else { tr("播放") }).on_click(cx.listener(|t, _, _, cx| t.toggle(cx))));
+            let (mark, say) = self.main_key();
+            row = row.child(key("band-play", mark, say).on_click(cx.listener(|t, _, _, cx| t.toggle(cx))));
             row = row.child(key("band-next", "next", self.onward_label()).on_click(cx.listener(|t, _, _, cx| t.onward(cx))));
             row.child(
                 ic("band-like", if on { "heart*" } else { "heart" }, if on { tr("取消喜欢") } else { tr("喜欢") }, if on { raw(0xFF9C86) } else { ink })

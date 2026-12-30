@@ -68,7 +68,7 @@ impl Shell {
                 .child(tint(ic("room-notes", "note", tr("查看评论"), c(INK))).on_click(cx.listener(move |t, _, _, cx| t.open_notes(one.clone(), cx))))
                 .child(tint(ic("room-add", "add", tr("加到歌单"), c(INK))).on_click(cx.listener(move |t, _, w, cx| t.start_add(s.clone(), w, cx))));
         }
-        let mine = away.then(|| self.now().map_or(tr("你现在没有在听房间的声音，点“回到现场”就跟上。").to_string(), |s| tf!("你正在自己听《{}》，房间里还在继续放。点“回到现场”就跟上。", s.name)));
+        let mine = self.now().filter(|_| away).map(|s| tf!("你正在自己听《{}》，放完自动回到房间的歌。想马上回来，点停止。", s.name));
         let page = div().size_full().px(px(fit.pad)).pt(px(top)).pb(px(foot)).flex().flex_col().child(head).child(div().flex_1());
         if phone {
             // 上面一块翻面，下面歌名和按钮不动

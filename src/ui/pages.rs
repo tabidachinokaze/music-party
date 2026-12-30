@@ -57,11 +57,7 @@ impl Render for Shell {
             div().id("page").absolute().left_0().right_0().bottom_0().top(px(look::BAR)).overflow_hidden().child(div().absolute().left_0().right_0().bottom_0().top(px(look::TOP - look::BAR)).child(page)),
         ).children(self.floats(fit, cx));
         if self.page != Page::Login {
-            root = root.child(match (&self.ask, self.sel.is_some() && self.on_songs()) {
-                (Some((songs, at, _)), _) => self.ask_bar(songs.get(*at).map_or(String::new(), |s| s.name.clone()), fit, cx),
-                (None, true) => self.push_bar(fit, cx),
-                _ => self.dock(fit, deep || night, cx),
-            });
+            root = root.child(if self.sel.is_some() && self.on_songs() { self.push_bar(fit, cx) } else { self.dock(fit, deep || night, cx) });
         }
         if let Some(s) = self.note_of.clone() {
             let body = self.notes_sheet(&s, cx);
@@ -135,7 +131,7 @@ impl Shell {
             .flex_none()
             .cursor_pointer()
             .child(art)
-            .child(div().absolute().inset_0().rounded(px(12.)).bg(ca(0x123243, 0.46)).flex().items_center().justify_center().opacity(if on { 1. } else { 0. }).group_hover("row", |s| s.opacity(1.)).child(icon(if on && self.playing { "pause" } else { "play" }, 20., wt(1.))))
+            .child(div().absolute().inset_0().rounded(px(12.)).bg(ca(0x123243, 0.46)).flex().items_center().justify_center().opacity(if on { 1. } else { 0. }).group_hover("row", |s| s.opacity(1.)).child(icon(if on && self.cutting_in() { "stop*" } else if on && self.playing { "pause" } else { "play" }, 20., wt(1.))))
             .on_click(cx.listener(move |t, _, _, cx| {
                 if dead {
                     t.tell(tr("这首歌暂时没有音源"), cx)
@@ -482,23 +478,6 @@ impl Shell {
 
     fn bar(&self, fit: Fit) -> Div {
         div().occlude().flex().items_center().gap(px(12.)).p(px(12.)).pl(px(24.)).rounded(px(34.)).bg(c(0xF7FBFC)).shadow(shadow(18., 44., 0.26)).w(px(640f32.min(fit.w - 20.)))
-    }
-    fn ask_bar(&self, name: String, fit: Fit, cx: &mut Context<Self>) -> Div {
-        div().absolute().left_0().right_0().bottom(px(if fit.phone() { 10. } else { 22. })).flex().justify_center().child(
-            self.bar(fit)
-                .when(fit.phone(), |d| d.flex_wrap().px(px(18.)))
-                .child(div().when_else(fit.phone(), |d| d.w_full(), |d| d.flex_1().min_w_0()).child(div().font_weight(FontWeight::BOLD).truncate().child(tf!("自己听《{}》？", name))).child(sub(tr("你会留在房间里，只是暂时听不到大家的歌。"))))
-                .child(btn("ask-no", tr("留在现场"), Tone::Soft).when(fit.phone(), |b| b.flex_1()).on_click(cx.listener(|t, _, _, cx| {
-                    t.ask = None;
-                    cx.notify()
-                })))
-                .child(btn("ask-yes", tr("自己听"), Tone::Primary).when(fit.phone(), |b| b.flex_1()).on_click(cx.listener(|t, _, _, cx| {
-                    if let Some((s, i, rest)) = t.ask.take() {
-                        t.play_list(s, i, cx);
-                        (t.follow, t.tail) = (rest, t.ask_tail.take())
-                    }
-                }))),
-        )
     }
     fn push_bar(&self, fit: Fit, cx: &mut Context<Self>) -> Div {
         let n = self.sel.as_ref().map_or(0, BTreeSet::len);

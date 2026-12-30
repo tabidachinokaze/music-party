@@ -52,7 +52,11 @@ impl Shell {
             Now::Hold(id) => self.sleep = Sleep::Last(id),
             Now::Stop => {
                 self.sleep = Sleep::Off;
-                if ended && !room {
+                if self.cutting_in() {
+                    // 停的是声音，不能换成房间的歌接着响
+                    let at = if ended { 0 } else { self.position() };
+                    self.rejoin(at, false, cx)
+                } else if ended && !room {
                     // 已经放到头：停在这首，下次从头放
                     self.seq += 1;
                     self.hush();

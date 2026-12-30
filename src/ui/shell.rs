@@ -175,7 +175,6 @@ pub struct Shell {
     pub follow: Vec<u64>,
     /// 同上，来自歌手的歌曲列表
     pub tail: Option<Tail>,
-    pub ask_tail: Option<Tail>,
     pub singer: Singer,
     /// 鼠标停在哪一处的第几位歌手上
     pub over: Option<(SharedString, usize)>,
@@ -315,8 +314,6 @@ pub struct Shell {
     pub pick_busy: bool,
     pub picks: Vec<Song>,
     pub pick: Entity<InputState>,
-    /// 在房间里点了别的歌，等用户确认是否自己听
-    pub ask: Option<(Vec<Song>, usize, Vec<u64>)>,
     /// 歌单里挑歌推送时选中的歌
     pub sel: Option<BTreeSet<u64>>,
     pub shown: usize,
@@ -559,7 +556,6 @@ impl Shell {
             more_off: false,
             follow: vec![],
             tail: None,
-            ask_tail: None,
             singer: Singer::default(),
             over: None,
             unlike: None,
@@ -665,7 +661,6 @@ impl Shell {
             pick_busy: false,
             picks: vec![],
             pick,
-            ask: None,
             sel: None,
             shown: 60,
             chat_scroll: ScrollHandle::new(),
@@ -886,7 +881,9 @@ impl Shell {
                             t.login.qr = Some("https://music.163.com/login?codekey=demo".into());
                             t.login.note = tr("等待扫码").into()
                         }
-                        "ask" => t.want(t.daily.clone(), 2, cx),
+                        "aside" => t.want(t.daily.clone(), 2, cx),
+                        // 当作刚放完一首
+                        "over" => t.ended = t.ended.wrapping_add(1),
                         "leave-drift" => t.dialog = Some(Dialog::LeaveToDrift),
                         "leave" => t.dialog = Some(Dialog::Leave),
                         "risk" => t.dialog = Some(Dialog::Risk),
@@ -1365,6 +1362,8 @@ impl Shell {
             Act::Louder | Act::Softer | Act::Back | Act::Ahead | Act::Love | Act::Keys(_) => self.key_act(a, window, cx),
             Act::Toggle => self.toggle(cx),
             Act::Play if !self.playing => self.toggle(cx),
+            // 系统要求安静时不能换成房间的歌接着响
+            Act::Pause if self.cutting_in() => self.rejoin(self.position(), false, cx),
             Act::Pause if self.playing => self.toggle(cx),
             Act::Next if self.mode == Mode::Solo => self.step(1, cx),
             Act::Prev if self.mode == Mode::Solo => self.step(-1, cx),
@@ -1403,7 +1402,7 @@ impl Shell {
     fn show_look(&mut self) {
         let Some(d) = &self.desk else { return };
         let s = self.now().cloned().unwrap_or_default();
-        let l = Look { title: s.name, artist: s.artist, cover: s.cover, playing: self.playing, in_room: self.mode == Mode::Room, mini: self.mini.on, words: self.band.set.on, lock: self.band.set.lock };
+        let l = Look { title: s.name, artist: s.artist, cover: s.cover, playing: self.playing, in_room: self.mode == Mode::Room, aside: self.cutting_in(), mini: self.mini.on, words: self.band.set.on, lock: self.band.set.lock };
         if l != self.shown_look {
             d.look(l.clone());
             self.shown_look = l
@@ -1478,13 +1477,16 @@ impl Shell {
         self.ended = ended;
         let halt = self.sleep_tick(over, cx);
         if over {
-            if self.mode == Mode::Solo && !halt {
+            if self.cutting_in() && !halt {
+                self.rejoin(0, true, cx)
+            } else if self.mode == Mode::Solo && !halt {
                 if self.repeat == Repeat::One && self.ups == 0 && !self.drift.on { self.play_at(self.idx, cx) } else { self.step(1, cx) }
             }
         }
         if self.audio.failed() && self.playing {
             self.playing = false;
             self.hush();
+            if self.cutting_in() { self.rejoin(0, false, cx) }
             self.tell(tr("没能播放这首歌，请检查声音设备"), cx);
         }
         let deaf = self.audio.deaf();
@@ -1606,6 +1608,8 @@ impl Shell {
                     if t.mode == Mode::Solo {
                         t.playing = false
                     }
+                    // 取不到就回房间；等用户答复风险提示时先留着，同意后还要接着放
+                    if t.cutting_in() && !t.risk_song { t.rejoin(0, true, cx) }
                     t.fail(e, cx)
                 }
             }
@@ -1644,6 +1648,10 @@ impl Shell {
         }
         let next = if in_room {
             self.room.as_ref().and_then(|r| r.upcoming().next()).map(|p| p.song_id)
+        } else if self.cutting_in() {
+            // 放完要接房间的歌，快结束时才取，免得白取中途换掉的
+            let near = self.now().is_some_and(|s| self.position() + 20_000 > s.ms);
+            self.room_song.as_ref().filter(|_| near).map(|s| s.id)
         } else if self.repeat == Repeat::One && self.ups == 0 && !self.drift.on {
             None
         } else {
@@ -1665,7 +1673,38 @@ impl Shell {
         });
     }
 
+    /// 人在房间，正插着放一首自己挑的歌：没有暂停，只有停止，放完也回房间
+    pub(super) fn cutting_in(&self) -> bool {
+        self.mode == Mode::Solo && self.room.is_some()
+    }
+    /// 播放键的图标和提示，坞、小窗、桌面歌词共用
+    pub(super) fn main_key(&self) -> (&'static str, &'static str) {
+        if self.cutting_in() {
+            return ("stop*", tr("停止，回到房间的歌"));
+        }
+        let icon = if self.playing && self.now().is_some() { "pause" } else { "play" };
+        (icon, match (self.mode == Mode::Solo, self.playing) {
+            (true, true) => tr("暂停"),
+            (true, false) => tr("播放"),
+            (false, true) => tr("只暂停我的声音"),
+            (false, false) => tr("听房间的声音"),
+        })
+    }
+    /// 不再放自己挑的歌，换回房间的。`at` 是自己听到哪儿，离开房间后还能接上；`hear` 为要不要出声
+    pub(super) fn rejoin(&mut self, at: u64, hear: bool, cx: &mut Context<Self>) {
+        self.resume_at = at;
+        self.mode = Mode::Room;
+        (self.playing, self.loading) = (hear, false);
+        self.sync_song(cx);
+        // 自己听的那一页没有歌可看了
+        if self.page == Page::Player { self.go(Page::Room, cx) }
+        cx.notify()
+    }
+
     pub fn toggle(&mut self, cx: &mut Context<Self>) {
+        if self.cutting_in() {
+            return self.rejoin(self.position(), true, cx);
+        }
         let Some(song) = self.now().cloned() else { return self.tell(tr("先选一首歌"), cx) };
         self.playing = !self.playing;
         if self.mode == Mode::Room {
@@ -1686,21 +1725,15 @@ impl Shell {
         cx.notify()
     }
 
-    /// 用户想自己听：人在房间时先问一句
+    /// 放用户挑的歌。人在房间时也直接放，见 `cutting_in`
     pub fn want(&mut self, songs: Vec<Song>, at: usize, cx: &mut Context<Self>) {
         self.want_all(songs, at, vec![], cx)
     }
     /// `rest` 为同一个歌单里还没取到的歌，放起来后在后台补上
     pub fn want_all(&mut self, songs: Vec<Song>, at: usize, rest: Vec<u64>, cx: &mut Context<Self>) {
         let tail = self.tail_of(songs.first().map(|s| s.id), songs.len());
-        if self.room.is_some() && self.mode == Mode::Room {
-            self.ask_tail = tail;
-            self.ask = Some((songs, at, rest));
-            cx.notify()
-        } else {
-            self.play_list(songs, at, cx);
-            (self.follow, self.tail) = (rest, tail)
-        }
+        self.play_list(songs, at, cx);
+        (self.follow, self.tail) = (rest, tail)
     }
     pub fn play_list(&mut self, songs: Vec<Song>, at: usize, cx: &mut Context<Self>) {
         let want = songs.get(at).map(|s| s.id);
@@ -1753,10 +1786,7 @@ impl Shell {
     }
     pub fn to_room(&mut self, cx: &mut Context<Self>) {
         if self.mode == Mode::Solo {
-            // 记住自己听到哪儿，离开房间后还能接上
-            self.resume_at = self.position();
-            self.mode = Mode::Room;
-            self.sync_song(cx);
+            self.rejoin(self.position(), self.playing, cx)
         }
         self.go(Page::Room, cx)
     }
@@ -2516,7 +2546,7 @@ impl Shell {
         (self.chats_known, self.told_at, self.dms) = (false, None, Default::default());
         self.likes.clear();
         (self.who, self.me_info, self.love, self.unfollow, self.booted) = Default::default();
-        (self.picks, self.ask, self.sel) = Default::default();
+        (self.picks, self.sel) = Default::default();
         self.busy.clear();
         self.avatar.clear();
         self.trail.clear();
@@ -2530,7 +2560,7 @@ impl Shell {
         (self.follow, self.unlike, self.notes, self.extra_for) = Default::default();
         (self.note_of, self.notes_kept) = Default::default();
         self.lit.clear();
-        (self.tail, self.ask_tail, self.singer) = Default::default();
+        (self.tail, self.singer) = Default::default();
         cx.notify()
     }
 

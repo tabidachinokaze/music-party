@@ -219,8 +219,8 @@ impl Shell {
         if !s.dead && !sub {
             if !here {
                 all.push(("play", tr("播放").into(), Do::Play));
-                // 人在房间里时，自己的队列听不到，只给“推到房间”
-                if self.mode == Mode::Solo {
+                // 人在房间里时，放完一首就回房间，自己的队列轮不到，只给“推到房间”
+                if self.room.is_none() {
                     all.push(("next", tr("下一首播放").into(), Do::Next));
                     if !matches!(m.from, Origin::Queue(_)) {
                         all.push(("list", tr("加到队列末尾").into(), Do::Last))

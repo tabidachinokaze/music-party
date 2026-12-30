@@ -101,7 +101,6 @@ impl Shell {
             Some(Dialog::NewList) => return self.close_making(cx),
             Some(_) => self.dialog = None,
             None if self.vol_open => self.vol_open = false,
-            None if self.ask.is_some() => self.ask = None,
             None if self.notes.to.is_some() => self.notes.to = None,
             None if self.note_of.is_some() => return self.close_notes(cx),
             None if self.drawer => self.drawer = false,

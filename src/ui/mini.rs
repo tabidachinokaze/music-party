@@ -326,13 +326,8 @@ impl Shell {
                 keys = keys.occlude().on_scroll(Self::vol_wheel(false, cx)).pl(px(4.)).pr(px(12.)).child(div().flex_1().child(Slider::new(&self.vol).accessibility_label(tr("我的音量"))))
             } else if song.is_some() {
                 if solo { keys = keys.child(key("mini-prev", "prev", tr("上一首")).on_click(cx.listener(|t, _, _, cx| t.step(-1, cx)))) }
-                let say = match (solo, self.playing) {
-                    (true, true) => tr("暂停"),
-                    (true, false) => tr("播放"),
-                    (false, true) => tr("只暂停我的声音"),
-                    (false, false) => tr("听房间的声音"),
-                };
-                keys = keys.child(key("mini-play", if self.playing { "pause" } else { "play" }, say).on_click(cx.listener(|t, _, _, cx| t.toggle(cx))));
+                let (mark, say) = self.main_key();
+                keys = keys.child(key("mini-play", mark, say).on_click(cx.listener(|t, _, _, cx| t.toggle(cx))));
                 keys = keys.child(key("mini-next", "next", self.onward_label()).on_click(cx.listener(|t, _, _, cx| t.onward(cx))));
                 // 房间里才有的点赞。和坞里那个是同一个：点过赞的图标是实心暖色，角标是一共几个
                 if let Some(n) = self.room.as_ref().and_then(|r| r.now.as_ref()).filter(|_| !solo) {

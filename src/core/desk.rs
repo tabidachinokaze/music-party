@@ -46,6 +46,8 @@ pub struct Look {
     pub cover: String,
     pub playing: bool,
     pub in_room: bool,
+    /// 人在房间，正插着放一首自己挑的歌
+    pub aside: bool,
     /// 正在用小窗
     pub mini: bool,
     /// 桌面歌词开着、锁着

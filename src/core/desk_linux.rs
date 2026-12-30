@@ -159,6 +159,7 @@ impl ksni::Tray for Tray {
             m.push(StandardItem { label: l.title.chars().take(24).collect::<String>().replace('_', "__"), enabled: false, ..Default::default() }.into());
             m.push(item(
                 match (l.playing, l.in_room) {
+                    _ if l.aside => tr("停止，回到房间的歌"),
                     (true, true) => tr("暂停我的声音"),
                     (false, true) => tr("听房间的声音"),
                     (true, false) => tr("暂停"),

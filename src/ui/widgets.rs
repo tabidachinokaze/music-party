@@ -190,7 +190,6 @@ pub fn short(n: u64) -> String {
 pub enum Tone {
     Plain,
     Primary,
-    Lamp,
     Soft,
     /// 深色页面
     Night,
@@ -200,7 +199,6 @@ pub fn btn(id: impl Into<ElementId>, label: impl Into<SharedString>, tone: Tone)
     let (bg, over, fg, bold) = match tone {
         Tone::Plain => (sf(0.75), sf(1.), c(INK), false),
         Tone::Primary => (solid(), solid_over(), wt(1.), true),
-        Tone::Lamp => (c(LAMP), c(0xF4B880), c(LAMP_INK), true),
         Tone::Soft => (ca(RIVER, 0.12), ca(RIVER, 0.2), c(INK), false),
         Tone::Night => (wt(0.16), wt(0.26), wt(1.), false),
     };

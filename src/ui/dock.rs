@@ -49,16 +49,11 @@ impl Shell {
         if solo && fit.w >= 800. {
             play = play.child(ic("prev", "prev", tr("上一首"), fg).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(|t, _, _, cx| t.step(-1, cx))));
         }
-        let say = match (solo, self.playing) {
-            (true, true) => tr("暂停"),
-            (true, false) => tr("播放"),
-            (false, true) => tr("只暂停我的声音"),
-            (false, false) => tr("听房间的声音"),
-        };
+        let (mark, say) = self.main_key();
         // 有歌时封面垫在底下，盖一层暗色，图标在浅色封面上也看得清
         let art = song.as_ref().map(|s| self.cov(&s.cover, &s.name, 46., 23., cx));
         let (ink, base, lift) = if art.is_some() { (wt(1.), hsla(0., 0., 0., 0.45), hsla(0., 0., 0., 0.58)) } else if dark { (raw(INK), wt(1.), wt(0.9)) } else { (wt(1.), solid(), solid_over()) };
-        let main = ic("play", if self.playing && song.is_some() { "pause" } else { "play" }, say, ink).size(px(46.)).bg(base).hover(move |s| s.bg(lift));
+        let main = ic("play", mark, say, ink).size(px(46.)).bg(base).hover(move |s| s.bg(lift));
         let mut disc = div().relative().flex_none().size(px(46.)).children(art.map(|a| div().absolute().inset_0().child(a)));
         if dark && total > 0 {
             disc = disc.child(div().absolute().inset(px(-4.)).child(ring(pos as f32 / total as f32, 3., wt(0.3), c(LAMP))));
@@ -83,12 +78,7 @@ impl Shell {
             Some(s) => self.with_menu(name, s.clone(), Origin::One, cx),
             None => name,
         });
-        if solo {
-            if self.room.is_some() {
-                let b = if !fit.phone() && fit.w < 720. { ic("live", "room", tr("回到现场"), c(LAMP_INK)).size(px(46.)).bg(c(LAMP)).hover(|s| s.bg(c(0xF4B880))) } else { btn("live", tr("回到现场"), Tone::Lamp) };
-                play = play.child(b.on_click(cx.listener(|t, _, _, cx| t.to_room(cx))));
-            }
-        } else if let Some(s) = &song {
+        if let Some(s) = song.as_ref().filter(|_| !solo) {
             let one = s.clone();
             let on = self.likes.contains(&s.id);
             let love = if dark { c(0xF2917A) } else { c(LOVE) };
