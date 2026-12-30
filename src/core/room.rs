@@ -341,7 +341,10 @@ pub fn talks(v: &Value, me: u64) -> Vec<Talk> {
                 .filter_map(|r| {
                     let b = &r["imChatRoomMsgBody"];
                     let sticker = Sticker::parse(&r["emoji"]).or_else(|| Sticker::parse(&b["emoji"]));
-                    let t = ["msg", "mainStateText", "text"].iter().map(|k| text(&b[*k])).find(|s| !s.is_empty());
+                    // 切歌成功时，短句里该写歌名的地方被服务端写成了用户名，完整的那句才对
+                    let (full, song) = (text(&b["text"]), text(&r["resourceInfo"]["title"]));
+                    let short = Some(text(&b["mainStateText"])).filter(|s| song.is_empty() || s.contains(&song) || !full.contains(&song));
+                    let t = [text(&b["msg"]), short.unwrap_or_default(), full].into_iter().find(|s| !s.is_empty());
                     let t = match t {
                         Some(t) if !filler(&t) => t,
                         t => sticker.as_ref().map(|s| format!("[{}]", s.name)).or(t.map(|_| tr("[暂不支持显示的消息]").into()))?,
@@ -410,6 +413,16 @@ mod tests {
         Timeline::parse(&json!({"playSong": {"songId": 1, "songBizId": biz}, "version": version, "playedTime": played, "songDuration": 10_000}), at).unwrap()
     }
 
+    #[test]
+    fn a_skipped_song_keeps_its_title() {
+        let said = |full: &str, short: &str, song: &str| {
+            let l = talks(&json!([{"sendUid": 1, "msgType": 1, "nickname": "北岸", "imChatRoomMsgBody": {"text": full, "mainStateText": short}, "resourceInfo": {"title": song}}]), 2);
+            l[0].text.clone()
+        };
+        assert_eq!(said("已有足够人想切歌，《海盐与旧信》被切掉了", "已有足够人想切歌，《北岸》被切掉了", "海盐与旧信"), "已有足够人想切歌，《海盐与旧信》被切掉了");
+        assert_eq!(said("北岸推荐了歌曲：《海盐与旧信 - 岛屿来信》", "北岸推荐了歌曲：《海盐与旧信》", "海盐与旧信"), "北岸推荐了歌曲：《海盐与旧信》");
+        assert_eq!(said("北岸离开了", "北岸走了", ""), "北岸走了");
+    }
     #[test]
     fn stickers_do_not_ask_to_upgrade() {
         let say = |emoji: Value, words: &str| json!({"sendUid": 1, "msgType": 0, "emoji": emoji, "imChatRoomMsgBody": {"text": words}});
