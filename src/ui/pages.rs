@@ -753,7 +753,7 @@ impl Shell {
             .items_start()
             .gap(px(12.))
             .max_w(px(400f32.min(fit.inner)))
-            .child(img(look::mark()).size(px(56.)).ml(px(-1.7)))
+            .child(img(look::mark()).size(px(56.)).ml(px(-1.1)))
             .child(div().text_size(px(30.)).line_height(relative(1.35)).font_weight(FontWeight::BOLD).child(tr("进来坐，歌已经开始了")))
             .child(div().text_color(c(SUB)).child(tr("用网易云音乐 App 扫码，就能带着你的歌单和好友一起过来。")))
             .child(div().text_size(px(12.)).text_color(c(SUB)).child(div().child(tr("这是第三方播放器，和网易云音乐官方无关。"))).child(div().child(tr("登录信息只保存在这台电脑上。"))))
