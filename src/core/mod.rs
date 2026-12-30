@@ -20,4 +20,5 @@ pub mod share;
 pub mod startup;
 pub mod tongue;
 pub mod update;
+pub mod wait;
 pub mod wall;

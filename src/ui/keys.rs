@@ -282,7 +282,7 @@ impl Shell {
         }
         match act {
             Act::Love => if let Some(s) = self.now().cloned() { self.like(&s, cx) },
-            Act::Prev | Act::Next if self.mode == Mode::Room => self.tell(tr("在一起听里不能直接切歌，可以请求切歌"), cx),
+            Act::Prev | Act::Next if self.room.is_some() => self.tell(tr("在一起听里不能直接切歌，可以请求切歌"), cx),
             _ => self.on_act(act, window, cx),
         }
     }

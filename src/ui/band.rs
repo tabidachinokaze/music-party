@@ -392,10 +392,15 @@ impl Shell {
             let on = self.now().is_some_and(|s| self.likes.contains(&s.id));
             let (least, most) = (set.size == 0, set.size as usize + 1 >= SIZES.len());
             let mut row = div().flex().items_center().justify_center().gap(px(4.)).h(px(KEYS));
-            if solo { row = row.child(key("band-prev", "prev", tr("上一首")).on_click(cx.listener(|t, _, _, cx| t.step(-1, cx)))) }
+            if solo && !self.cutting_in() { row = row.child(key("band-prev", "prev", tr("上一首")).on_click(cx.listener(|t, _, _, cx| t.step(-1, cx)))) }
             let (mark, say) = self.main_key();
             row = row.child(key("band-play", mark, say).on_click(cx.listener(|t, _, _, cx| t.toggle(cx))));
-            row = row.child(key("band-next", "next", self.onward_label()).on_click(cx.listener(|t, _, _, cx| t.onward(cx))));
+            if let Some(s) = self.now().cloned().filter(|_| self.cutting_in()) {
+                let (mark, say) = self.push_mark(s.id);
+                row = row.child(key("band-push", mark, say).on_click(cx.listener(move |t, _, _, cx| t.push(&s, cx))))
+            } else {
+                row = row.child(key("band-next", "next", self.onward_label()).on_click(cx.listener(|t, _, _, cx| t.onward(cx))))
+            }
             row.child(
                 ic("band-like", if on { "heart*" } else { "heart" }, if on { tr("取消喜欢") } else { tr("喜欢") }, if on { raw(0xFF9C86) } else { ink })
                     .occlude()

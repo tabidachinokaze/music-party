@@ -169,7 +169,7 @@ impl ksni::Tray for Tray {
             ));
             if l.in_room {
                 m.push(item(tr("请求切歌"), Act::Skip))
-            } else {
+            } else if !l.aside {
                 m.push(item(tr("上一首"), Act::Prev));
                 m.push(item(tr("下一首"), Act::Next))
             }
@@ -307,11 +307,11 @@ impl Player {
     // 房间里换歌要大家同意，不让媒体键误触
     #[zbus(property)]
     fn can_go_next(&self) -> bool {
-        !self.look.in_room
+        !self.look.in_room && !self.look.aside
     }
     #[zbus(property)]
     fn can_go_previous(&self) -> bool {
-        !self.look.in_room
+        !self.look.in_room && !self.look.aside
     }
     #[zbus(property)]
     fn can_play(&self) -> bool {

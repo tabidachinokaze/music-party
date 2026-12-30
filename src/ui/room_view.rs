@@ -68,7 +68,7 @@ impl Shell {
                 .child(tint(ic("room-notes", "note", tr("查看评论"), c(INK))).on_click(cx.listener(move |t, _, _, cx| t.open_notes(one.clone(), cx))))
                 .child(tint(ic("room-add", "add", tr("加到歌单"), c(INK))).on_click(cx.listener(move |t, _, w, cx| t.start_add(s.clone(), w, cx))));
         }
-        let mine = self.now().filter(|_| away).map(|s| tf!("你正在自己听《{}》，放完自动回到房间的歌。想马上回来，点停止。", s.name));
+        let mine = self.now().filter(|_| away).map(|s| tf!("你正在试听《{}》，放完自动回到房间的歌。合适的话，可以推到房间。", s.name));
         let page = div().size_full().px(px(fit.pad)).pt(px(top)).pb(px(foot)).flex().flex_col().child(head).child(div().flex_1());
         if phone {
             // 上面一块翻面，下面歌名和按钮不动
@@ -288,10 +288,10 @@ impl Shell {
             }
             for (i, s) in self.picks.clone().into_iter().enumerate() {
                 let art = self.cov(&s.cover, &s.name, 44., 12., cx);
-                let mine = self.in_queue(s.id);
-                list = list.child(row(("pick", i)).cursor_pointer().child(art).child(pair(s.name.clone(), s.artist.clone())).child(div().text_color(c(RIVER)).font_weight(FontWeight::BOLD).child(if mine { tr("已推") } else { tr("推") })).on_click(cx.listener(move |t, _, _, cx| t.push(&s, cx))));
+                let mark = if self.in_queue(s.id) { tr("已推") } else if self.wait.has(s.id) { tr("待推") } else { tr("推") };
+                list = list.child(row(("pick", i)).cursor_pointer().child(art).child(pair(s.name.clone(), s.artist.clone())).child(div().text_color(c(RIVER)).font_weight(FontWeight::BOLD).child(mark)).on_click(cx.listener(move |t, _, _, cx| t.push(&s, cx))));
             }
-            return out.child(list);
+            return out.child(list).children(self.wait_box(drawer, cx));
         }
         let list: Vec<_> = self.room.as_ref().map(|r| r.upcoming().cloned().collect()).unwrap_or_default();
         let mut rows = div().id("queue").size_full().overflow_y_scroll().track_scroll(&self.pick_scroll(Book::Queue)).px(px(6.)).pt(px(8.));
@@ -315,7 +315,7 @@ impl Shell {
         if list.is_empty() {
             rows = rows.child(div().py(px(20.)).child(div().font_weight(FontWeight::BOLD).child(tr("队列空了"))).child(sub(tr("推一首，别让房间安静下来"))));
         }
-        out = out.child(div().relative().flex_1().min_h_0().mx(px(-6.)).child(rows).children(self.picks_top(Book::Queue, cx)));
+        out = out.child(div().relative().flex_1().min_h_0().mx(px(-6.)).child(rows).children(self.picks_top(Book::Queue, cx))).children(self.wait_box(drawer, cx));
         if !drawer {
             let me = self.api.me;
             let last: Vec<_> = self.talks.iter().filter(|t| !t.event && t.uid != me).rev().take(2).cloned().collect();
@@ -762,7 +762,7 @@ impl Shell {
                     seen => {
                         let ready = seen.is_some() && !busy;
                         let mine = self.room.as_ref().map_or(0, |r| r.upcoming().filter(|p| p.by_uid == self.api.me).count());
-                        let line = if mine > 0 { tf!("你推的 {} 首歌还在排队。", mine) } else { String::new() };
+                        let line = if mine > 0 { tf!("你推的 {} 首歌还在排队。", mine) } else { String::new() } + &self.wait_line();
                         let p = seen.and_then(|s| s.ok());
                         let there = match &p {
                             None => tr("正在看那边的房间…").into(),
@@ -783,7 +783,7 @@ impl Shell {
             Dialog::LeaveToDrift => {
                 let busy = self.busy.contains("leave");
                 let mine = self.room.as_ref().map_or(0, |r| r.upcoming().filter(|p| p.by_uid == self.api.me).count());
-                let line = if mine > 0 { tf!("你推的 {} 首歌还在排队。", mine) } else { String::new() };
+                let line = if mine > 0 { tf!("你推的 {} 首歌还在排队。", mine) } else { String::new() } + &self.wait_line();
                 let what = if self.drift.asked { tr("心动模式") } else { tr("漫游") };
                 box_.child(title(&tf!("退出一起听，开始{}？", what)))
                     .child(sub(tf!("{}是一个人听的，不能和一起听同时开着。{}退出后，房间里的其他人照常听。", what, line)))
@@ -795,7 +795,7 @@ impl Shell {
             Dialog::Leave => {
                 let mine = self.room.as_ref().map_or(0, |r| r.upcoming().filter(|p| p.by_uid == self.api.me).count());
                 let away = self.mode == Mode::Solo;
-                let line = if mine > 0 { tf!("你推的 {} 首歌还在排队。", mine) } else { String::new() };
+                let line = if mine > 0 { tf!("你推的 {} 首歌还在排队。", mine) } else { String::new() } + &self.wait_line();
                 let note = if away { tf!("{}离开后，你现在听的不受影响。", line) } else { tf!("也可以先收起来，边逛边听。{}离开后，房间里的歌会转成你自己的队列接着放。", line) };
                 box_.child(title(tr("要离开这间房吗？")))
                     .child(sub(note))

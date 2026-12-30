@@ -46,7 +46,7 @@ impl Shell {
             Some(_) => tf!("{} / {}，已同步", clock(pos), clock(total)),
         };
         let mut play = div().flex().items_center().gap(px(10.)).min_w_0();
-        if solo && fit.w >= 800. {
+        if solo && !self.cutting_in() && fit.w >= 800. {
             play = play.child(ic("prev", "prev", tr("上一首"), fg).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(|t, _, _, cx| t.step(-1, cx))));
         }
         let (mark, say) = self.main_key();
@@ -59,7 +59,10 @@ impl Shell {
             disc = disc.child(div().absolute().inset(px(-4.)).child(ring(pos as f32 / total as f32, 3., wt(0.3), c(LAMP))));
         }
         play = play.child(disc.child(main.on_click(cx.listener(|t, _, _, cx| t.toggle(cx)))));
-        if solo || song.is_some() {
+        if let Some(s) = song.clone().filter(|_| self.cutting_in()) {
+            let (mark, say) = self.push_mark(s.id);
+            play = play.child(ic("try-push", mark, say, fg).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(move |t, _, _, cx| t.push(&s, cx))));
+        } else if solo || song.is_some() {
             play = play.child(ic("next", "next", self.onward_label(), fg).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(|t, _, _, cx| t.onward(cx))));
         }
         let name = div()

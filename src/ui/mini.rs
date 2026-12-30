@@ -230,15 +230,15 @@ impl Shell {
         let at = self.mini.at.map_or([f32::from(p.x), f32::from(p.y)], |a| a.map(|v| v as f32));
         if open {
             self.mini.up = window.display(cx).map(|d| d.visible_bounds()).is_some_and(|b| upward(at[1], H * k, LIST * k, f32::from(b.top()), f32::from(b.bottom())));
-            if self.mode == Mode::Solo { self.mini.rows.scroll_to_item(self.idx, ScrollStrategy::Center) }
+            if self.mode == Mode::Solo && !self.cutting_in() { self.mini.rows.scroll_to_item(self.idx, ScrollStrategy::Center) }
         }
         self.mini.list = open;
         settle(at, self.zoom, open.then_some(self.mini.up), window, cx);
         cx.notify()
     }
-    /// 自己听是整个队列，点一下就放那首；一起听是接下来要放的，可以顶
+    /// 自己听是整个队列，点一下就放那首；一起听（包括试听时）是接下来要放的，可以顶
     fn mini_rows(&self, cx: &mut Context<Self>) -> Div {
-        let solo = self.mode == Mode::Solo;
+        let solo = self.mode == Mode::Solo && !self.cutting_in();
         let n = if solo { self.queue.len() } else { self.room.as_ref().map_or(0, |r| r.upcoming().count()) };
         let out = div().flex_none().occlude().h(px(LIST)).w_full().px(px(6.)).py(px(7.));
         if n == 0 {
@@ -325,10 +325,16 @@ impl Shell {
             if self.mini.vol {
                 keys = keys.occlude().on_scroll(Self::vol_wheel(false, cx)).pl(px(4.)).pr(px(12.)).child(div().flex_1().child(Slider::new(&self.vol).accessibility_label(tr("我的音量"))))
             } else if song.is_some() {
-                if solo { keys = keys.child(key("mini-prev", "prev", tr("上一首")).on_click(cx.listener(|t, _, _, cx| t.step(-1, cx)))) }
+                if solo && !self.cutting_in() { keys = keys.child(key("mini-prev", "prev", tr("上一首")).on_click(cx.listener(|t, _, _, cx| t.step(-1, cx)))) }
                 let (mark, say) = self.main_key();
                 keys = keys.child(key("mini-play", mark, say).on_click(cx.listener(|t, _, _, cx| t.toggle(cx))));
-                keys = keys.child(key("mini-next", "next", self.onward_label()).on_click(cx.listener(|t, _, _, cx| t.onward(cx))));
+                keys = match song.clone().filter(|_| self.cutting_in()) {
+                    Some(s) => {
+                        let (mark, say) = self.push_mark(s.id);
+                        keys.child(key("mini-push", mark, say).on_click(cx.listener(move |t, _, _, cx| t.push(&s, cx))))
+                    }
+                    None => keys.child(key("mini-next", "next", self.onward_label()).on_click(cx.listener(|t, _, _, cx| t.onward(cx)))),
+                };
                 // 房间里才有的点赞。和坞里那个是同一个：点过赞的图标是实心暖色，角标是一共几个
                 if let Some(n) = self.room.as_ref().and_then(|r| r.now.as_ref()).filter(|_| !solo) {
                     let (lit, mine) = (n.lit, self.lit.contains(&n.biz_id));

@@ -33,4 +33,5 @@ pub mod shell;
 mod singer;
 mod talk;
 mod tally;
+mod waiting;
 mod widgets;

@@ -227,7 +227,7 @@ impl Shell {
                     }
                 }
             }
-            if self.room.is_some() && !self.in_queue(s.id) {
+            if self.room.is_some() && !self.in_queue(s.id) && !self.wait.has(s.id) {
                 all.push(("push", tr("推到房间").into(), Do::Push))
             }
         }

@@ -539,7 +539,8 @@ PNG、JPEG 或 WebP，20 MB 以内。	PNG, JPEG or WebP, up to 20 MB.	PNG、JPEG
 离开	Leave	退出	離開
 正在等第一首歌	Waiting for the first song	最初の曲を待っています	正在等第一首歌
 全屏看歌词	Lyrics full screen	歌詞を全画面で見る	全螢幕看歌詞
-你正在自己听《{}》，放完自动回到房间的歌。想马上回来，点停止。	You're playing "{}" on your own. The room's music returns when it ends, or press Stop to return now.	「{}」をひとりで聴いています。終わるとルームの曲に戻ります。すぐ戻るには停止を押します。	你正在自己聽《{}》，放完自動回到房間的歌。想馬上回來，點停止。
+只听这一首，放完回到房间的歌	This song only, then back to the room	この曲だけ再生し、ルームの曲に戻ります	只聽這一首，放完回到房間的歌
+你正在试听《{}》，放完自动回到房间的歌。合适的话，可以推到房间。	You're trying out "{}". The room's music returns when it ends. If it fits, add it to the room.	「{}」を試聴しています。終わるとルームの曲に戻ります。よければルームに追加できます。	你正在試聽《{}》，放完自動回到房間的歌。合適的話，可以推到房間。
 查看{}	View {}	{}を見る	檢視{}
 邀请好友入座	Invite friends to join	友だちを招待する	邀請好友入座
 展开队列	Show queue	再生リストを開く	展開佇列
@@ -944,3 +945,14 @@ PNG、JPEG 或 WebP，20 MB 以内。	PNG, JPEG or WebP, up to 20 MB.	PNG、JPEG
 许可证	Licence	ライセンス	授權條款
 第三方组件	Components	使用ライブラリ	第三方元件
 开源许可	Open-source licences	オープンソースライセンス	開源授權
+已经在待推送里了	Already waiting to be added	すでに追加待ちです	已經在待推送裡了
+放进待推送了，每分钟自动推一首	Waiting to be added. One song goes in per minute	追加待ちに入れました。1 分ごとに 1 曲ずつ追加します	放進待推送了，每分鐘自動推一首
+《{}》已推进房间	Added "{}" to the room	「{}」をルームに追加しました	《{}》已推進房間
+推得太快了，一分钟后自动再推	Too soon. It will be added in a minute	追加が早すぎます。1 分後に自動で追加します	推得太快了，一分鐘後自動再推
+在等着推到房间	Waiting to be added	ルームへの追加待ち	在等著推到房間
+待推送的 {} 首不会再推。	{} waiting {0|song|songs} won't be added. 	追加待ちの {} 曲は追加されません。	待推送的 {} 首不會再推。
+正在推…	Adding…	追加中…	正在推…
+{} 秒后推下一首	Next in {} s	次は {} 秒後	{} 秒後推下一首
+不推《{}》了	Don't add "{}"	「{}」の追加をやめる	不推《{}》了
+待推送 {} 首	{} waiting	追加待ち {} 曲	待推送 {} 首
+待推	Waiting	待機中	待推

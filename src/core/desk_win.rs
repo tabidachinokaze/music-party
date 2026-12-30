@@ -263,8 +263,8 @@ fn show_media(c: &SystemMediaTransportControls, l: &Look, fresh: bool) -> window
     }
     c.SetIsEnabled(true)?;
     // 房间里换歌要大家同意，不让媒体键误触
-    c.SetIsNextEnabled(!l.in_room)?;
-    c.SetIsPreviousEnabled(!l.in_room)?;
+    c.SetIsNextEnabled(!l.in_room && !l.aside)?;
+    c.SetIsPreviousEnabled(!l.in_room && !l.aside)?;
     if fresh {
         let d = c.DisplayUpdater()?;
         d.ClearAll()?;
@@ -342,7 +342,7 @@ fn menu(hwnd: HWND) {
             });
             if l.in_room {
                 add(4, tr("请求切歌"))
-            } else {
+            } else if !l.aside {
                 add(2, tr("上一首"));
                 add(3, tr("下一首"))
             }

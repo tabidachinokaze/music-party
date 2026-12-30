@@ -565,18 +565,19 @@ impl Shell {
             .child(left)
             .child(div().flex_1())
             .when(self.page == Page::Library && self.who.view == View::Love && !l.songs.is_empty(), |d| d.child(tint(ic("heart-mode", "pulse", tr("心动模式：从喜欢的歌出发，夹着相近的歌一直放"), c(INK))).on_click(cx.listener(|t, _, _, cx| t.start_heart(cx)))))
-            .when(!l.songs.is_empty(), |d| d.child(tint(ic("play-all", "play", tr("播放全部"), c(INK))).on_click(cx.listener(move |t, _, _, cx| t.want_all((*songs).clone(), 0, rest.clone(), cx)))))
+            .when(!l.songs.is_empty() && self.room.is_none(), |d| d.child(tint(ic("play-all", "play", tr("播放全部"), c(INK))).on_click(cx.listener(move |t, _, _, cx| t.want_all((*songs).clone(), 0, rest.clone(), cx)))))
             .children(self.pick_btn(cx))
+    }
+    pub(super) fn flip_pick(&mut self, cx: &mut Context<Self>) {
+        self.sel = if self.sel.is_some() { None } else { Some(BTreeSet::new()) };
+        self.tidy = None;
+        cx.notify()
     }
     /// 挑几首推到房间；不在房间里就没有
     pub(super) fn pick_btn(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let on = self.sel.is_some();
         self.room.is_some().then(|| {
-            tint(ic("choose", if on { "x" } else { "picks" }, if on { tr("取消挑选") } else { tr("挑几首推到房间") }, c(INK))).on_click(cx.listener(|t, _, _, cx| {
-                t.sel = if t.sel.is_some() { None } else { Some(BTreeSet::new()) };
-                t.tidy = None;
-                cx.notify()
-            }))
+            tint(ic("choose", if on { "x" } else { "picks" }, if on { tr("取消挑选") } else { tr("挑几首推到房间") }, c(INK))).on_click(cx.listener(|t, _, _, cx| t.flip_pick(cx)))
         })
     }
     /// 歌手的歌上面一行：排序，右边挑几首，和下面各行的图标对齐

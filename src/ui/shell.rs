@@ -76,6 +76,15 @@ pub enum Side {
     Comments,
     Similar,
 }
+/// 自己的队列和放到哪儿
+struct Stash {
+    queue: Vec<Song>,
+    idx: usize,
+    at: u64,
+    ups: usize,
+    follow: Vec<u64>,
+    tail: Option<Tail>,
+}
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Dialog {
     Invite,
@@ -312,6 +321,10 @@ pub struct Shell {
     join_until: Instant,
     pub picking: bool,
     pub pick_busy: bool,
+    /// 还没轮到推进房间的歌
+    pub(super) wait: crate::core::wait::Waiting,
+    /// 试听时收起来的自己的队列
+    stash: Option<Stash>,
     pub picks: Vec<Song>,
     pub pick: Entity<InputState>,
     /// 歌单里挑歌推送时选中的歌
@@ -659,6 +672,8 @@ impl Shell {
             join_until: Instant::now(),
             picking: false,
             pick_busy: false,
+            wait: Default::default(),
+            stash: None,
             picks: vec![],
             pick,
             sel: None,
@@ -880,6 +895,12 @@ impl Shell {
                             t.go(Page::Login, cx);
                             t.login.qr = Some("https://music.163.com/login?codekey=demo".into());
                             t.login.note = tr("等待扫码").into()
+                        }
+                        "public" => if let Some(r) = &mut t.room { (r.kind, r.private) = (2, false) },
+                        #[cfg(feature = "shot")]
+                        "waits" => {
+                            t.wait.due_in(Duration::from_secs(5));
+                            t.push_all(t.daily.iter().skip(1).take(5).cloned().collect(), cx)
                         }
                         "aside" => t.want(t.daily.clone(), 2, cx),
                         // 当作刚放完一首
@@ -1294,7 +1315,8 @@ impl Shell {
             self.prefs = p
         }
         let mark = self.queue_mark();
-        if self.acc.is_some() && mark != self.kept {
+        // 试听时放着的不是自己的队列
+        if self.acc.is_some() && self.stash.is_none() && mark != self.kept {
             self.kept = mark;
             memo::save_queue(self.api.me, &self.queue, self.idx, self.drift.on, self.drift.heart)
         }
@@ -1365,8 +1387,8 @@ impl Shell {
             // 系统要求安静时不能换成房间的歌接着响
             Act::Pause if self.cutting_in() => self.rejoin(self.position(), false, cx),
             Act::Pause if self.playing => self.toggle(cx),
-            Act::Next if self.mode == Mode::Solo => self.step(1, cx),
-            Act::Prev if self.mode == Mode::Solo => self.step(-1, cx),
+            Act::Next if self.mode == Mode::Solo && !self.cutting_in() => self.step(1, cx),
+            Act::Prev if self.mode == Mode::Solo && !self.cutting_in() => self.step(-1, cx),
             Act::Skip if self.mode == Mode::Room => self.on_current(Op::Skip, cx),
             Act::Told => match self.told_at.take() {
                 Some(Go::Chat(uid)) => {
@@ -1502,6 +1524,7 @@ impl Shell {
             }
         }
         if n % 4 == 0 {
+            self.push_next(cx);
             self.preload(cx);
             self.follow_on(cx);
             self.more_drift(cx);
@@ -1693,12 +1716,20 @@ impl Shell {
     /// 不再放自己挑的歌，换回房间的。`at` 是自己听到哪儿，离开房间后还能接上；`hear` 为要不要出声
     pub(super) fn rejoin(&mut self, at: u64, hear: bool, cx: &mut Context<Self>) {
         self.resume_at = at;
+        self.unstash();
         self.mode = Mode::Room;
         (self.playing, self.loading) = (hear, false);
         self.sync_song(cx);
         // 自己听的那一页没有歌可看了
         if self.page == Page::Player { self.go(Page::Room, cx) }
         cx.notify()
+    }
+
+    /// 把试听前自己的队列放回来
+    fn unstash(&mut self) {
+        if let Some(k) = self.stash.take() {
+            (self.queue, self.idx, self.resume_at, self.ups, self.follow, self.tail) = (k.queue, k.idx, k.at, k.ups, k.follow, k.tail)
+        }
     }
 
     pub fn toggle(&mut self, cx: &mut Context<Self>) {
@@ -1732,6 +1763,18 @@ impl Shell {
     /// `rest` 为同一个歌单里还没取到的歌，放起来后在后台补上
     pub fn want_all(&mut self, songs: Vec<Song>, at: usize, rest: Vec<u64>, cx: &mut Context<Self>) {
         let tail = self.tail_of(songs.first().map(|s| s.id), songs.len());
+        if self.room.is_some() {
+            // 在房间里只试听这一首；自己的队列先收着，停下时还原
+            let Some(song) = songs.into_iter().nth(at) else { return };
+            if song.dead {
+                return self.tell(tr("这首歌暂时没有音源"), cx);
+            }
+            if self.stash.is_none() {
+                let at = if self.mode == Mode::Solo { self.position() } else { self.resume_at };
+                self.stash = Some(Stash { queue: std::mem::take(&mut self.queue), idx: self.idx, at, ups: self.ups, follow: std::mem::take(&mut self.follow), tail: self.tail.take() })
+            }
+            return self.play_list(vec![song], 0, cx);
+        }
         self.play_list(songs, at, cx);
         (self.follow, self.tail) = (rest, tail)
     }
@@ -1886,6 +1929,7 @@ impl Shell {
     pub(super) fn listen_in(&mut self, room: Room, cx: &mut Context<Self>) {
         if self.mode == Mode::Solo {
             self.resume_at = self.position();
+            self.unstash()
         }
         self.seq += 1;
         self.hush();
@@ -1908,6 +1952,7 @@ impl Shell {
         // 自己没在放歌就转到房间
         if self.mode == Mode::Solo && !self.playing {
             self.resume_at = self.position();
+            self.unstash();
             self.mode = Mode::Room;
             self.seq += 1;
             self.hush()
@@ -2045,6 +2090,15 @@ impl Shell {
         (self.talked, self.person, self.smiling) = (None, None, false);
         self.dialog = None;
         self.drawer = false;
+        if let Some(k) = self.stash.take() {
+            // 正在试听的接着放，插进自己原来的队列里
+            let song = self.queue.get(self.idx).cloned();
+            (self.queue, self.idx, self.ups, self.follow, self.tail) = (k.queue, k.idx, 0, k.follow, k.tail);
+            if let Some(s) = song {
+                self.idx = (k.idx + 1).min(self.queue.len());
+                self.queue.insert(self.idx, s)
+            }
+        }
         if self.mode == Mode::Room {
             self.playing = false;
             if !self.queue.is_empty() {
@@ -2254,23 +2308,15 @@ impl Shell {
         cx.notify()
     }
 
-    /// 房内歌曲操作。结果不明时先核对再告诉用户，不自动重发。
+    /// 房内歌曲操作，推歌走 `push`。结果不明时重新读取再告诉用户，不自动重发。
     pub fn operate(&mut self, op: Op, song: u64, biz: u64, cx: &mut Context<Self>) {
         let Some(id) = self.room.as_ref().map(|r| r.id.clone()) else { return self.tell(tr("先开一间房，再把歌推给大家"), cx) };
         let key = format!("op{}-{song}-{biz}", op as u8);
         if !self.busy.insert(key.clone()) {
             return;
         }
-        let (a, me, want) = (self.api.clone(), self.api.me, self.queue_want());
-        let fut = async move {
-            match a.operate(&id, op, song, biz).await {
-                Err(Error::Unknown(m)) if op == Op::Push => match a.queue(&id, want).await {
-                    Ok((q, _)) if q.iter().any(|p| p.song_id == song && p.by_uid == me) => Ok(tr("已在队列里").to_string()),
-                    _ => Err(Error::Unknown(m)),
-                },
-                r => r,
-            }
-        };
+        let a = self.api.clone();
+        let fut = async move { a.operate(&id, op, song, biz).await };
         self.run(cx, fut, move |t, r, cx| {
             t.busy.remove(&key);
             match r {
@@ -2305,9 +2351,6 @@ impl Shell {
             }
         });
         cx.notify()
-    }
-    pub fn push(&mut self, song: &Song, cx: &mut Context<Self>) {
-        self.operate(Op::Push, song.id, 0, cx)
     }
     pub fn in_queue(&self, song: u64) -> bool {
         self.room.as_ref().is_some_and(|r| r.upcoming().any(|p| p.song_id == song && p.by_uid == self.api.me))
@@ -2363,42 +2406,11 @@ impl Shell {
         }
         cx.notify()
     }
-    /// 逐首推送；一旦结果不明就停下，不重发
+    /// 选好的几首一起交给待推送
     pub fn push_many(&mut self, cx: &mut Context<Self>) {
-        let (Some(room), Some(sel)) = (self.room.as_ref().map(|r| r.id.clone()), self.sel.clone()) else { return };
-        if sel.is_empty() || !self.busy.insert("many".into()) {
-            return;
-        }
-        let a = self.api.clone();
-        let fut = async move {
-            let (mut done, mut err) = (vec![], None);
-            for id in sel {
-                match a.operate(&room, Op::Push, id, 0).await {
-                    Ok(_) => done.push(id),
-                    Err(e) => {
-                        let stop = !matches!(e, Error::Denied(_));
-                        err = Some(e);
-                        if stop { break }
-                    }
-                }
-            }
-            (done, err)
-        };
-        self.run(cx, fut, |t, (done, err), cx| {
-            t.busy.remove("many");
-            if let Some(sel) = &mut t.sel {
-                sel.retain(|s| !done.contains(s))
-            }
-            match err {
-                None => {
-                    t.sel = None;
-                    t.tell(tf!("{} 首都推进房间了", done.len()), cx)
-                }
-                Some(e) => t.tell(tf!("推进了 {} 首，其余没有成功：{}", done.len(), e), cx),
-            }
-            t.refresh_room(cx)
-        });
-        cx.notify()
+        let Some(sel) = self.sel.take_if(|s| !s.is_empty()) else { return };
+        let songs = self.list.as_ref().map_or(vec![], |l| l.songs.iter().filter(|s| sel.contains(&s.id)).cloned().collect());
+        self.push_all(songs, cx)
     }
     /// 对正在播放的推荐操作
     pub fn on_current(&mut self, op: Op, cx: &mut Context<Self>) {
@@ -2546,7 +2558,7 @@ impl Shell {
         (self.chats_known, self.told_at, self.dms) = (false, None, Default::default());
         self.likes.clear();
         (self.who, self.me_info, self.love, self.unfollow, self.booted) = Default::default();
-        (self.picks, self.sel) = Default::default();
+        (self.picks, self.sel, self.stash, self.wait) = Default::default();
         self.busy.clear();
         self.avatar.clear();
         self.trail.clear();
