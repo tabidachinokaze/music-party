@@ -8,11 +8,16 @@ A third-party desktop player for NetEase Cloud Music, built around listening tog
 
 <img src="docs/images/en/room.webp" alt="A room: people around the cover, lyrics in the middle, queue and chat on the right">
 
-| Discover | Solo, dark theme |
-| --- | --- |
-| <img src="docs/images/en/discover.webp" alt="Discover: daily picks and recommended playlists"> | <img src="docs/images/en/player.webp" alt="Solo listening in the dark theme"> |
-| **Your profile** | **Mini player and desktop lyrics** |
-| <img src="docs/images/en/profile.webp" alt="Your profile with liked songs"> | <img src="docs/images/desktop.webp" alt="Mini player and desktop lyrics"> |
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/en/discover.webp" alt="Discover: daily picks and recommended playlists"><br>Discover</td>
+    <td width="50%" align="center"><img src="docs/images/en/player.webp" alt="Solo listening in the dark theme"><br>Solo, dark theme</td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/en/profile.webp" alt="Your profile with liked songs"><br>Your profile</td>
+    <td width="50%" align="center"><img src="docs/images/desktop.webp" alt="Mini player and desktop lyrics"><br>Mini player and desktop lyrics</td>
+  </tr>
+</table>
 
 ## What it does
 
