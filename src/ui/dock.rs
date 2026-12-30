@@ -60,14 +60,14 @@ impl Shell {
             main = main.child(div().absolute().inset(px(-4.)).child(ring(pos as f32 / total as f32, 3., wt(0.3), c(LAMP))));
         }
         play = play.child(main.on_click(cx.listener(|t, _, _, cx| t.toggle(cx))));
-        if solo {
-            play = play.child(ic("next", "next", tr("下一首"), fg).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(|t, _, _, cx| t.step(1, cx))));
+        if solo || song.is_some() {
+            play = play.child(ic("next", "next", self.onward_label(), fg).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(|t, _, _, cx| t.onward(cx))));
         }
         let name = div()
                 .id("now")
                 .role(Role::Button)
                 .aria_label(tr("正在播放"))
-                .when_else(fit.phone(), |d| d.flex_1(), |d| d.w(px(if fit.w < 720. { (fit.w - 525.).clamp(100., 156.) } else { 156. })))
+                .when_else(fit.phone(), |d| d.flex_1(), |d| d.w(px((fit.w - if solo { 525. } else { 581. }).clamp(60., 156.))))
                 .min_w_0()
                 .cursor_pointer()
                 .text_color(fg)
@@ -99,9 +99,6 @@ impl Shell {
                     .when(lit > 0, |d| d.child(div().absolute().right(px(1.)).top(px(1.)).min_w(px(18.)).px(px(4.)).rounded(px(9.)).bg(if dark { wt(1.) } else { c(INK) }).text_color(if dark { raw(INK) } else { wt(1.) }).text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::BOLD).text_center().child(short(lit))))
                     .on_click(cx.listener(|t, _, _, cx| t.on_current(Op::Light, cx))),
             );
-            if fit.w >= 800. {
-                play = play.child(btn("skip", tr("请求切歌"), if dark { Tone::Night } else { Tone::Plain }).on_click(cx.listener(|t, _, _, cx| t.on_current(Op::Skip, cx))));
-            }
         }
         if fit.full() {
             play = play.child(div().flex().items_center().gap(px(8.)).h(px(46.)).pr(px(8.)).on_scroll(Self::vol_wheel(false, cx)).child(icon("vol", 20., blue)).child(div().w(px(76.)).child(Slider::new(&self.vol).accessibility_label(tr("我的音量")).when(dark, |s| s.bg(c(LAMP))))));

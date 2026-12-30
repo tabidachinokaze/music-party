@@ -333,13 +333,13 @@ impl Shell {
                     (false, false) => tr("听房间的声音"),
                 };
                 keys = keys.child(key("mini-play", if self.playing { "pause" } else { "play" }, say).on_click(cx.listener(|t, _, _, cx| t.toggle(cx))));
-                if solo { keys = keys.child(key("mini-next", "next", tr("下一首")).on_click(cx.listener(|t, _, _, cx| t.step(1, cx)))) }
+                keys = keys.child(key("mini-next", "next", self.onward_label()).on_click(cx.listener(|t, _, _, cx| t.onward(cx))));
                 // 房间里才有的点赞。和坞里那个是同一个：点过赞的图标是实心暖色，角标是一共几个
                 if let Some(n) = self.room.as_ref().and_then(|r| r.now.as_ref()).filter(|_| !solo) {
                     let (lit, mine) = (n.lit, self.lit.contains(&n.biz_id));
                     let (mark, say) = if mine { (c(0x8A4A12), tr("你给这首歌点过赞")) } else { (c(INK), tr("给这首歌点赞")) };
                     let thumb = tint(quiet("mini-thumb", if mine { "thumb-on*" } else { "thumb" }, say, mark));
-                    keys = keys.gap(px(4.)).child(
+                    keys = keys.child(
                         thumb.when(lit > 0, |d| d.child(div().absolute().right(px(1.)).top(px(1.)).min_w(px(16.)).px(px(4.)).rounded(px(8.)).bg(ink).text_color(c(PAPER)).text_size(px(11.)).line_height(px(16.)).font_weight(FontWeight::BOLD).text_center().child(short(lit))))
                             .on_click(cx.listener(|t, _, _, cx| t.on_current(Op::Light, cx))),
                     )

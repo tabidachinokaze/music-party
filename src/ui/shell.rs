@@ -1744,6 +1744,13 @@ impl Shell {
         let i = if by > 0 || self.repeat == Repeat::Shuffle { next } else { (self.idx + self.queue.len() - 1) % self.queue.len() };
         self.play_at(i, cx)
     }
+    /// 下一首按钮：自己听时换歌，房间里是请求切歌
+    pub(super) fn onward(&mut self, cx: &mut Context<Self>) {
+        if self.mode == Mode::Solo { self.step(1, cx) } else { self.on_current(Op::Skip, cx) }
+    }
+    pub(super) fn onward_label(&self) -> &'static str {
+        if self.mode == Mode::Solo { tr("下一首") } else { tr("请求切歌") }
+    }
     pub fn to_room(&mut self, cx: &mut Context<Self>) {
         if self.mode == Mode::Solo {
             // 记住自己听到哪儿，离开房间后还能接上
