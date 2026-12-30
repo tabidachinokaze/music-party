@@ -8,6 +8,7 @@ use crate::core::{
     memo::{self, Heard},
     model::{Kind, Shared, Song},
     outside::{self, Owner},
+    startup::{self, Auto},
     room::Invite,
 };
 use gpui_kit::component::input::Textarea;
@@ -509,6 +510,8 @@ impl Shell {
         if self.api.offline || quiet() || std::env::var_os("MP_ACCOUNT").is_some() {
             return;
         }
+        startup::follow();
+        self.auto = startup::state();
         self.links = outside::owner();
         if self.prefs.links && matches!(self.links, Owner::Moved | Owner::Nobody) {
             outside::claim();
@@ -531,6 +534,43 @@ impl Shell {
             self.tell(if on { "没能登记，系统没有允许" } else { "没能撤销，请再试一次" }, cx)
         }
         cx.notify()
+    }
+    fn flip_auto(&mut self, cx: &mut Context<Self>) {
+        let on = self.auto != Auto::On;
+        if self.api.offline {
+            self.auto = if on { Auto::On } else { Auto::Off };
+            return cx.notify();
+        }
+        let done = startup::set(on);
+        self.auto = startup::state();
+        if !done || (self.auto == Auto::On) != on {
+            self.tell(if on { "没能打开，系统没有允许" } else { "没能关掉，请再试一次" }, cx)
+        }
+        cx.notify()
+    }
+    pub(super) fn auto_setting(&mut self, cx: &mut Context<Self>) -> Div {
+        let label = "开机自动启动";
+        let note = match self.auto {
+            Auto::Elsewhere => "现在启动的是另一个位置的本程序，勾上就换成这个。",
+            Auto::Blocked => "在系统的“启动应用”里被关掉了，勾上会重新打开。",
+            _ => "登录系统后直接收在托盘，不弹出窗口。",
+        };
+        div()
+            .child(
+                div()
+                    .id("set-auto")
+                    .role(Role::CheckBox)
+                    .aria_label(label)
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .h(px(44.))
+                    .cursor_pointer()
+                    .child(check(self.auto == Auto::On))
+                    .child(label)
+                    .on_click(cx.listener(|t, _, _, cx| t.flip_auto(cx))),
+            )
+            .child(sub(note).max_w(px(320.)))
     }
     pub(super) fn links_setting(&mut self, cx: &mut Context<Self>) -> Div {
         let label = "用本程序打开一起听邀请";

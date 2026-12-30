@@ -26,7 +26,7 @@ pub fn take() -> Option<String> {
 }
 
 type Key = isize;
-const USER: Key = 0x8000_0001u32 as i32 as isize;
+pub(super) const USER: Key = 0x8000_0001u32 as i32 as isize;
 const ALL: Key = 0x8000_0000u32 as i32 as isize;
 /// 接手前是谁在用，关掉时还给它
 const BEFORE: &str = "MusicPartyBefore";
@@ -42,14 +42,30 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 /// 一段文字和它的类型，`%变量%` 不展开
-fn read(root: Key, sub: &str, name: &str) -> Option<(String, u32)> {
+pub(super) fn read(root: Key, sub: &str, name: &str) -> Option<(String, u32)> {
     const TEXT_AS_IS: u32 = 0x1000_0006;
     let (sub, name, mut buf) = (wide(sub), wide(name), vec![0u16; 4096]);
     let (mut size, mut kind) = (buf.len() as u32 * 2, 0);
     let code = unsafe { RegGetValueW(root, sub.as_ptr(), name.as_ptr(), TEXT_AS_IS, &mut kind, buf.as_mut_ptr(), &mut size) };
     (code == 0).then(|| (String::from_utf16_lossy(&buf[..size as usize / 2]).trim_end_matches('\0').to_string(), kind))
 }
-fn write(sub: &str, name: &str, value: &str, kind: u32) -> bool {
+/// 二进制值的头一个字节
+pub(super) fn first_byte(sub: &str, name: &str) -> Option<u8> {
+    const BYTES: u32 = 0x8;
+    let (sub, name, mut buf) = (wide(sub), wide(name), [0u16; 32]);
+    let (mut size, mut kind) = (64, 0);
+    let code = unsafe { RegGetValueW(USER, sub.as_ptr(), name.as_ptr(), BYTES, &mut kind, buf.as_mut_ptr(), &mut size) };
+    (code == 0 && size > 0).then(|| buf[0] as u8)
+}
+#[cfg(test)]
+pub(super) fn write_bytes(sub: &str, name: &str, b: &[u8]) -> bool {
+    unsafe { RegSetKeyValueW(USER, wide(sub).as_ptr(), wide(name).as_ptr(), 3, b.as_ptr() as _, b.len() as u32) == 0 }
+}
+/// 删掉一个值，本来就没有也算成
+pub(super) fn drop_value(sub: &str, name: &str) -> bool {
+    matches!(unsafe { RegDeleteKeyValueW(USER, wide(sub).as_ptr(), wide(name).as_ptr()) }, 0 | 2)
+}
+pub(super) fn write(sub: &str, name: &str, value: &str, kind: u32) -> bool {
     let (sub, name, value) = (wide(sub), wide(name), wide(value));
     unsafe { RegSetKeyValueW(USER, sub.as_ptr(), name.as_ptr(), kind, value.as_ptr(), value.len() as u32 * 2) == 0 }
 }
@@ -64,7 +80,7 @@ pub enum Owner {
     Moved,
     Other,
 }
-fn program(command: &str) -> &str {
+pub(super) fn program(command: &str) -> &str {
     let c = command.trim();
     c.strip_prefix('"').and_then(|r| r.split_once('"')).map_or_else(|| c.split_whitespace().next().unwrap_or_default(), |r| r.0)
 }
@@ -110,6 +126,13 @@ fn claim_as(scheme: &str, exe: &str, ours: &str) -> bool {
 /// 撤销登记。现在已经不归本程序管的不动
 pub fn release() -> bool {
     release_as(SCHEME, OURS)
+}
+/// 卸载时用：只撤掉登记给这个文件的
+pub fn forget() {
+    let ours = read(USER, &key(SCHEME).0, "").zip(std::env::current_exe().ok()).is_some_and(|((c, _), exe)| program(&c).eq_ignore_ascii_case(&exe.to_string_lossy()));
+    if ours {
+        release();
+    }
 }
 fn release_as(scheme: &str, ours: &str) -> bool {
     let (command, k) = key(scheme);

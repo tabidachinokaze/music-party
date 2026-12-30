@@ -103,6 +103,7 @@ fn set_keys(hwnd: HWND, keys: Vec<(usize, Chord)>) {
 const CLICK: u32 = WM_APP + 1;
 const SHOW: u32 = WM_APP + 2;
 const WAKE: u32 = WM_APP + 3;
+const AGAIN: usize = 1;
 
 pub struct Desk {
     tx: Sender<Cmd>,
@@ -217,6 +218,9 @@ struct Parcel {
 }
 const INVITE: usize = 0x4d50_4c4b;
 
+pub fn running() -> bool {
+    unsafe { FindWindowW(&class(), PCWSTR::null()).is_ok() }
+}
 /// 已经开着一个时，把它叫到前面，有邀请就一起交给它
 pub fn wake_running(asked: Option<&str>) -> bool {
     unsafe {
@@ -257,7 +261,11 @@ fn run(main: isize, to: UnboundedSender<Act>, rx: Receiver<Cmd>, up: Sender<isiz
         let restarted = RegisterWindowMessageW(w!("TaskbarCreated"));
         let media = media(hwnd, to.clone()).ok();
         STATE.with(|s| *s.borrow_mut() = Some(State { main: HWND(main as _), to, rx, look: Look::default(), icon, media, restarted }));
-        if !put_icon(hwnd, NIM_ADD, None) {
+        // 刚登录系统时任务栏可能还没好，过一会儿再放
+        if put_icon(hwnd, NIM_ADD, None) {
+        } else if super::startup::in_tray() {
+            SetTimer(Some(hwnd), AGAIN, 2000, None);
+        } else {
             let _ = DestroyWindow(hwnd);
             return;
         }
@@ -455,6 +463,13 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             return LRESULT(1);
         }
         WAKE => drain(hwnd),
+        WM_TIMER if wp.0 == AGAIN => {
+            if put_icon(hwnd, NIM_ADD, None) || put_icon(hwnd, NIM_MODIFY, None) {
+                unsafe {
+                    let _ = KillTimer(Some(hwnd), AGAIN);
+                }
+            }
+        }
         WM_HOTKEY => {
             if let Some(k) = JOBS.get(wp.0) {
                 with(|s| s.to.send(k.act).ok());

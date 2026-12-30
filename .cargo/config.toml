@@ -1,0 +1,3 @@
+# 把 VC 运行库编进程序，没装过它的电脑也能打开
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

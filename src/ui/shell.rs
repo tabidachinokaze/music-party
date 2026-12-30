@@ -11,6 +11,7 @@ use crate::core::{
     matching::{Entry, Phase},
     model::*,
     room::{Invite, Pace, Peek, Pick, Room, Talk, Timeline, mentions},
+    startup,
 };
 use super::{
     browse::{Adding, Found, Seen},
@@ -356,6 +357,9 @@ pub struct Shell {
     pub tray: bool,
     /// 点网页上的邀请会打开谁
     pub(super) links: crate::core::outside::Owner,
+    pub(super) auto: startup::Auto,
+    /// 开机时直接收在托盘，窗口还没露过面
+    unseen: bool,
     pub(super) mini: super::mini::Held,
     pub(super) band: super::band::Held,
     /// 主窗口句柄
@@ -675,6 +679,8 @@ impl Shell {
             resume_at: 0,
             tray: prefs.tray,
             links: Default::default(),
+            auto: Default::default(),
+            unseen: startup::in_tray(),
             mini: super::mini::Held::new(prefs.mini_at),
             band: super::band::Held::new(prefs.band.clone()),
             home: hwnd(window).unwrap_or(0),
@@ -716,12 +722,23 @@ impl Shell {
             t.open_desk(window, cx)
         }
         t.check_links();
+        // 托盘没建成就没有别的入口，照常打开窗口
+        if t.unseen && t.desk.is_none() {
+            t.unseen = false;
+            window.activate_window()
+        }
         let me = cx.weak_entity();
         window.on_window_should_close(cx, move |_, cx| me.update(cx, |t, cx| t.closing(cx)).unwrap_or(true));
         if !demo {
             std::thread::spawn(api::trim_cache);
         }
-        if t.acc.is_some() { t.boot(cx) } else { t.start_login(cx) }
+        match (t.acc.is_some(), t.unseen) {
+            (true, false) => t.boot(cx),
+            (true, true) => t.boot_later(cx),
+            (false, false) => t.start_login(cx),
+            // 没人看着时不去取二维码，打开窗口再取
+            (false, true) => {}
+        }
         t.ticker(window, cx);
         if t.band.set.on { t.open_band(cx) }
         if demo {
@@ -1095,6 +1112,25 @@ impl Shell {
         None
     }
 
+    /// 刚开机网络常常还没好：先隔几秒试一次，通了再读其余的，不弹错误
+    fn boot_later(&mut self, cx: &mut Context<Self>) {
+        let a = self.api.clone();
+        let wait = async move {
+            for n in 0u64.. {
+                if !matches!(a.account().await, Err(Error::Unknown(_))) { break }
+                let _ = api::runtime().spawn(async move { tokio::time::sleep(Duration::from_secs((3 << n.min(4)).min(30))).await }).await;
+            }
+        };
+        self.run(cx, wait, |t, _, cx| t.boot(cx))
+    }
+    /// 收在托盘启动的，窗口第一次露面
+    fn appear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.unseen) {
+            window.activate_window();
+            if self.acc.is_none() { self.start_login(cx) }
+        }
+    }
+
     fn boot(&mut self, cx: &mut Context<Self>) {
         let a = self.api.clone();
         self.load(cx, async move { a.account().await }, |t, (_, name, avatar), _| {
@@ -1315,7 +1351,10 @@ impl Shell {
             Act::Mini => self.open_mini(cx),
             Act::Words => self.flip_band(cx),
             Act::Lock => self.lock_band(cx),
-            Act::Home => self.shut_mini(cx),
+            Act::Home => {
+                self.appear(window, cx);
+                self.shut_mini(cx)
+            }
             Act::Asked => self.answer(window, cx),
             Act::Quit => {
                 self.abandon_entry();
@@ -1379,6 +1418,7 @@ impl Shell {
         }
         self.show_look();
         let active = window.is_window_active();
+        if active { self.appear(window, cx) }
         if active && !self.active && self.page == Page::Messages {
             // 回到窗口前，补看这期间的私信
             self.load_chats(cx)

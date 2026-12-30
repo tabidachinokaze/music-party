@@ -1,9 +1,19 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use gpui_kit::{prelude::*, *};
-use music_party::core::{desk, outside};
+use music_party::core::{desk, outside, startup};
 use music_party::ui::{MatchCancellations, shell::Shell};
 
 fn main() {
+    // 卸载程序来叫的：撤掉自启和邀请链接的登记
+    if std::env::args().any(|a| a == "--forget") {
+        startup::forget();
+        return outside::forget();
+    }
+    // 开机时自己启动的不弹窗口；已经开着就不用管
+    let tray = startup::in_tray();
+    if tray && desk::running() {
+        return;
+    }
     // 已经开着（可能收在托盘里）就把它叫出来，不再开第二个
     let test = std::env::var_os("MP_SILENT").is_some() || std::env::var_os("MP_DEMO").is_some();
     let asked = outside::given(std::env::args().skip(1));
@@ -23,6 +33,8 @@ fn main() {
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(360.), px(600. + music_party::ui::look::TOP))),
+                show: !tray,
+                focus: !tray,
                 titlebar: Some(TitlebarOptions { title: Some("一起听".into()), appears_transparent: true, ..Default::default() }),
                 ..Default::default()
             },
@@ -42,7 +54,7 @@ fn main() {
             }
         })
         .detach();
-        cx.activate(true);
+        if !tray { cx.activate(true) }
     });
     cancellations.finish(std::time::Duration::from_secs(3));
 }

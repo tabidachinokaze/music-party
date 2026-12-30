@@ -16,6 +16,14 @@
 
 程序在 `target/release/music-party.exe`。依赖缓存放在项目内的 `.cargo-home`，不占用 C 盘。
 
+## 打安装包
+
+```powershell
+./tools/pack.ps1          # 编正式版并打包，已经编好的加 -Skip
+```
+
+得到 `dist/music-party-<版本>-setup.exe`。需要先装 [Inno Setup 7](https://jrsoftware.org/isinfo.php)。
+
 ## 检查
 
 ```powershell
