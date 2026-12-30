@@ -102,74 +102,6 @@ fn parse_words(raw: &str) -> Option<Line> {
     line.words.retain(|w| !w.part.is_empty());
     (!line.words.is_empty()).then_some(line)
 }
-/// 丢掉的多是简体字库里没有的日文字形。一行一个字：字、读音、前面要是什么、后面要是什么、译文里要有哪个字。
-/// 空的不作要求；最后一项为空，是单看前后就够确定的
-type Clue = (char, &'static str, &'static [&'static str], &'static [&'static str], &'static str);
-#[rustfmt::skip]
-const CLUES: &[Clue] = &[
-    ('顔', "ga o", &["笑"], &[], ""), ('顔', "ga o", &["横", "素"], &[], ""), ('顔', "ka o", &[], &[], "脸颜"),
-    ('戻', "mo do", &["取り"], &["さ", "し", "す", "せ", "そ"], ""), ('戻', "mo do", &[], &["さ", "し", "す", "せ", "ら", "り", "る", "れ", "ろ", "っ"], "回返"),
-    ('処', "", &["何"], &["か", "へ", "に", "で", "ま", "も", "だ"], ""),
-    ('変', "ka", &["さに"], &["わ"], ""), ('変', "ka", &[], &["わ", "え"], "变改"),
-    ('伝', "tsu ta", &[], &["わ", "え"], "传"), ('涙', "na mi da", &[], &[], "泪"), ('桜', "sa ku ra", &[], &[], "樱"), ('黒', "ku ro", &[], &[], "黑"),
-    ('続', "tsu zu", &[], &["か", "き", "く", "け", "い"], "继续持"), ('歩', "a ru", &[], &["か", "き", "く", "け", "こ", "い"], "走步"),
-    ('覚', "o bo", &[], &["え"], "记"), ('覚', "sa", &[], &["め"], "醒"), ('壊', "ko wa", &[], &["さ", "し", "す", "せ", "れ"], "坏毁"),
-    ('焼', "ya", &[], &["か", "き", "く", "け", "い"], "烧灼"), ('咲', "sa", &[], &["か", "き", "く", "け", "い"], "绽盛"), ('砕', "ku da", &[], &["か", "き", "く", "け", "い"], "碎"),
-    ('繋', "tsu na", &[], &["が", "ぎ", "ぐ", "げ", "い"], "连系牵"), ('揺', "yu", &[], &["ら", "り", "る", "れ"], "摇"), ('渇', "ka wa", &[], &["か", "き", "く", "い"], "渴"),
-    ('帰', "ka e", &[], &["ら", "り", "る", "れ", "ろ", "っ"], "归回"), ('満', "mi", &[], &["た", "ち", "つ"], "满"), ('呪', "no ro", &[], &["い", "わ", "う"], "咒"),
-];
-/// 存坏的歌词里常混进来的简体字，日文都不用左边这种写法
-#[rustfmt::skip]
-const PLAIN: &[(char, char)] = &[('记', '記'), ('嗫', '囁'), ('访', '訪'), ('还', '還'), ('侧', '側'), ('场', '場'), ('优', '優'), ('爱', '愛'), ('见', '見'), ('时', '時'), ('间', '間'), ('风', '風'), ('谁', '誰'), ('远', '遠'), ('离', '離'), ('飞', '飛'), ('伤', '傷'), ('颜', '顔'), ('怀', '懐'), ('过', '過'), ('话', '話'), ('语', '語'), ('诗', '詩'), ('认', '認'), ('爷', '爺'), ('绊', '絆'), ('约', '約'), ('终', '終'), ('结', '結'), ('红', '紅'), ('绿', '緑'), ('开', '開'), ('闭', '閉'), ('闻', '聞'), ('门', '門'), ('东', '東'), ('车', '車'), ('鸟', '鳥'), ('馆', '館'), ('岁', '歳'), ('忆', '憶'), ('应', '応')];
-/// 按前后的假名和译文推断坏字，只有一个字说得通才补，罗马音跟着补。只管有假名的句子
-pub fn guess(lines: &mut [Line]) {
-    if !broken(lines) {
-        return;
-    }
-    for l in lines.iter_mut().filter(|l| l.text.chars().any(|c| matches!(c, '\u{3041}'..='\u{30FF}'))) {
-        l.text = l.text.chars().map(|c| PLAIN.iter().find(|p| p.0 == c).map_or(c, |p| p.1)).collect();
-        if !l.text.contains(LOST) {
-            continue;
-        }
-        let (mut out, mut says) = (String::new(), vec![]);
-        for (i, c) in l.text.char_indices() {
-            if c != LOST {
-                out.push(c);
-                continue;
-            }
-            let after = &l.text[i + c.len_utf8()..];
-            let fits = |x: &&Clue| (x.2.is_empty() || x.2.iter().any(|b| out.ends_with(b))) && (x.3.is_empty() || x.3.iter().any(|a| after.starts_with(a)));
-            let sure = CLUES.iter().filter(fits).find(|x| x.4.is_empty());
-            // 连着丢了两个字的，前后都靠不住
-            let hinted: Vec<_> = CLUES.iter().filter(fits).filter(|x| !x.4.is_empty() && x.4.chars().any(|h| l.tr.contains(h))).collect();
-            let one = sure.or_else(|| hinted.first().copied().filter(|a| hinted.iter().all(|b| b.0 == a.0))).filter(|_| !after.starts_with(LOST) && !out.ends_with(LOST));
-            out.push(one.map_or(LOST, |x| x.0));
-            says.push(one.map_or("", |x| x.1))
-        }
-        l.text = out;
-        // 罗马音里也丢了同样多的，一个对一个
-        if l.ro.matches(LOST).count() == says.len() {
-            let mut says = says.into_iter();
-            let mut ro = String::new();
-            for c in l.ro.chars() {
-                match (c == LOST).then(|| says.next().unwrap_or("")) {
-                    None => ro.push(c),
-                    Some("") => ro.push(c),
-                    Some(s) => ro.push_str(&format!(" {s} ")),
-                }
-            }
-            l.ro = ro.split_whitespace().collect::<Vec<_>>().join(" ")
-        }
-    }
-}
-/// 还补不上的写成空格子，看得出缺一个字
-pub fn blank(lines: &mut [Line]) {
-    for l in lines {
-        for s in [&mut l.text, &mut l.tr, &mut l.ro] {
-            if s.contains(LOST) { *s = s.replace(LOST, "□") }
-        }
-    }
-}
 /// 逐字歌词。开头的作词、作曲是单独的 JSON 行，照样留下
 pub fn parse_yrc(src: &str) -> Vec<Line> {
     let mut out: Vec<_> = src
@@ -208,34 +140,6 @@ pub fn romaji(lines: &mut [Line], yro: &str, ro: &str) {
     pair(lines, all, |l, s| l.ro = if plain(&s) == plain(&l.text) { String::new() } else { s.split_whitespace().collect::<Vec<_>>().join(" ") })
 }
 
-/// 网易云自己存坏了的字，存成了这个，原来是什么已经没有了
-const LOST: char = '\u{FFFD}';
-pub fn broken(lines: &[Line]) -> bool {
-    lines.iter().any(|l| l.text.contains(LOST))
-}
-/// 用同一首歌别的版本补坏字：整句的假名、字母、标点都一样，汉字只差一点，才照着换
-pub fn mend(lines: &mut [Line], other: &[Line]) {
-    let han = |c: char| matches!(c, '\u{3400}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}');
-    let bare = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<Vec<_>>();
-    let near = |a: &[char], b: &[char]| {
-        let (mut same, mut off) = (0, 0);
-        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| {
-            if *x == LOST { return *y != LOST }
-            if x == y { same += 1; return true }
-            // 同时丢了字形的常常还有几个换成了简体
-            off += 1;
-            han(*x) && han(*y)
-        }) && same >= 2 && off * 3 <= same
-    };
-    for l in lines.iter_mut().filter(|l| l.text.contains(LOST)) {
-        let a = bare(&l.text);
-        let Some(b) = other.iter().map(|o| bare(&o.text)).find(|b| near(&a, b)) else { continue };
-        // 只换字，空格和逐字的位置不动；都是三个字节，长度不变
-        let mut b = b.into_iter();
-        let new: String = l.text.chars().map(|c| if c.is_whitespace() { c } else { b.next().unwrap_or(c) }).collect();
-        if new.len() == l.text.len() { l.text = new }
-    }
-}
 pub fn merge(lrc: &str, tr: &str) -> Vec<Line> {
     let mut lines = parse_lrc(lrc);
     translate(&mut lines, tr);
@@ -289,37 +193,6 @@ mod tests {
         romaji(&mut l, "[1000,500](1000,200,0)a(1200,300,0)b", "[00:01]x");
         assert_eq!(l[0].ro, "ab");
     }
-    #[test]
-    fn mends_lost_characters_only_from_the_same_line() {
-        let good = merge("[00:09]空が変わるよ 優しい\n[00:11]海が変わるよ 優しい", "");
-        let mut l = merge("[00:01]空が\u{FFFD}わるよ  优しい\n[00:02]山は\u{FFFD}わる", "");
-        assert!(broken(&l));
-        mend(&mut l, &good);
-        assert_eq!((l[0].text.as_str(), l[1].text.as_str()), ("空が変わるよ  優しい", "山は\u{FFFD}わる"));
-        // 逐字的位置还对得上
-        let mut w = merge_words("[1000,900](1000,300,0)空が(1300,300,0)\u{FFFD}わる(1600,300,0)よ", "", "", "");
-        mend(&mut w, &merge("[00:05]空が変わるよ", ""));
-        assert_eq!(&w[0].text[w[0].words[1].part.clone()], "変わる");
-        // 旧版本自己也坏的不用
-        mend(&mut l, &merge("[00:02]山は\u{FFFD}わる", ""));
-        assert!(broken(&l));
-    }
-
-    #[test]
-    fn guesses_only_when_one_character_fits() {
-        let mut l = merge("[00:01]キミが\u{FFFD}を忘れるなら\n[00:02]想いが\u{FFFD}わるなら\n[00:03]キミの笑\u{FFFD}が取り\u{FFFD}せる\n[00:04]\u{FFFD}る\n[00:05]眼\u{FFFD}", "[00:01]忘了眼泪\n[00:02]还会相遇\n[00:04]回去\n[00:05]泪");
-        romaji(&mut l, "", "[00:01]ki mi ga \u{FFFD} wo\n[00:03]e \u{FFFD} ga to ri \u{FFFD}se ru");
-        guess(&mut l);
-        // 说不准是变还是传、是归还是返的不补；没有假名的不管
-        assert_eq!(l.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["キミが涙を忘れるなら", "想いが\u{FFFD}わるなら", "キミの笑顔が取り戻せる", "\u{FFFD}る", "眼\u{FFFD}"]);
-        assert_eq!((l[0].ro.as_str(), l[2].ro.as_str()), ("ki mi ga na mi da wo", "e ga o ga to ri mo do se ru"));
-        let mut m = merge("[00:01]优しい\u{FFFD}\n[00:02]优しい\n[00:03]优", "");
-        guess(&mut m);
-        assert_eq!((m[1].text.as_str(), m[2].text.as_str()), ("優しい", "优"));
-        blank(&mut l);
-        assert!(!broken(&l) && l[1].text.contains('□'));
-    }
-
     #[test]
     fn sung_moves_through_a_line() {
         let l = merge_words(YRC, "", "", "");

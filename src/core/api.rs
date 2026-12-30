@@ -778,15 +778,6 @@ impl Api {
     pub async fn like(&self, id: u64, on: bool) -> Res<()> {
         self.call("/api/radio/like", json!({"trackId": id, "like": on, "alg": "itembased", "time": "3"})).await.map(drop)
     }
-    /// 各份歌词的原文，自检用
-    pub async fn lyric_raw(&self, id: u64) -> Res<Vec<(&'static str, String)>> {
-        let ask = json!({"id": id, "cp": false, "tv": 0, "lv": 0, "rv": 0, "kv": 0, "yv": 0, "ytv": 0, "yrv": 0});
-        let new = self.call("/api/song/lyric/v1", ask).await?;
-        let old = self.call("/api/song/lyric", json!({"id": id, "lv": -1, "tv": -1, "rv": -1, "kv": -1})).await?;
-        let mut out: Vec<_> = ["yrc", "lrc", "tlyric", "ytlrc", "romalrc", "yromalrc"].into_iter().map(|k| (k, text(&new[k]["lyric"]))).collect();
-        out.push(("旧接口 lrc", text(&old["lrc"]["lyric"])));
-        Ok(out)
-    }
     /// 先取带逐字时间的新接口，不成再用旧接口
     pub async fn lyric(&self, id: u64) -> Res<Vec<super::lyric::Line>> {
         let ask = json!({"id": id, "cp": false, "tv": 0, "lv": 0, "rv": 0, "kv": 0, "yv": 0, "ytv": 0, "yrv": 0});
@@ -804,28 +795,6 @@ impl Api {
         let mut out = super::lyric::merge(&text(&v["lrc"]["lyric"]), &text(&v["tlyric"]["lyric"]));
         super::lyric::romaji(&mut out, "", &text(&v["romalrc"]["lyric"]));
         Ok(out)
-    }
-    /// 有些日文歌词网易云自己就存坏了，先找同名的别的版本补，再按前后文和译文推断，都不行的写成空格子
-    pub async fn mend_lyric(&self, song: &Song, mut lines: Vec<super::lyric::Line>) -> Vec<super::lyric::Line> {
-        // 去掉“(Live)”这类后缀再比
-        let key = |s: &str| s.split(['(', '（', '[']).next().unwrap_or(s).chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
-        let who = song.singers().first().map(|a| a.0.clone()).unwrap_or_default();
-        let hits = self.search_songs(&format!("{} {who}", song.name)).await.unwrap_or_default();
-        let mut hits: Vec<_> = hits.into_iter().filter(|s| s.id != song.id && key(&s.name) == key(&song.name)).collect();
-        hits.sort_by_key(|s| !s.singers().iter().any(|a| a.0 == who));
-        for s in hits.into_iter().take(5) {
-            match self.lyric(s.id).await {
-                Ok(other) => super::lyric::mend(&mut lines, &other),
-                Err(Error::Login | Error::Risk(_)) => break,
-                Err(_) => {}
-            }
-            if !super::lyric::broken(&lines) {
-                break;
-            }
-        }
-        super::lyric::guess(&mut lines);
-        super::lyric::blank(&mut lines);
-        lines
     }
     /// 音源地址。顺序与用户的 Electron 版一致：先用 SDK 的默认方式取新接口，报错再退到旧接口。
     /// 没有权限时返回说明，不找第三方音源。遇到风险提示且用户没有同意继续时，不再试旧接口。

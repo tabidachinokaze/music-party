@@ -338,8 +338,6 @@ pub struct Shell {
     pub(super) extra_for: u64,
     pub translate: bool,
     pub romaji: bool,
-    /// 补过坏字的歌词，同一首再放时不用再找一遍
-    pub mended: std::collections::HashMap<u64, Vec<Line>>,
     pub level: &'static str,
     /// 当前歌已交给播放线程；没有时从 resume_at 开始放
     pub(super) ready: bool,
@@ -651,7 +649,6 @@ impl Shell {
             extra_for: 0,
             translate: prefs.translate,
             romaji: prefs.romaji,
-            mended: Default::default(),
             level: LEVELS.into_iter().find(|l| *l == prefs.level).unwrap_or("exhigh"),
             ready: false,
             resume_at: 0,
@@ -1426,27 +1423,12 @@ impl Shell {
             self.lines_for = song.id;
             self.lines.clear();
             self.peek = None;
-            let (a, id, one) = (self.api.clone(), song.id, song.clone());
-            if let Some(l) = self.mended.get(&id) {
-                self.lines = l.clone()
-            } else {
-                self.run(cx, async move { a.lyric(id).await }, move |t, r, cx| {
-                    if t.lines_for != id {
-                        return;
-                    }
-                    t.lines = r.unwrap_or_default();
-                    if lyric::broken(&t.lines) {
-                        let (a, old) = (t.api.clone(), t.lines.clone());
-                        // 找别的版本要几秒，先把能推断的补上
-                        lyric::guess(&mut t.lines);
-                        lyric::blank(&mut t.lines);
-                        t.run(cx, async move { a.mend_lyric(&one, old).await }, move |t, l, _| {
-                            if t.lines_for == id { t.lines = l.clone() }
-                            t.mended.insert(id, l);
-                        })
-                    }
-                });
-            }
+            let (a, id) = (self.api.clone(), song.id);
+            self.run(cx, async move { a.lyric(id).await }, move |t, r, _| {
+                if t.lines_for == id {
+                    t.lines = r.unwrap_or_default()
+                }
+            });
         }
         if self.page == Page::Player {
             self.load_extra(cx)
