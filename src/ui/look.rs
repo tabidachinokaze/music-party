@@ -116,7 +116,8 @@ pub(super) fn bar(deep: bool, window: &Window, cx: &mut Context<Shell>) -> Div {
         // 能点的地方连成一片，关闭一直到窗口最角上；圆底只在悬停时出现
         div().id(id).group(id).role(Role::Button).aria_label(label).occlude().flex().flex_none().items_center().justify_center().w(px(if shut { 48. } else { 42. })).when(shut, |d| d.pr(px(6.))).h(px(BAR)).window_control_area(area).on_mouse_down(MouseButton::Left, |_, w, cx| {
             w.prevent_default();
-            cx.stop_propagation()
+            // Windows 的按钮由系统处理，这里拦下来系统就收不到按下了
+            if BY_HAND { cx.stop_propagation() }
         }).when(BY_HAND, |d| d.on_click(cx.listener(move |t, _, w, cx| match area {
             WindowControlArea::Min => w.minimize_window(),
             WindowControlArea::Max => w.zoom_window(),
