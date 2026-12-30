@@ -240,6 +240,7 @@ pub struct Shell {
     pub room_song: Option<Song>,
     pub talks: Vec<Talk>,
     pub past: super::past::Past,
+    pub dms: super::dms::Dms,
     pub tab: Tab,
     pub side: Side,
     pub drawer: bool,
@@ -279,7 +280,7 @@ pub struct Shell {
     pub(super) notice_on: bool,
     news_at: Option<Instant>,
     /// 读过一次私信列表后，新增的未读才提醒
-    chats_known: bool,
+    pub(super) chats_known: bool,
     /// 已看过的聊天时间，之后的 @ 才提醒
     talked: Option<u64>,
     /// 开房时允许陌生人匹配进来；每次开房后恢复为不允许
@@ -578,6 +579,7 @@ impl Shell {
             room_song: None,
             talks: vec![],
             past: Default::default(),
+            dms: Default::default(),
             tab: Tab::Queue,
             side: Side::Next,
             drawer: false,
@@ -803,6 +805,14 @@ impl Shell {
                             t.go(Page::Messages, cx);
                             if let Some(c) = t.chats.first().cloned() { t.open_chat(c, cx) }
                         }
+                        "officials" => {
+                            t.go(Page::Messages, cx);
+                            t.dms.official = true
+                        }
+                        "official" => {
+                            t.go(Page::Messages, cx);
+                            if let Some(c) = t.chats.iter().find(|c| c.official.is_some()).cloned() { t.open_chat(c, cx) }
+                        }
                         "settings" => t.go(Page::Settings, cx),
                         "login" => {
                             t.go(Page::Login, cx);
@@ -850,6 +860,14 @@ impl Shell {
                             t.dialog = Some(Dialog::NewList)
                         }
                         "drop" => t.dialog = Some(Dialog::DropList),
+                        #[cfg(feature = "shot")]
+                        "long-dms" => {
+                            crate::core::api::LONG.store(true, std::sync::atomic::Ordering::Relaxed);
+                            t.go(Page::Messages, cx);
+                            (t.chats, t.chats_known, t.dms) = Default::default();
+                            t.load_chats(cx);
+                            t.open_chat(Chat { uid: 1103, who: "阿禾".into(), ..Default::default() }, cx)
+                        }
                         #[cfg(feature = "shot")]
                         "long-room" => {
                             crate::core::api::LONG.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -938,7 +956,7 @@ impl Shell {
     }
 
     /// 只读加载：失败时提示一次
-    fn load<T: 'static>(&self, cx: &mut Context<Self>, fut: impl Future<Output = Res<T>> + 'static, done: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static) {
+    pub(super) fn load<T: 'static>(&self, cx: &mut Context<Self>, fut: impl Future<Output = Res<T>> + 'static, done: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static) {
         self.run(cx, fut, |t, r, cx| match r {
             Ok(v) => done(t, v, cx),
             Err(e) => t.fail(e, cx),
@@ -1113,7 +1131,7 @@ impl Shell {
     }
 
     /// 提醒：窗口在前台时在程序里说一句，否则用系统通知
-    fn alert(&mut self, words: String, to: Go, cx: &mut Context<Self>) {
+    pub(super) fn alert(&mut self, words: String, to: Go, cx: &mut Context<Self>) {
         if !self.notify {
             return;
         }
@@ -2275,41 +2293,6 @@ impl Shell {
 
     // —— 私信 ——
 
-    pub fn load_chats(&mut self, cx: &mut Context<Self>) {
-        let a = self.api.clone();
-        self.run(cx, async move { a.chats().await }, |t, r, cx| {
-            if let Ok(c) = r {
-                let old = std::mem::replace(&mut t.chats, c);
-                if std::mem::replace(&mut t.chats_known, true) {
-                    let new = t.chats.iter().find(|c| c.unread > old.iter().find(|o| o.uid == c.uid).map_or(0, |o| o.unread)).cloned();
-                    if let Some(c) = new {
-                        t.alert(format!("{}：{}", c.who, c.last.chars().take(60).collect::<String>()), Go::Chat(c.uid), cx)
-                    }
-                }
-            }
-            // 正开着的这个人又来了消息
-            if t.active && t.page == Page::Messages && t.peer.as_ref().is_some_and(|p| t.chats.iter().any(|c| c.uid == p.uid && c.unread > 0)) {
-                t.load_history(cx)
-            }
-        })
-    }
-    pub fn open_chat(&mut self, c: Chat, cx: &mut Context<Self>) {
-        self.history.clear();
-        self.peer = Some(c);
-        self.load_history(cx);
-        cx.notify()
-    }
-    pub(super) fn load_history(&mut self, cx: &mut Context<Self>) {
-        let Some(uid) = self.peer.as_ref().map(|p| p.uid) else { return };
-        let a = self.api.clone();
-        self.load(cx, async move { a.history(uid).await }, move |t, h, cx| {
-            if t.peer.as_ref().is_some_and(|p| p.uid == uid) {
-                t.history = h;
-                t.dm_scroll.scroll_to_bottom();
-                t.mark_read(uid, cx)
-            }
-        })
-    }
     pub fn send_dm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(uid) = self.peer.as_ref().map(|p| p.uid) else { return };
         self.dm.update(cx, |s, cx| s.focus(window, cx));
@@ -2354,7 +2337,7 @@ impl Shell {
     // —— 账号 ——
 
     /// 内容真的显示出来后才清未读
-    fn mark_read(&mut self, uid: u64, cx: &mut Context<Self>) {
+    pub(super) fn mark_read(&mut self, uid: u64, cx: &mut Context<Self>) {
         if !self.active || !self.chats.iter().any(|c| c.uid == uid && c.unread > 0) || !self.busy.insert(format!("read{uid}")) {
             return;
         }
@@ -2401,7 +2384,7 @@ impl Shell {
         (self.seeds, self.seed_at, self.seed_busy, self.stickers) = Default::default();
         self.rematch = None;
         self.drop_media(cx);
-        (self.chats_known, self.told_at) = (false, None);
+        (self.chats_known, self.told_at, self.dms) = (false, None, Default::default());
         self.likes.clear();
         (self.who, self.me_info, self.love, self.unfollow, self.booted) = Default::default();
         (self.picks, self.ask, self.sel) = Default::default();

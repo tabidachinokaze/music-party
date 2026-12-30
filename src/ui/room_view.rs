@@ -686,7 +686,7 @@ impl Shell {
             }
             Dialog::Invite => {
                 let mut list = div().id("friends").max_h(px(300.)).overflow_y_scroll().flex().flex_col().gap(px(10.));
-                let chats: Vec<_> = self.chats.iter().take(20).cloned().collect();
+                let chats: Vec<_> = self.chats.iter().filter(|c| c.official.is_none()).take(20).cloned().collect();
                 if chats.is_empty() {
                     list = list.child(sub("最近没有私信往来，可以复制链接发给朋友。"));
                 }

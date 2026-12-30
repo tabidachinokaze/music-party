@@ -6,7 +6,7 @@ use gpui_kit::{prelude::*, *};
 use std::ops::Range;
 
 /// 聊天的高度不一，翻出来的每条都要画，多了会变慢
-const MOST: usize = 400;
+pub(super) const MOST: usize = 400;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Book {
@@ -36,7 +36,7 @@ pub struct Past {
 
 /// 刚取到的最近一批接上以前翻出来的，都是新的在前。
 /// 两边一条也对不上，说明中间缺了一段，只留新的，返回 false
-fn join<T: Clone>(fresh: Vec<T>, old: &[T], same: impl Fn(&T, &T) -> bool) -> (Vec<T>, bool) {
+pub(super) fn join<T: Clone>(fresh: Vec<T>, old: &[T], same: impl Fn(&T, &T) -> bool) -> (Vec<T>, bool) {
     let Some(last) = old.iter().rposition(|o| fresh.iter().any(|f| same(f, o))) else { return (fresh, false) };
     let mut out = fresh;
     out.extend_from_slice(&old[last + 1..]);
@@ -174,18 +174,22 @@ impl Shell {
     }
     /// 聊天最前面：快翻到时自己取更早的。总在，高度可以是 0
     pub(super) fn talks_head(&self, cx: &mut Context<Self>) -> Div {
+        self.older_line("talks-more", self.leaf_end(Book::Talks), 12., |t, cx| t.older(Book::Talks, cx), cx)
+    }
+    /// 到头时抵掉下面 `gap` 的间距
+    pub(super) fn older_line(&self, id: &'static str, end: End, gap: f32, go: fn(&mut Self, &mut Context<Self>), cx: &mut Context<Self>) -> Div {
         let line = div().relative().flex().flex_none().items_center().justify_center();
-        match self.leaf_end(Book::Talks) {
-            End::Done => line.mb(px(-12.)),
+        match end {
+            End::Done => line.mb(px(-gap)),
             End::Busy => line.h(px(32.)).child(tiny("正在取更早的…")),
-            End::Bad => line.h(px(32.)).child(txt("talks-more", "没有取到，再试一次").h(px(32.)).text_size(px(12.)).on_click(cx.listener(|t, _, _, cx| t.older(Book::Talks, cx)))),
+            End::Bad => line.h(px(32.)).child(txt(id, "没有取到，再试一次").h(px(32.)).text_size(px(12.)).on_click(cx.listener(move |t, _, _, cx| go(t, cx)))),
             End::More => {
                 let me = cx.weak_entity();
                 let watch = canvas(
                     move |b, w, _| {
                         if b.bottom() > w.content_mask().bounds.top() - gpui_kit::px(300.) {
                             w.on_next_frame(move |_, cx| {
-                                me.update(cx, |t, cx| t.older(Book::Talks, cx)).ok();
+                                me.update(cx, |t, cx| go(t, cx)).ok();
                             })
                         }
                     },

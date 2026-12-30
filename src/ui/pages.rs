@@ -1,7 +1,7 @@
 //! 其余页面与总渲染。
-use super::{browse::TABS, ease::{End, LYRIC}, handy::Origin, look, roam::gap, room_view::bubble, shell::*, widgets::*};
+use super::{browse::TABS, ease::{End, LYRIC}, handy::Origin, look, roam::gap, shell::*, widgets::*};
 use super::widgets::px;
-use crate::core::model::{Kind, Media, Playlist, Song, clock};
+use crate::core::model::{Kind, Playlist, Song, clock};
 use gpui_kit::component::slider::Slider;
 use gpui_kit::{prelude::*, *};
 use std::{collections::BTreeSet, sync::Arc};
@@ -648,69 +648,6 @@ impl Shell {
             }
         }
         div().size_full().flex().flex_col().gap(px(6.)).child(head).child(list).into_any_element()
-    }
-
-    fn messages(&mut self, fit: Fit, cx: &mut Context<Self>) -> AnyElement {
-        let phone = fit.phone();
-        let w = if phone { fit.inner } else if fit.full() { 280. } else if fit.two() { 220. } else { 250. };
-        let mut out = div().size_full().px(px(fit.pad)).pt(px(if phone { 16. } else { 28. })).pb(px(if phone { 144. } else { 120. })).flex().gap(px(if fit.full() { 56. } else { 44. }));
-        if !phone || self.peer.is_none() {
-            let mut list = div().id("chats").flex_1().min_h_0().overflow_y_scroll().px(px(10.)).mx(px(-10.));
-            if self.chats.is_empty() {
-                list = list.child(sub("还没有私信"));
-            }
-            for (i, m) in self.chats.clone().into_iter().enumerate() {
-                let on = self.peer.as_ref().is_some_and(|p| p.uid == m.uid);
-                let face = self.face(&m.avatar, &m.who, 40., cx);
-                let mut r = row(("chat", i)).min_h(px(60.)).px(px(10.)).mx(px(-10.)).rounded(px(18.)).cursor_pointer().when(on, |d| d.bg(sf(0.6))).child(face).child(pair(m.who.clone(), m.last.clone()));
-                if m.unread > 0 && !on {
-                    r = r.child(div().flex_none().min_w(px(20.)).px(px(6.)).rounded_full().bg(c(LAMP)).text_color(c(LAMP_INK)).text_size(px(12.)).line_height(px(18.)).text_center().child(m.unread.to_string()));
-                }
-                list = list.child(r.on_click(cx.listener(move |t, _, _, cx| t.open_chat(m.clone(), cx))));
-            }
-            out = out.child(div().w(px(w)).flex_none().h_full().flex().flex_col().gap(px(10.)).child(top().child(h1("私信"))).child(list));
-        }
-        if let Some(p) = self.peer.clone() {
-            let mut list = div().id("thread").size_full().overflow_y_scroll().track_scroll(&self.dm_scroll).flex().flex_col().gap(px(10.)).child(div().flex_1());
-            for (i, m) in self.history.clone().into_iter().enumerate() {
-                let item = div().flex().flex_none().flex_col().gap(px(4.)).map(|d| if m.mine { d.items_end() } else { d.items_start() });
-                let card = m.shared.as_ref().map(|s| self.shared_card(i, s, cx));
-                let room = if m.mine { None } else { self.invite_line(i, &m.text, cx) };
-                let media = match &m.media {
-                    Some(Media::Pic(s)) => Some(self.chat_pic(("dm-pic", i), s, Self::in_sight(&self.dm_scroll, i + 1), cx)),
-                    Some(Media::Voice { url, secs }) => Some(self.voice_bubble(i, m.id, url, *secs, m.mine, Self::in_sight(&self.dm_scroll, i + 1), cx)),
-                    None => None,
-                };
-                list = list.child(item.children(card).children(media).when(!m.text.is_empty(), |d| d.child(bubble(m.text.clone(), m.mine))).children(room));
-            }
-            let latest = (super::past::below(&self.dm_scroll) > 240. * look::zoom()).then(|| super::roam::afloat(super::roam::down_btn(self.dm_scroll.clone(), false, cx)));
-            let faces = if self.smiling { Some(self.faces(false, cx).when(!phone, |d| d.max_w(px(380.)))) } else { None };
-            let mut head = top();
-            if phone {
-                head = head.child(tint(ic("dm-back", "back", "返回私信列表", c(INK))).on_click(cx.listener(|t, _, _, cx| {
-                    t.peer = None;
-                    cx.notify()
-                })));
-            }
-            let face = self.face(&p.avatar, &p.who, 36., cx);
-            let q = p.clone();
-            head = head.child(div().flex_1().min_w_0().flex().child(
-                div().id("dm-who").role(Role::Button).aria_label(format!("打开{}的主页", p.who)).min_w_0().flex().items_center().gap(px(12.)).cursor_pointer().hover(|s| s.opacity(0.8)).child(face).child(h2(p.who.clone())).on_click(cx.listener(move |t, _, _, cx| t.open_user(q.uid, &q.who, &q.avatar, cx))),
-            ));
-            if self.room.is_some() {
-                let sent = self.busy.contains(&format!("inv{}", p.uid));
-                let q = p.clone();
-                head = head.child(btn("dm-inv", if sent { "已邀请" } else { "邀请来听" }, Tone::Plain).when(sent, |d| d.opacity(0.5)).on_click(cx.listener(move |t, _, _, cx| t.invite(&q, cx))));
-            }
-            out = out.child(
-                div().flex_1().min_w_0().h_full().flex().flex_col().gap(px(10.)).child(head).child(self.pic_drop(div().relative().flex_1().min_h_0().child(list).children(latest), false, cx)).children(faces).children(self.draft_bar(false, cx)).child(if let Some(bar) = self.take_bar(cx) { bar } else {
-                    div().flex().flex_none().items_center().gap(px(8.)).child(div().flex().flex_none().child(self.smile(cx).size(px(46.))).child(self.pic_btn(false, cx).size(px(46.)))).child(self.say_field(&self.dm, "私信内容", false, cx)).child(self.mic_btn(cx)).child(ic("dm-send", "push", "发送", wt(1.)).size(px(46.)).bg(solid()).hover(|s| s.bg(solid_over())).on_click(cx.listener(|t, _, w, cx| t.send_dm(w, cx))))
-                }),
-            );
-        } else if !phone {
-            out = out.child(div().flex_1().h_full().flex().items_center().justify_center().child(sub("选一个人，看看聊了什么")));
-        }
-        out.into_any_element()
     }
 
     fn settings(&mut self, fit: Fit, cx: &mut Context<Self>) -> AnyElement {

@@ -53,7 +53,7 @@ async fn hold(b: &Api, open: bool) {
 }
 
 async fn kept(a: &Api, b: &Api) {
-    let unread = async || b.chats().await.map(|c| c.iter().find(|c| c.uid == a.me).map_or(0, |c| c.unread));
+    let unread = async || b.chats(0).await.map(|(c, _)| c.iter().find(|c| c.uid == a.me).map_or(0, |c| c.unread));
     say("清未读前", &unread().await, |n| n.to_string());
     if !say("a 发给 b", &a.send_private(b.me, "晚上好").await, |_| "成功".into()) {
         return;
@@ -286,11 +286,11 @@ async fn media(b: &Api) {
         }
         nap(600).await;
     }
-    let chats = b.chats().await;
+    let chats = b.chats(0).await.map(|c| c.0);
     say("私信", &chats, |c| format!("{} 个对话", c.len()));
     for c in chats.into_iter().flatten().take(6) {
         nap(700).await;
-        say("记录", &b.history(c.uid).await, |h| {
+        say("记录", &b.history(c.uid, 0).await, |(h, _)| {
             let n = |f: fn(&Media) -> bool| h.iter().filter_map(|m| m.media.as_ref()).filter(|m| f(m)).count();
             format!("{} 条，图片 {}，语音 {}，认不出 {}", h.len(), n(|m| matches!(m, Media::Pic(_))), n(|m| matches!(m, Media::Voice { .. })), h.iter().filter(|m| m.text.starts_with("[暂不支持")).count())
         });
@@ -300,7 +300,7 @@ async fn media(b: &Api) {
 /// 只读：两号之间的语音能不能取到并解码；动图表情解开后有几帧、占多大。不出声
 async fn moving(a: &Api, b: &Api) {
     use music_party::core::{api::{photo, voice}, media::{Pic, motion}, model::Media};
-    for m in b.history(a.me).await.into_iter().flatten() {
+    for m in b.history(a.me, 0).await.into_iter().flat_map(|h| h.0) {
         if let Some(Media::Voice { url, secs }) = m.media {
             let ok = voice(url).await.map(|p| std::fs::File::open(p).ok().and_then(|f| rodio::Decoder::try_from(f).ok()).map(|d| d.count()));
             say("语音", &ok, |n| format!("标着 {secs} 秒，解出 {n:?} 个采样"));
@@ -446,7 +446,7 @@ async fn find_all(b: &Api) {
 }
 
 async fn unread(a: &Api, b: &Api) {
-    say("b 对 a 的未读", &b.chats().await, |c| c.iter().find(|c| c.uid == a.me).map_or(0, |c| c.unread).to_string());
+    say("b 对 a 的未读", &b.chats(0).await, |(c, _)| c.iter().find(|c| c.uid == a.me).map_or(0, |c| c.unread).to_string());
 }
 
 async fn dm(a: &Api, b: &Api) {
@@ -475,7 +475,7 @@ async fn dm(a: &Api, b: &Api) {
             }
         }
     }
-    say("b 的未读", &b.chats().await, |c| c.iter().find(|c| c.uid == a.me).map_or(0, |c| c.unread).to_string());
+    say("b 的未读", &b.chats(0).await, |(c, _)| c.iter().find(|c| c.uid == a.me).map_or(0, |c| c.unread).to_string());
     say("b 清未读", &b.read_chat(a.me).await, |_| "成功".into());
 }
 
@@ -865,6 +865,29 @@ fn main() {
             say("a 发给 b", &a.send_private(b.me, "测试一下提醒").await, |_| "成功".into());
             return unread(&a, &b).await;
         }
+        // 只读：私信的字段结构，不打印任何文字、名字、编号
+        if has("dm-shape") {
+            for (n, acc) in &accounts {
+                println!("—— {n} ——");
+                if let Err(e) = music_party::core::shape::dms(&Api::new(Some(acc)), 8).await { return println!("STOP {e}") }
+            }
+            return;
+        }
+        // 只读：卡片链接的样子（只留路径和参数名）、往前翻记录、用界面同样的解析走一遍
+        if has("dm-links") {
+            for (n, acc) in &accounts {
+                println!("—— {n} ——");
+                if let Err(e) = music_party::core::shape::dm_links(&Api::new(Some(acc)), 7).await { return println!("STOP {e}") }
+            }
+            return;
+        }
+        if has("dm-kinds") {
+            for (n, acc) in &accounts {
+                println!("—— {n} ——");
+                if let Err(e) = music_party::core::shape::dm_kinds(&Api::new(Some(acc)), 8).await { return println!("STOP {e}") }
+            }
+            return;
+        }
         if has("third") {
             for (n, acc) in &accounts {
                 let a = Api::new(Some(acc));
@@ -1067,7 +1090,7 @@ fn main() {
         say("热搜", &a.hot_words().await, |s| s.len().to_string());
         gap().await;
         say("喜欢", &a.likes().await, |s| s.len().to_string());
-        say("私信", &a.chats().await, |s| s.len().to_string());
+        say("私信", &a.chats(0).await, |(s, _)| s.len().to_string());
         say("歌手", &a.artist(3701).await, |p| format!("{} {} 首", !p.card.name.is_empty(), p.songs.len()));
         gap().await;
         let id = 442682;

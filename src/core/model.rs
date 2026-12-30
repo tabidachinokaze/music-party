@@ -324,10 +324,25 @@ impl Comment {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Chat {
     pub uid: u64,
+    /// 显示的名字：有备注名用备注名
     pub who: String,
+    pub nick: String,
     pub avatar: String,
     pub last: String,
+    pub time: u64,
     pub unread: u64,
+    /// 没互相关注的认证号，是哪种；朋友为空
+    pub official: Option<&'static str>,
+}
+impl Chat {
+    pub fn parse(m: &Value, me: u64) -> Self {
+        let p = if num(&m["fromUser"]["userId"]) == me { &m["toUser"] } else { &m["fromUser"] };
+        let (nick, remark) = (text(&p["nickname"]), text(&p["remarkName"]).trim().to_string());
+        // 接口里的“已关注”总是假的，只有“互相关注”可信
+        let known = p["mutual"].as_bool() == Some(true) || num(&p["authStatus"]) == 0;
+        let official = (!known).then(|| if text(&p["artistName"]).is_empty() { "官方账号" } else { "歌手" });
+        Self { uid: num(&p["userId"]), who: if remark.is_empty() { nick.clone() } else { remark }, nick, avatar: text(&p["avatarUrl"]), last: super::letter::brief(&m["lastMsg"]), time: num(&m["lastMsgTime"]), unread: num(&m["newMsgCount"]), official }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -339,6 +354,26 @@ pub struct Message {
     /// 分享的歌曲、歌单、专辑、歌手
     pub shared: Option<Shared>,
     pub media: Option<Media>,
+    /// 官方、歌手发的卡片
+    pub slip: Option<super::letter::Slip>,
+    /// 官方号代别人发的，这里是那个人
+    pub by: String,
+}
+impl Message {
+    pub fn parse(m: &Value, me: u64) -> Self {
+        let raw = &m["msg"];
+        let (shared, slip, media, text_) = if let Some((s, t)) = Shared::parse(raw) {
+            (Some(s), None, None, t)
+        } else if let Some((s, t)) = super::letter::Slip::parse(raw) {
+            (None, Some(s), None, t)
+        } else {
+            let media = Media::parse(raw);
+            // 有图有声时，不再写“[图片]”
+            let t = if media.is_some() { said(raw) } else { message_text(raw) };
+            (None, None, media, t)
+        };
+        Self { id: num(&m["id"]), mine: num(&m["fromUser"]["userId"]) == me, text: text_, time: num(&m["time"]), shared, media, slip, by: text(&m["realFromUser"]["nickname"]) }
+    }
 }
 
 /// 私信里的图片或语音
@@ -348,7 +383,7 @@ pub enum Media {
     Voice { url: String, secs: u64 },
 }
 /// 内层可能又包成了一段 JSON 文字
-fn inner(v: &Value) -> Value {
+pub(super) fn inner(v: &Value) -> Value {
     match v {
         Value::String(s) => serde_json::from_str(s).unwrap_or(Value::Null),
         v => v.clone(),

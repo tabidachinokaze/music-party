@@ -1494,52 +1494,108 @@
    {
     "fromUser": {
      "userId": 1102,
-     "nickname": "南桥",
-     "avatarUrl": ""
+     "nickname": "nanqiao_",
+     "avatarUrl": "",
+     "mutual": true,
+     "remarkName": "南桥"
     },
     "toUser": {
      "userId": 1101
     },
-    "lastMsg": "{\"msg\": \"这首歌的专辑也值得听。\"}",
+    "lastMsg": "{\"msg\": \"\", \"msgVoiceInfo\": {\"duration\": 23, \"nosKey\": \"ymusic/demo/v2.wav\"}}",
+    "lastMsgTime": 1700000300000,
     "newMsgCount": 2
+   },
+   {
+    "fromUser": {
+     "userId": 2001,
+     "nickname": "云音乐助手",
+     "avatarUrl": "",
+     "authStatus": 1,
+     "mutual": false
+    },
+    "toUser": {
+     "userId": 1101
+    },
+    "lastMsg": "{\"msg\": \"本周为你更新了 30 首\", \"generalMsg\": {\"title\": \"每周歌单\", \"inboxBriefContent\": \"本周为你更新了 30 首，点开听听\"}}",
+    "lastMsgTime": 1699993100000,
+    "newMsgCount": 3
    },
    {
     "fromUser": {
      "userId": 1103,
      "nickname": "阿禾",
-     "avatarUrl": ""
+     "avatarUrl": "",
+     "mutual": true
     },
     "toUser": {
      "userId": 1101
     },
     "lastMsg": "{\"msg\": \"今晚还开房间吗？\"}",
+    "lastMsgTime": 1699928300000,
     "newMsgCount": 0
+   },
+   {
+    "fromUser": {
+     "userId": 2002,
+     "nickname": "纸飞机",
+     "avatarUrl": "",
+     "artistName": "纸飞机",
+     "authStatus": 1,
+     "mutual": false
+    },
+    "toUser": {
+     "userId": 1101
+    },
+    "lastMsg": "{\"msg\": \"新专辑来了\", \"album\": {\"id\": 7001, \"name\": \"桥边的灯\"}}",
+    "lastMsgTime": 1699906700000,
+    "newMsgCount": 1
    },
    {
     "fromUser": {
      "userId": 1104,
      "nickname": "木木",
-     "avatarUrl": ""
+     "avatarUrl": "",
+     "mutual": true
     },
     "toUser": {
      "userId": 1101
     },
-    "lastMsg": "{\"msg\": \"雨停之后收到了\"}",
+    "lastMsg": "{\"msg\": \"\", \"song\": {\"id\": 4101, \"name\": \"雨停之后\"}}",
+    "lastMsgTime": 1699741100000,
+    "newMsgCount": 0
+   },
+   {
+    "fromUser": {
+     "userId": 2003,
+     "nickname": "会员中心",
+     "avatarUrl": "",
+     "authStatus": 1,
+     "mutual": false
+    },
+    "toUser": {
+     "userId": 1101
+    },
+    "lastMsg": "{\"msg\": \"你的权益有更新\", \"generalMsg\": {\"title\": \"权益更新\", \"inboxBriefContent\": \"你的权益有更新\"}}",
+    "lastMsgTime": 1698963500000,
     "newMsgCount": 0
    },
    {
     "fromUser": {
      "userId": 1105,
      "nickname": "小满",
-     "avatarUrl": ""
+     "avatarUrl": "",
+     "mutual": true
     },
     "toUser": {
      "userId": 1101
     },
     "lastMsg": "{\"msg\": \"晚安\"}",
+    "lastMsgTime": 1665440300000,
     "newMsgCount": 0
    }
   ],
+  "more": false,
   "code": 200
  },
  "/api/msg/private/history": {
@@ -1554,7 +1610,7 @@
     "toUser": {
      "userId": 1101
     },
-    "time": 1700000060000,
+    "time": 1699906700000,
     "msg": "{\"msg\": \"昨天那个房间几点散的\"}"
    },
    {
@@ -1567,7 +1623,7 @@
     "toUser": {
      "userId": 1102
     },
-    "time": 1700000120000,
+    "time": 1699906760000,
     "msg": "{\"msg\": \"快一点，最后剩我和小满\"}"
    },
    {
@@ -1580,7 +1636,7 @@
     "toUser": {
      "userId": 1101
     },
-    "time": 1700000180000,
+    "time": 1699906820000,
     "msg": "{\"msg\": \"这首歌的专辑也值得听。\"}"
    },
    {
@@ -1593,7 +1649,7 @@
     "toUser": {
      "userId": 1101
     },
-    "time": 1700000200000,
+    "time": 1699994900000,
     "msg": "{\"msg\": \"先听这首\", \"song\": {\"id\": 4106, \"name\": \"林中小憩\", \"ar\": [{\"id\": 5106, \"name\": \"林间电台\"}], \"al\": {\"id\": 1, \"name\": \"天亮以前\", \"picUrl\": \"\"}, \"dt\": 310000, \"privilege\": {\"id\": 4106, \"st\": 0, \"pl\": 320000}}}"
    },
    {
@@ -1606,7 +1662,7 @@
     "toUser": {
      "userId": 1101
     },
-    "time": 1700000210000,
+    "time": 1699994960000,
     "msg": "{\"msg\": \"\", \"playlist\": {\"id\": 9001, \"name\": \"夜里慢慢走\", \"creator\": {\"nickname\": \"北岸\"}, \"coverImgUrl\": \"\"}}"
    },
    {
@@ -1619,7 +1675,7 @@
     "toUser": {
      "userId": 1101
     },
-    "time": 1700000220000,
+    "time": 1699995020000,
     "msg": "{\"msg\": \"来听歌 https://st.music.163.com/listen-together/multishare/index.html?roomId=room_demo&inviterUid=1102&isFLT=false\"}"
    },
    {
@@ -1634,7 +1690,7 @@
      "nickname": "北岸",
      "avatarUrl": ""
     },
-    "time": 1700000240000,
+    "time": 1699996700000,
     "msg": "{\"msgType\": 1, \"body\": \"{\\\"url\\\": \\\"https://p1.music.126.net/demo/photo.png\\\", \\\"width\\\": 1200, \\\"height\\\": 800, \\\"name\\\": \\\"桥.png\\\", \\\"emojiId\\\": 0, \\\"emojiGroupId\\\": \\\"0\\\"}\"}"
    },
    {
@@ -1649,7 +1705,7 @@
      "nickname": "北岸",
      "avatarUrl": ""
     },
-    "time": 1700000260000,
+    "time": 1699999580000,
     "msg": "{\"msgType\": 4, \"body\": \"{\\\"voiceUrl\\\": \\\"https://ymusic.nos-hz.163yun.com/demo/v.wav\\\", \\\"duration\\\": 7}\"}"
    },
    {
@@ -1664,7 +1720,7 @@
      "nickname": "南桥",
      "avatarUrl": ""
     },
-    "time": 1700000280000,
+    "time": 1700000300000,
     "msg": "{\"msgType\": 4, \"body\": \"{\\\"voiceUrl\\\": \\\"https://ymusic.nos-hz.163yun.com/demo/v2.wav\\\", \\\"duration\\\": 23}\"}"
    }
   ],
@@ -4868,5 +4924,66 @@
   "code": 200,
   "failIds": [],
   "succIds": []
+ },
+ "/api/msg/private/history#2001": {
+  "code": 200,
+  "more": false,
+  "msgs": [
+   {
+    "id": 21,
+    "fromUser": {
+     "userId": 2001,
+     "nickname": "云音乐助手",
+     "avatarUrl": ""
+    },
+    "toUser": {
+     "userId": 1101
+    },
+    "time": 1699222700000,
+    "msg": "{\"msg\": \"你上周听了 42 首歌\\n最常听的是《林中小憩》\", \"generalMsg\": {\"title\": \"上周听歌小结\", \"subTitle\": \"\", \"nativeUrl\": \"orpheus://open?url2=https%3A%2F%2Fst.music.163.com%2Fdemo\", \"cover\": \"\"}}"
+   },
+   {
+    "id": 22,
+    "fromUser": {
+     "userId": 2001,
+     "nickname": "云音乐助手",
+     "avatarUrl": ""
+    },
+    "toUser": {
+     "userId": 1101
+    },
+    "time": 1699568300000,
+    "msg": "{\"msg\": \"聊聊新歌背后的故事\", \"promotionUrl\": {\"title\": \"纸飞机的访谈\", \"text\": \"十分钟看完\", \"url\": \"https://music.163.com/demo\", \"coverUrl\": \"\"}}",
+    "realFromUser": {
+     "nickname": "纸飞机"
+    }
+   },
+   {
+    "id": 23,
+    "fromUser": {
+     "userId": 2001,
+     "nickname": "云音乐助手",
+     "avatarUrl": ""
+    },
+    "toUser": {
+     "userId": 1101
+    },
+    "time": 1699568360000,
+    "msg": "{\"msg\": \"权益规则有调整\", \"generalMsg\": {\"title\": \"规则更新\", \"subTitle\": \"一张点不开的卡片\", \"cover\": \"\"}}"
+   },
+   {
+    "id": 24,
+    "fromUser": {
+     "userId": 2001,
+     "nickname": "云音乐助手",
+     "avatarUrl": ""
+    },
+    "toUser": {
+     "userId": 1101
+    },
+    "time": 1699993100000,
+    "msg": "{\"msg\": \"本周为你更新了 30 首\", \"generalMsg\": {\"title\": \"每周歌单\", \"subTitle\": \"30 首\", \"nativeUrl\": \"orpheus://open?url1=orpheus%3A%2F%2Fplaylist%2F9001\", \"cover\": \"\"}}"
+   }
+  ]
  }
 }

@@ -527,7 +527,7 @@ impl Api {
     async fn landed(&self, peer: u64, since: u64, sent: &[String]) -> bool {
         for wait in [600, 1500] {
             tokio_sleep(wait).await;
-            let Ok(l) = self.history(peer).await else { continue };
+            let Ok((l, _)) = self.history(peer, 0).await else { continue };
             // 两边的钟可能差一点
             if l.iter().any(|m| m.mine && m.time + 60_000 > since && m.media.as_ref().is_some_and(|x| {
                 let got = tail(match x { Media::Pic(s) => &s.url, Media::Voice { url, .. } => url });
@@ -666,7 +666,7 @@ mod tests {
             }
         }
         let a = Api::demo();
-        let l = outside(a.history(1102)).unwrap();
+        let l = outside(a.history(1102, 0)).unwrap().0;
         let (mine, url) = l.iter().find_map(|m| match &m.media { Some(Media::Voice { url, .. }) if m.mine => Some((m.time, url.clone())), _ => None }).unwrap();
         assert!(outside(a.landed(1102, mine, &["ymusic/other/key.wav".into(), url.clone()])));
         assert!(!outside(a.landed(1102, mine, &["https://x.com/other.wav".into()])));

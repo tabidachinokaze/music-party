@@ -426,7 +426,7 @@ impl Shell {
 
     // —— 私信里的卡片和邀请 ——
 
-    fn open_shared(&mut self, s: &Shared, cx: &mut Context<Self>) {
+    pub(super) fn open_shared(&mut self, s: &Shared, cx: &mut Context<Self>) {
         let id = s.card.id;
         let Some(kind) = s.kind else {
             if !self.busy.insert("shared".into()) {
@@ -456,28 +456,20 @@ impl Shell {
         let note = if s.card.note.is_empty() { what.into() } else { format!("{what}，{}", s.card.note) };
         let hint = format!("{}{what}《{}》", if s.kind.is_none() { "播放" } else { "打开" }, s.card.name);
         let s = s.clone();
-        div()
-            .id(("shared", key))
-            .role(Role::Button)
-            .aria_label(hint)
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .w(px(260.))
-            .max_w_full()
-            .p(px(8.))
-            .rounded(px(18.))
-            .bg(sf(0.84))
-            .cursor_pointer()
-            .hover(|d| d.bg(sf(1.)))
-            .child(art)
-            .child(pair(s.card.name.clone(), note))
-            .on_click(cx.listener(move |t, _, _, cx| t.open_shared(&s, cx)))
+        Self::tile(("shared", key), art, s.card.name.clone(), note).role(Role::Button).aria_label(hint).cursor_pointer().hover(|d| d.bg(sf(1.))).on_click(cx.listener(move |t, _, _, cx| t.open_shared(&s, cx)))
+    }
+    /// 消息里的一张小卡：封面、标题、说明
+    pub(super) fn tile(id: impl Into<ElementId>, art: AnyElement, title: String, note: String) -> Stateful<Div> {
+        div().id(id).flex().flex_none().items_center().gap(px(12.)).w(px(280.)).max_w_full().p(px(8.)).rounded(px(18.)).bg(sf(0.84)).child(art).child(pair(title, note))
     }
     /// 带多人一起听邀请的消息，可以直接去看看
     pub(super) fn invite_line(&self, key: usize, text: &str, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let url = Invite::find(text).ok()?.url();
-        Some(txt(("dm-room", key), "看看这间房").h(px(30.)).on_click(cx.listener(move |t, _, w, cx| {
+        Some(txt(("dm-room", key), "看看这间房").h(px(30.)).on_click(cx.listener(move |t, _, w, cx| t.see_invite(url.clone(), w, cx))))
+    }
+    pub(super) fn see_invite(&mut self, url: String, w: &mut Window, cx: &mut Context<Self>) {
+        let t = self;
+        {
             if let Some(room) = &t.room {
                 if Invite::find(&url).is_ok_and(|i| i.room == room.id) {
                     return t.see_room(cx);
@@ -492,7 +484,7 @@ impl Shell {
             t.lobby = Lobby::Invite;
             t.link.update(cx, |s, cx| s.set_value(url.clone(), w, cx));
             t.read_invite(url.clone(), cx)
-        })))
+        }
     }
 
     // —— 退出登录 ——

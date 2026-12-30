@@ -10,7 +10,7 @@ impl Shell {
         let fg = if dark { wt(1.) } else { c(INK) };
         let blue = if dark { c(0xD3E4EB) } else { c(RIVER) };
         let over = if dark { wt(0.14) } else { wt(0.7) };
-        let unread: u64 = self.chats.iter().map(|c| c.unread).sum();
+        let unread: u64 = self.chats.iter().filter(|c| c.official.is_none()).map(|c| c.unread).sum();
         let items = [(Page::Room, "room", "围坐"), (Page::Home, "home", "发现"), (Page::Search, "search", "搜索"), (Page::Library, "user", "我的"), (Page::Messages, "talk", "私信"), (Page::Settings, "gear", "设置与账号")];
         let here = match self.page {
             Page::Lyrics if self.mode == Mode::Room => Page::Room,

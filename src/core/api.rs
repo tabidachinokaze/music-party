@@ -165,6 +165,42 @@ fn long(uri: &str, ask: &Value) -> Value {
     d["page"] = json!({"more": from + n < 130, "cursor": (from + n).to_string()});
     v
 }
+/// 私信的时间挪到现在附近；`LONG` 时有好几页
+#[cfg(any(test, feature = "shot"))]
+fn demo_dms(uri: &str, ask: &Value) -> Value {
+    let own = format!("{uri}#{}", num(&ask["userId"]));
+    let mut v = demo(&own);
+    if v["msgs"].is_null() { v = demo(uri) }
+    let long = LONG.load(std::sync::atomic::Ordering::Relaxed);
+    let list = uri.ends_with("users");
+    let key = if list { "lastMsgTime" } else { "time" };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    let mut l = v["msgs"].as_array().cloned().unwrap_or_default();
+    for m in &mut l { m[key] = json!(now - (1_700_000_300_000 - num(&m[key]))) }
+    if long && list {
+        let n = l.len();
+        l = (0..70).map(|i| {
+            let mut m = l[i % n].clone();
+            m["fromUser"]["userId"] = json!(num(&m["fromUser"]["userId"]) + (i / n * 100) as u64);
+            m["fromUser"]["nickname"] = json!(format!("{} {}", i + 1, text(&m["fromUser"]["nickname"])));
+            m[key] = json!(now - i as u64 * 7_200_000);
+            m
+        }).skip(num(&ask["offset"]) as usize).take(30).collect();
+        v["more"] = json!(num(&ask["offset"]) + 30 < 70)
+    } else if long {
+        let before = num(&ask["time"]);
+        let all = (0..130u64).map(|i| {
+            let mut m = l[i as usize % 3].clone();
+            (m["id"], m["time"]) = (json!(1000 - i), json!(now / 60_000 * 60_000 - i * 240_000));
+            m["msg"] = json!(json!({"msg": format!("倒数第 {} 条{}", i + 1, "，说得长一点会换行".repeat(i as usize % 5))}).to_string());
+            m
+        }).filter(|m| before == 0 || num(&m["time"]) < before).collect::<Vec<_>>();
+        v["more"] = json!(all.len() > 40);
+        l = all.into_iter().take(40).collect()
+    }
+    v["msgs"] = json!(l);
+    v
+}
 #[cfg(not(any(test, feature = "shot")))]
 fn demo(_: &str) -> Value {
     json!({"code": 404})
@@ -324,6 +360,10 @@ impl Api {
                 "match/wait/song/list" | "match/played/song/list" | "match/msg/history" if LONG.load(Relaxed) => return long(uri, _data),
                 _ => {}
             }
+        }
+        #[cfg(any(test, feature = "shot"))]
+        if matches!(uri, "/api/msg/private/users" | "/api/msg/private/history") {
+            return demo_dms(uri, _data);
         }
         if uri == "/api/v2/resource/comments" && _data["sortType"] == 3 {
             return demo("/api/v2/resource/comments#3");
@@ -922,39 +962,23 @@ impl Api {
     }
 
     // —— 私信 ——
-    pub async fn chats(&self) -> Res<Vec<Chat>> {
-        let v = self.call("/api/msg/private/users", json!({"offset": 0, "limit": 30, "total": "true"})).await?;
-        Ok(v["msgs"]
-            .as_array()
-            .map(|l| {
-                l.iter()
-                    .map(|m| {
-                        let peer = if num(&m["fromUser"]["userId"]) == self.me { &m["toUser"] } else { &m["fromUser"] };
-                        Chat { uid: num(&peer["userId"]), who: text(&peer["nickname"]), avatar: text(&peer["avatarUrl"]), last: message_text(&m["lastMsg"]), unread: num(&m["newMsgCount"]) }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default())
+    /// 从第几个开始的一页对话，以及下一页从哪里开始
+    pub async fn chats(&self, from: usize) -> Res<(Vec<Chat>, Option<usize>)> {
+        let v = self.call("/api/msg/private/users", json!({"offset": from, "limit": 30, "total": "true"})).await?;
+        // 每页不一定正好 30 个，下一页仍按 30 数
+        let l: Vec<_> = v["msgs"].as_array().into_iter().flatten().map(|m| Chat::parse(m, self.me)).filter(|c| c.uid > 0).collect();
+        Ok((l, (v["more"].as_bool() == Some(true)).then_some(from + 30)))
     }
-    pub async fn history(&self, peer: u64) -> Res<Vec<Message>> {
+    pub(super) async fn raw_history(&self, peer: u64, before: u64) -> Res<Value> {
         let opt = RequestOption { crypto: CryptoType::Eapi, cookie: self.chat_cookie.clone(), ..Default::default() };
-        let v = self.request_with(opt, "/api/msg/private/history", json!({"userId": peer, "time": 0, "limit": 40, "total": "true"}), None).await?;
-        let mut out: Vec<_> = v["msgs"]
-            .as_array()
-            .map(|l| {
-                l.iter()
-                    .map(|m| {
-                        let (shared, text) = Shared::parse(&m["msg"]).map_or_else(|| (None, message_text(&m["msg"])), |(s, t)| (Some(s), t));
-                        let media = Media::parse(&m["msg"]).filter(|_| shared.is_none());
-                        // 有图有声时，不再写“[图片]”
-                        let text = if media.is_some() { said(&m["msg"]) } else { text };
-                        Message { media, id: num(&m["id"]), mine: num(&m["fromUser"]["userId"]) == self.me, text, time: num(&m["time"]), shared }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        self.request_with(opt, "/api/msg/private/history", json!({"userId": peer, "time": before, "limit": 40, "total": "true"}), None).await
+    }
+    /// `before` 之前的一页记录，旧的在前；0 为最新的。以及前面还有没有
+    pub async fn history(&self, peer: u64, before: u64) -> Res<(Vec<Message>, bool)> {
+        let v = self.raw_history(peer, before).await?;
+        let mut out: Vec<_> = v["msgs"].as_array().into_iter().flatten().map(|m| Message::parse(m, self.me)).collect();
         out.sort_by_key(|m| (m.time, m.id));
-        Ok(out)
+        Ok((out, v["more"].as_bool() == Some(true)))
     }
     /// 清除与一个人的未读
     pub async fn read_chat(&self, peer: u64) -> Res<()> {
@@ -1472,7 +1496,12 @@ mod tests {
             assert_eq!(a.talks("room_demo", "").await.unwrap().0.len(), 6);
             let (l, more) = a.picks_by("room_demo", 1102, "").await.unwrap();
             assert_eq!((l.len(), l[0].1, l[1].1, more.as_deref()), (4, true, false, Some("x")));
-            assert_eq!(a.history(1102).await.unwrap().iter().filter(|m| m.mine).count(), 2);
+            assert_eq!(a.history(1102, 0).await.unwrap().0.iter().filter(|m| m.mine).count(), 2);
+            let (l, next) = a.chats(0).await.unwrap();
+            assert_eq!((l.len(), next, l[0].who.as_str(), l[0].nick.as_str(), l[0].last.as_str()), (7, None, "南桥", "nanqiao_", "[语音] 23 秒"));
+            assert_eq!(l.iter().map(|c| c.official).collect::<Vec<_>>(), [None, Some("官方账号"), None, Some("歌手"), None, Some("官方账号"), None]);
+            let (h, _) = a.history(2001, 0).await.unwrap();
+            assert_eq!((h.len(), h.iter().filter(|m| m.slip.is_some()).count(), h[1].by.as_str(), h[3].text.as_str()), (4, 4, "纸飞机", "本周为你更新了 30 首"));
             assert_eq!(a.operate("room_demo", Op::Push, 1, 0).await, Ok(String::new()));
             assert!(matches!(a.song_url(1, "exhigh").await, Err(Error::Denied(_))));
         });
@@ -1492,7 +1521,7 @@ mod tests {
             assert!(matches!(other.cut_from_list(9011, 4101).await, Err(Error::Denied(_))));
             assert_eq!(a.create_list("新的", false, &[]).await.unwrap().id, 9099);
             assert_eq!(a.recent().await.unwrap()[0].at, 1_700_000_000_000);
-            assert_eq!(a.history(1102).await.unwrap().iter().filter(|m| m.shared.is_some()).count(), 2);
+            assert_eq!(a.history(1102, 0).await.unwrap().0.iter().filter(|m| m.shared.is_some()).count(), 2);
             let l = a.open(Kind::Album, 1).await.unwrap();
             assert_eq!((l.card.name.as_str(), l.card.note.as_str(), l.by[0].1, l.songs[0].album_id), ("末班站台", "2019 年，5 首", 5101, 1));
             let (hot, total, more) = a.comments(4101, true, 1, "").await.unwrap();
