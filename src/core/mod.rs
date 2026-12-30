@@ -1,4 +1,5 @@
 pub mod account;
+pub mod clip;
 pub mod api;
 pub mod audio;
 pub mod desk;

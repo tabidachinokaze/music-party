@@ -3,7 +3,7 @@ use super::{shell::*, widgets::*};
 use super::widgets::px;
 use crate::core::{
     model::{Kind, Song, clock},
-    room::Pick,
+    room::{Pick, Sticker},
 };
 use gpui_kit::component::input::InputState;
 use gpui_kit::{prelude::*, *};
@@ -68,10 +68,15 @@ pub struct Menu {
     who: bool,
     /// 只列可以复制的几样
     bits: Vec<super::copy::Bit>,
+    /// 在聊天里的这张图上点的
+    pic: Option<Sticker>,
 }
 impl Menu {
     pub(super) fn copy(at: Point<Pixels>, bits: Vec<super::copy::Bit>) -> Self {
-        Self { song: Song::default(), at, from: Origin::One, who: false, bits }
+        Self { song: Song::default(), at, from: Origin::One, who: false, bits, pic: None }
+    }
+    pub(super) fn pic(at: Point<Pixels>, s: Sticker) -> Self {
+        Self { pic: Some(s), ..Self::copy(at, vec![]) }
     }
 }
 #[derive(Clone, Copy)]
@@ -94,6 +99,9 @@ enum Do {
     Copy,
     /// 复制第几样
     Bit(usize),
+    /// 复制、收藏聊天里的图
+    CopyPic,
+    KeepPic,
 }
 
 /// 正在拖的歌
@@ -169,7 +177,7 @@ impl Shell {
     pub(super) fn with_menu(&self, r: Stateful<Div>, song: Song, from: Origin, cx: &mut Context<Self>) -> Stateful<Div> {
         r.on_mouse_down(MouseButton::Right, cx.listener(move |t, e: &MouseDownEvent, _, cx| {
             cx.stop_propagation();
-            t.menu = Some(Menu { song: song.clone(), at: e.position, from: from.clone(), who: false, bits: vec![] });
+            t.menu = Some(Menu { song: song.clone(), at: e.position, from: from.clone(), who: false, bits: vec![], pic: None });
             cx.notify()
         }))
     }
@@ -179,7 +187,7 @@ impl Shell {
         r.on_mouse_down(MouseButton::Right, cx.listener(move |t, e: &MouseDownEvent, _, cx| {
             cx.stop_propagation();
             let id = song.id;
-            t.menu = Some(Menu { song: song.clone(), at: e.position, from: Origin::One, who: false, bits: vec![] });
+            t.menu = Some(Menu { song: song.clone(), at: e.position, from: Origin::One, who: false, bits: vec![], pic: None });
             let a = t.api.clone();
             t.run(cx, async move { a.songs(&[id]).await }, move |t, r, _| {
                 if let (Some(m), Ok(Some(s))) = (t.menu.as_mut().filter(|m| m.song.id == id), r.map(|l| l.into_iter().next())) {
@@ -197,7 +205,14 @@ impl Shell {
         if m.who {
             all = s.singers().into_iter().enumerate().filter(|a| a.1.1 > 0).map(|(i, a)| ("people", a.0, Do::One(i))).collect()
         }
-        let sub = m.who || !m.bits.is_empty();
+        let sub = m.who || !m.bits.is_empty() || m.pic.is_some();
+        if let Some(p) = &m.pic {
+            all.push(("copy", "复制".into(), Do::CopyPic));
+            // 已经收过的不用再收
+            if !self.stickers.has(p) {
+                all.push(("star", "收藏表情".into(), Do::KeepPic))
+            }
+        }
         all.extend(m.bits.iter().enumerate().map(|(i, b)| (b.0, b.1.to_string(), Do::Bit(i))));
         if !s.dead && !sub {
             if !here {
@@ -259,7 +274,7 @@ impl Shell {
         if matches!(act, Do::Copy) {
             return self.menu = Some(Menu { bits: super::copy::song(&m.song), ..m });
         }
-        let Menu { song, from, mut bits, .. } = m;
+        let Menu { song, from, mut bits, pic, .. } = m;
         match act {
             Do::Play => match from {
                 Origin::List(l, i, rest) => self.want_all((*l).clone(), i, rest, cx),
@@ -277,6 +292,8 @@ impl Shell {
             Do::One(i) => self.open_list(who.get(i).map_or(0, |a| a.1), Kind::Artist, cx),
             Do::Album => self.open_list(song.album_id, Kind::Album, cx),
             Do::Copy => {}
+            Do::CopyPic => if let Some(p) = pic { self.copy_pic(p, cx) },
+            Do::KeepPic => if let Some(p) = pic { self.keep_pic(p, cx) },
             Do::Bit(i) => if i < bits.len() { self.copy(bits.swap_remove(i).2, cx) },
             Do::Shred => self.ask_shred(song.id, cx),
         }

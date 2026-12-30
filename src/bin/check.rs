@@ -865,6 +865,11 @@ fn main() {
             say("a 发给 b", &a.send_private(b.me, "测试一下提醒").await, |_| "成功".into());
             return unread(&a, &b).await;
         }
+        // 把一张图放进剪贴板。只在远程会话里跑，不要在桌面会话里跑，会冲掉用户复制的东西
+        if has("clip") {
+            let p = music_party::core::media::Pic::read(std::path::Path::new(&std::env::args().next_back().unwrap()));
+            return println!("放进剪贴板：{:?}", p.and_then(|p| music_party::core::clip::picture(&p)));
+        }
         // 只读：a、b 互相看在不在线
         if has("presence") {
             let find = |k: &str| accounts.iter().find(|a| a.0 == k).map(|(_, a)| Api::new(Some(a)));

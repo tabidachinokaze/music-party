@@ -323,8 +323,12 @@ impl Shell {
     /// 聊天里的图片，点开看大图
     pub(super) fn chat_pic(&mut self, id: (&'static str, usize), s: &Sticker, live: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let art = if s.id == "0" { self.photo(s, (220., 240.), false, live, cx) } else { self.sticker_img(s, 110., live, cx) };
-        let s = s.clone();
-        div().id(id).role(Role::Button).aria_label(format!("看大图：{}", s.name)).cursor_pointer().hover(|s| s.opacity(0.9)).child(art).on_click(cx.listener(move |t, _, _, cx| {
+        let (s, one) = (s.clone(), s.clone());
+        div().id(id).role(Role::Button).on_mouse_down(MouseButton::Right, cx.listener(move |t, e: &MouseDownEvent, _, cx| {
+            cx.stop_propagation();
+            t.menu = Some(super::handy::Menu::pic(e.position, one.clone()));
+            cx.notify()
+        })).aria_label(format!("看大图：{}", s.name)).cursor_pointer().hover(|s| s.opacity(0.9)).child(art).on_click(cx.listener(move |t, _, _, cx| {
             t.media.view = Some(s.clone());
             t.dialog = Some(Dialog::Pic);
             cx.notify()
@@ -335,7 +339,7 @@ impl Shell {
         let (w, h) = ((fit.w - if fit.phone() { 36. } else { 160. }).min(960.), fit.h - 230.);
         let art = if s.id == "0" { self.photo(&s, (w, h), false, true, cx) } else { self.sticker_img(&s, 240f32.min(w), true, cx) };
         let busy = self.busy.contains("keep-sticker");
-        let keep = btn("keep", if busy { "正在存…" } else { "存为表情" }, Tone::Soft).when(busy, |d| d.opacity(0.5)).on_click(cx.listener(|t, _, _, cx| t.keep_view(cx)));
+        let keep = btn("keep", if busy { "正在存…" } else { "收藏表情" }, Tone::Soft).when(busy, |d| d.opacity(0.5)).on_click(cx.listener(|t, _, _, cx| t.keep_view(cx)));
         box_.when(!fit.phone(), |d| d.w_auto().min_w(px(320.)))
             .child(div().flex().justify_center().child(art))
             .child(div().flex().items_center().gap(px(12.)).child(keep).child(div().flex_1()).child(tint(ic("pic-x", "x", "关闭", c(INK))).on_click(cx.listener(|t, _, _, cx| {
@@ -347,9 +351,31 @@ impl Shell {
     // —— 自定义表情 ——
 
     fn keep_view(&mut self, cx: &mut Context<Self>) {
-        let Some(s) = self.media.view.clone() else { return };
+        if let Some(s) = self.media.view.clone() {
+            self.keep_pic(s, cx)
+        }
+    }
+    /// 原图放进剪贴板，动图也会动
+    pub(super) fn copy_pic(&mut self, s: Sticker, cx: &mut Context<Self>) {
+        let (back, demo) = (cx.background_executor().clone(), self.api.offline);
+        let fut = async move {
+            // 演示数据不动用户的剪贴板
+            if demo {
+                return Ok(());
+            }
+            let path = api::photo(s.url.clone(), 0, 0).await.map_err(|_| "没有取到这张图片，再试一次".to_string())?;
+            back.spawn(async move {
+                let mut p = Pic::read(&path)?;
+                p.name = s.name.rsplit_once('.').map_or(s.name.as_str(), |x| x.0).to_string();
+                if p.name.trim().is_empty() { p.name = "表情".into() }
+                crate::core::clip::picture(&p)
+            }).await
+        };
+        self.run(cx, fut, |t, r, cx| t.tell(r.map_or_else(|e| e, |_| "已复制".into()), cx))
+    }
+    pub(super) fn keep_pic(&mut self, s: Sticker, cx: &mut Context<Self>) {
         if !self.busy.insert("keep-sticker".into()) {
-            return;
+            return self.tell("上一个还没存好，等一下再试", cx);
         }
         let a = self.api.clone();
         let fut = async move {

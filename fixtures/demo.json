@@ -2094,6 +2094,22 @@
      "imChatRoomMsgBody": {
       "msg": "@北岸 下一首你来推 🎵"
      }
+    },
+    {
+     "sendUid": 1103,
+     "nickname": "阿禾",
+     "msgType": 0,
+     "sendTime": 1700000420000,
+     "emoji": {"emojiId": "9223372036854775820", "emojiGroupId": "-1", "emojiName": "船", "emojiImgUrl": "https://p1.music.126.net/demo/s2.png", "width": 160, "height": 160, "format": "gif"},
+     "imChatRoomMsgBody": {}
+    },
+    {
+     "sendUid": 1101,
+     "nickname": "北岸",
+     "msgType": 0,
+     "sendTime": 1700000480000,
+     "emoji": {"emojiId": "9223372036854775801", "emojiGroupId": "-1", "emojiName": "灯", "emojiImgUrl": "https://p1.music.126.net/demo/s0.png", "width": 160, "height": 160, "format": "png"},
+     "imChatRoomMsgBody": {}
     }
    ]
   },

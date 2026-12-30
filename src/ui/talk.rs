@@ -30,6 +30,10 @@ impl Stickers {
     pub(super) fn mine(&self, s: &Sticker) -> bool {
         s.id != "0" && self.own.contains(&s.group)
     }
+    /// 自己已经收了这一个。各人的自定义分组编号都一样，只能按表情编号认
+    pub(super) fn has(&self, s: &Sticker) -> bool {
+        self.list.iter().any(|x| x.id == s.id && self.mine(x))
+    }
 }
 
 /// 正在看谁推的歌
@@ -457,5 +461,19 @@ impl Shell {
                 t.open_chat(chat.clone(), cx)
             }))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Sticker, Stickers};
+
+    #[test]
+    fn other_peoples_stickers_are_not_mine() {
+        let one = |id: &str| Sticker { id: id.into(), group: "-1".into(), name: String::new(), url: String::new(), w: 1, h: 1, format: String::new() };
+        let l = Stickers { own: vec!["-1".into()], list: vec![one("5")], ..Default::default() };
+        // 别人的自定义表情分组编号和我的一样
+        assert!(l.has(&one("5")) && !l.has(&one("6")));
+        assert!(!Stickers::default().has(&one("5")));
     }
 }

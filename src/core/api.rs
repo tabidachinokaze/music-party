@@ -1506,7 +1506,7 @@ mod tests {
             assert_eq!((r.online, r.owner, r.private, r.now.unwrap().biz_id), (5, 1101, true, 7101));
             assert_eq!(a.queue("room_demo", 0).await.unwrap().0[1].ups, 3);
             assert_eq!(a.members("room_demo").await.unwrap().len(), 6);
-            assert_eq!(a.talks("room_demo", "").await.unwrap().0.len(), 6);
+            assert_eq!(a.talks("room_demo", "").await.unwrap().0.len(), 8);
             let (l, more) = a.picks_by("room_demo", 1102, "").await.unwrap();
             assert_eq!((l.len(), l[0].1, l[1].1, more.as_deref()), (4, true, false, Some("x")));
             assert_eq!(a.history(1102, 0).await.unwrap().0.iter().filter(|m| m.mine).count(), 2);
