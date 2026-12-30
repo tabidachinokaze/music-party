@@ -153,6 +153,13 @@ impl Slip {
     }
 }
 
+/// 朋友直接发来的邀请链接，收成一张卡片；另外是去掉链接后剩下的话。
+/// 只用来显示：核对私信发没发出去要用原文，所以不改 `Message`
+pub fn linked(words: &str) -> Option<(Slip, String)> {
+    let (i, rest) = Invite::cut(words).ok()?;
+    Some((Slip { title: "加入多人一起听".into(), note: String::new(), cover: String::new(), to: Some(To::Room(i.url())) }, rest))
+}
+
 /// 几行并成一行
 fn flat(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -164,7 +171,8 @@ pub fn brief(raw: &Value) -> String {
     if !own.is_empty() { return own }
     if let Some(Media::Voice { secs, .. }) = Media::parse(raw) && said(raw).is_empty() { return format!("[语音] {secs} 秒") }
     if let (Some((s, _)), true) = (Slip::parse(raw), text(&v["msg"]).trim().is_empty()) { return format!("[卡片] {}", s.title) }
-    flat(&message_text(raw))
+    let words = message_text(raw);
+    linked(&words).map_or_else(|| flat(&words), |(_, rest)| format!("[一起听邀请] {}", flat(&rest)).trim_end().into())
 }
 
 /// 1970 年起的第几天换成年月日
@@ -259,6 +267,11 @@ mod tests {
         assert_eq!(brief(&json!({"msg": "", "msgVoiceInfo": {"duration": 12, "nosKey": "ymusic/v.wav"}})), "[语音] 12 秒");
         assert_eq!(brief(&json!({"msg": "", "promotionUrl": {"title": "活动"}})), "[卡片] 活动");
         assert_eq!(brief(&json!("{\"msg\":\"一\\n二\"}")), "一 二");
+        let url = "https://st.music.163.com/listen-together/multishare/index.html?roomId=r1&inviterUid=5&isFLT=false";
+        assert_eq!(brief(&json!({"msg": format!("来听歌\n{url}")})), "[一起听邀请] 来听歌");
+        assert_eq!(brief(&json!({"msg": url})), "[一起听邀请]");
+        assert_eq!(linked(url).unwrap().0.to, Some(To::Room(url.into())));
+        assert!(linked("https://music.163.com/song?id=1").is_none());
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! 私信：左边分成朋友、歌手和官方两组，右边是聊天。都是翻到头再接着取。
 use super::widgets::px;
 use super::{ease::End, look, pages::top, past::{MOST, below, join}, roam::{afloat, down_btn, up_btn}, room_view::bubble, shell::*, widgets::*};
-use crate::core::{letter::{Slip, To, moment, pause}, model::{Card, Chat, Kind, Media, Message, Shared}};
+use crate::core::{letter::{Slip, To, linked, moment, pause}, model::{Card, Chat, Kind, Media, Message, Shared}};
 use gpui_kit::{prelude::*, *};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -231,7 +231,12 @@ impl Shell {
     }
 
     fn slip_card(&mut self, i: usize, s: &Slip, words: &str, cx: &mut Context<Self>) -> Stateful<Div> {
-        let art = self.cov(&s.cover, &s.title, 44., 12., cx);
+        // 直接发来的邀请链接没有封面
+        let art = if s.cover.is_empty() && matches!(s.to, Some(To::Room(_))) {
+            div().flex().flex_none().items_center().justify_center().size(px(44.)).rounded(px(12.)).bg(solid()).child(icon("room", 22., wt(1.))).into_any_element()
+        } else {
+            self.cov(&s.cover, &s.title, 44., 12., cx)
+        };
         let hint = match &s.to {
             None => "只能在手机上打开",
             Some(To::Item(None, _)) => "点一下播放",
@@ -269,11 +274,12 @@ impl Shell {
             let time = stop.then(|| div().flex().justify_center().pt(px(6.)).child(tiny(moment(m.time, now, true))));
             before = Some((m.time, if stop { m.time } else { before.map_or(0, |b| b.1) }));
             let card = m.shared.as_ref().map(|s| self.shared_card(i, s, &m.text, cx));
-            let slip = m.slip.as_ref().map(|s| self.slip_card(i, s, &m.text, cx));
+            let link = if m.shared.is_none() && m.slip.is_none() { linked(&m.text) } else { None };
+            let slip = m.slip.as_ref().map(|s| (s, &m.text)).or(link.as_ref().map(|(s, t)| (s, t))).map(|(s, t)| self.slip_card(i, s, t, cx));
             // 随卡片写的话已经在卡片里了
             let alone = card.is_none() && slip.is_none();
             // 卡片本身就能点进那间房，不用再放一个
-            let there = m.slip.as_ref().is_some_and(|s| matches!(s.to, Some(To::Room(_))));
+            let there = link.is_some() || m.slip.as_ref().is_some_and(|s| matches!(s.to, Some(To::Room(_))));
             let room = if m.mine || there { None } else { self.invite_line(i, &m.text, cx) };
             let media = match &m.media {
                 Some(Media::Pic(s)) => Some(self.chat_pic(("dm-pic", i), s, seen, cx)),

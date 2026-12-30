@@ -191,10 +191,15 @@ pub struct Invite {
 impl Invite {
     /// 从粘贴的文字里找官方邀请链接；只认官方地址
     pub fn find(text: &str) -> Result<Self, &'static str> {
+        Self::cut(text).map(|(i, _)| i)
+    }
+    /// 找到的邀请，和去掉链接以后剩下的话
+    pub fn cut(text: &str) -> Result<(Self, String), &'static str> {
         const NO: &str = "没有找到一起听的邀请链接";
         let text = text.replace("\\&", "&").replace("&amp;", "&");
-        let rest = &text[text.find("https://").ok_or(NO)? + 8..];
-        let url = rest.split(|c: char| c.is_whitespace() || "<>\"“”)]，。".contains(c)).next().unwrap_or_default();
+        let at = text.find("https://").ok_or(NO)?;
+        let rest = &text[at + 8..];
+        let url = rest.split(|c: char| c.is_whitespace() || "<>\"“”)）]，。".contains(c)).next().unwrap_or_default();
         let (path, query) = url.split_once('?').ok_or(NO)?;
         match path.trim_end_matches('/') {
             "st.music.163.com/listen-together/multishare/index.html" => {}
@@ -210,7 +215,12 @@ impl Invite {
         }
         let (room, from) = get("roomId").zip(get("inviterUid")).ok_or("邀请链接不完整")?;
         let good = valid_room_id(room) && from.len() <= 24 && from.chars().all(|c| c.is_ascii_digit()) && from.chars().any(|c| c != '0');
-        if good { Ok(Self { room: room.into(), from: from.into() }) } else { Err("邀请链接不完整") }
+        if !good { return Err("邀请链接不完整") }
+        // 包着链接的括号、引号和引出它的冒号一起去掉
+        let a = text[..at].trim_end().trim_end_matches(['(', '（', '[', '<', '"', '“', '：', ':']).trim_end();
+        let b = rest[url.len()..].trim_start_matches([')', '）', ']', '>', '"', '”', '，', '。']).trim_start();
+        let words = if a.is_empty() || b.is_empty() { format!("{a}{b}") } else { format!("{a} {b}") };
+        Ok((Self { room: room.into(), from: from.into() }, words))
     }
     pub fn url(&self) -> String {
         format!("https://st.music.163.com/listen-together/multishare/index.html?roomId={}&inviterUid={}&isFLT=false", self.room, self.from)
@@ -466,6 +476,11 @@ mod tests {
         assert!(Invite::find(&url.replace("=77", "=0")).is_err());
         assert!(Invite::find("https://st.music.163.com/listen-together/share?x=1").unwrap_err().contains("双人"));
         assert!(Invite::find("你好").is_err());
+        let left = |s: &str| Invite::cut(s).unwrap().1;
+        assert_eq!(left(&url), "");
+        assert_eq!(left(&format!("来听歌：{url} 快来")), "来听歌 快来");
+        assert_eq!(left(&format!("第一行\n第二行\n{}", url.replace('&', "&amp;"))), "第一行\n第二行");
+        assert_eq!(left(&format!("进来（{url}）")), "进来");
     }
 
     #[test]
