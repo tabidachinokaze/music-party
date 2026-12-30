@@ -78,6 +78,42 @@ impl End {
 impl Shell {
     // —— 歌词 ——
 
+    /// 一句下面跟着的小字：罗马音，再是译文
+    fn under<'a>(&self, l: &'a Line) -> impl Iterator<Item = &'a str> {
+        [(self.romaji, &l.ro), (self.translate, &l.tr)].into_iter().filter(|x| x.0 && !x.1.is_empty()).map(|x| x.1.as_str())
+    }
+    /// 译文按钮：没有罗马音的歌点一下开或关，有的依次是译文、罗马音、都显示、都不显示
+    pub(super) fn trans_btn(&self, id: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
+        let has = self.lines.iter().any(|l| !l.ro.is_empty());
+        let on = self.translate || (self.romaji && has);
+        let label = match (self.translate, self.romaji && has) {
+            (false, false) => "显示译文",
+            (true, false) if has => "正在显示译文，点一下换成罗马音",
+            (true, false) => "隐藏译文",
+            (false, true) => "正在显示罗马音，点一下加上译文",
+            (true, true) => "正在显示罗马音和译文，点一下都隐藏",
+        };
+        tint(ic(id, "trans", label, c(if on { 0x8A4A12 } else { INK }))).on_click(cx.listener(move |t, _, _, cx| {
+            if !has {
+                t.translate = !t.translate;
+                return cx.notify();
+            }
+            (t.translate, t.romaji) = match (t.translate, t.romaji) {
+                (false, false) => (true, false),
+                (true, false) => (false, true),
+                (false, true) => (true, true),
+                (true, true) => (false, false),
+            };
+            let now = match (t.translate, t.romaji) {
+                (true, true) => "显示罗马音和译文",
+                (true, false) => "显示译文",
+                (false, true) => "显示罗马音",
+                (false, false) => "只显示原文",
+            };
+            t.tell(now, cx)
+        }))
+    }
+
     /// 歌词窗口：高度里放得下几句就放几句。滚轮翻看；自己听时双击一句就从那里放
     pub(super) fn words(&self, w: f32, h: f32, t: Type, cx: &mut Context<Self>) -> Div {
         let (ink, soft) = if t.night { (c(0xFFE6BF), wt(0.76)) } else { (c(INK), c(SUB)) };
@@ -93,7 +129,7 @@ impl Shell {
             .lines
             .iter()
             .enumerate()
-            .map(|(i, l)| tall(&l.text, if Some(i) == cur { t.big * 1.04 } else { t.small }, w) + if self.translate && !l.tr.is_empty() { tall(&l.tr, t.tr, w) } else { 0. })
+            .map(|(i, l)| tall(&l.text, if Some(i) == cur { t.big * 1.04 } else { t.small }, w) + self.under(l).map(|x| tall(x, t.tr, w)).sum::<f32>())
             .collect();
         let last = span(&high, t.gap, h, high.len() - 1, false).start;
         let see = match self.peek {
@@ -121,7 +157,7 @@ impl Shell {
                     .font_weight(if on { FontWeight::BOLD } else { FontWeight::NORMAL })
                     .text_color(if on && !l.words.is_empty() { dim } else if on { ink } else { soft })
                     .child(if on && !l.words.is_empty() { sung(l, now, ink).into_any_element() } else { l.text.clone().into_any_element() })
-                    .when(self.translate && !l.tr.is_empty(), |d| d.child(div().text_size(px(t.tr)).font_weight(FontWeight::NORMAL).text_color(soft).child(l.tr.clone()))),
+                    .children(self.under(l).map(|x| div().text_size(px(t.tr)).font_weight(FontWeight::NORMAL).text_color(soft).child(x.to_string()))),
             );
         }
         out

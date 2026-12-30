@@ -337,6 +337,9 @@ pub struct Shell {
     pub similar: Vec<Song>,
     pub(super) extra_for: u64,
     pub translate: bool,
+    pub romaji: bool,
+    /// 补过坏字的歌词，同一首再放时不用再找一遍
+    pub mended: std::collections::HashMap<u64, Vec<Line>>,
     pub level: &'static str,
     /// 当前歌已交给播放线程；没有时从 resume_at 开始放
     pub(super) ready: bool,
@@ -647,6 +650,8 @@ impl Shell {
             similar: vec![],
             extra_for: 0,
             translate: prefs.translate,
+            romaji: prefs.romaji,
+            mended: Default::default(),
             level: LEVELS.into_iter().find(|l| *l == prefs.level).unwrap_or("exhigh"),
             ready: false,
             resume_at: 0,
@@ -879,6 +884,8 @@ impl Shell {
                         "open" => t.open_room = true,
                         "join" => t.lobby = Lobby::Invite,
                         "match" => t.lobby = Lobby::Match,
+                        "tr" => t.translate = true,
+                        "ro" => t.romaji = true,
                         "matched" => {
                             if let Some(r) = &mut t.room { r.kind = 3 }
                             t.matched_with = t.daily.get(3).cloned()
@@ -1160,7 +1167,7 @@ impl Shell {
             Some(a) if std::env::var_os("MP_ACCOUNT").is_none() => a.uid.clone(),
             _ => self.prefs.uid.clone(),
         };
-        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, tray: self.tray, told: self.prefs.told, notify: self.notify, report: self.report.clone(), keys: self.keys, mini_at: self.mini.at, theme: self.theme, zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
+        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, romaji: self.romaji, tray: self.tray, told: self.prefs.told, notify: self.notify, report: self.report.clone(), keys: self.keys, mini_at: self.mini.at, theme: self.theme, zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
         if p != self.prefs {
             memo::save_prefs(&p);
             self.prefs = p
@@ -1419,12 +1426,27 @@ impl Shell {
             self.lines_for = song.id;
             self.lines.clear();
             self.peek = None;
-            let (a, id) = (self.api.clone(), song.id);
-            self.run(cx, async move { a.lyric(id).await }, move |t, r, _| {
-                if t.lines_for == id {
-                    t.lines = r.unwrap_or_default()
-                }
-            });
+            let (a, id, one) = (self.api.clone(), song.id, song.clone());
+            if let Some(l) = self.mended.get(&id) {
+                self.lines = l.clone()
+            } else {
+                self.run(cx, async move { a.lyric(id).await }, move |t, r, cx| {
+                    if t.lines_for != id {
+                        return;
+                    }
+                    t.lines = r.unwrap_or_default();
+                    if lyric::broken(&t.lines) {
+                        let (a, old) = (t.api.clone(), t.lines.clone());
+                        // 找别的版本要几秒，先把能推断的补上
+                        lyric::guess(&mut t.lines);
+                        lyric::blank(&mut t.lines);
+                        t.run(cx, async move { a.mend_lyric(&one, old).await }, move |t, l, _| {
+                            if t.lines_for == id { t.lines = l.clone() }
+                            t.mended.insert(id, l);
+                        })
+                    }
+                });
+            }
         }
         if self.page == Page::Player {
             self.load_extra(cx)

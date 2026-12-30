@@ -536,10 +536,7 @@ impl Shell {
             })) })
             .child(tint(ic("p-full", "full", "全屏歌词", c(INK))).on_click(cx.listener(|t, _, _, cx| t.go(Page::Lyrics, cx))))
             .child(tint(ic("p-mini", "mini", "小窗模式", c(INK))).on_click(cx.listener(|t, _, _, cx| t.open_mini(cx))))
-            .child(tint(ic("trans", "trans", if self.translate { "隐藏译文" } else { "显示译文" }, c(if self.translate { 0x8A4A12 } else { INK }))).on_click(cx.listener(|t, _, _, cx| {
-                t.translate = !t.translate;
-                cx.notify()
-            })))
+            .child(self.trans_btn("trans", cx))
             .child(self.sleep_btn("p-sleep", cx));
         if fit.two() {
             for (k, mark, label) in [(Side::Next, "list", "接下来"), (Side::Comments, "note", "评论"), (Side::Similar, "alike", "相似歌曲")] {
@@ -742,6 +739,9 @@ impl Shell {
         let vol = (fit.w < 860.).then(|| div().mt(px(16.)).child(div().text_size(px(14.)).font_weight(FontWeight::MEDIUM).child("音量")).child(div().flex().items_center().gap(px(12.)).h(px(44.)).max_w(px(280.)).on_scroll(Self::vol_wheel(false, cx)).child(icon("vol", 20., c(RIVER))).child(div().flex_1().child(Slider::new(&self.vol).accessibility_label("我的音量")))));
         let play = div().flex_1().min_w(px(280.)).child(hd("播放")).child(div().text_size(px(14.)).font_weight(FontWeight::MEDIUM).child("音质")).child(q).child(sub("高音质需要账号有相应权限。")).children(vol).child(div().mt(px(16.)).flex().child(txt("set-tr", if self.translate { "歌词译文：显示" } else { "歌词译文：不显示" }).on_click(cx.listener(|t, _, _, cx| {
             t.translate = !t.translate;
+            cx.notify()
+        })))).child(div().flex().child(txt("set-ro", if self.romaji { "歌词罗马音：显示" } else { "歌词罗马音：不显示" }).on_click(cx.listener(|t, _, _, cx| {
+            t.romaji = !t.romaji;
             cx.notify()
         })))).child(div().flex().child(txt("set-mini", "切换到小窗模式").on_click(cx.listener(|t, _, _, cx| t.open_mini(cx))))).child(div().flex().child(txt("set-sleep", self.sleep_left().map_or("定时关闭".into(), |l| format!("定时关闭：{l}"))).on_click(cx.listener(|t, _, _, cx| {
             t.dialog = Some(Dialog::Sleep);

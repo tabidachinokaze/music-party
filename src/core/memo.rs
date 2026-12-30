@@ -12,6 +12,8 @@ pub struct Prefs {
     pub repeat: u8,
     pub level: String,
     pub translate: bool,
+    /// 歌词下面显示罗马音
+    pub romaji: bool,
     /// 关窗后留在托盘
     pub tray: bool,
     /// 已经提示过“还在托盘里”
@@ -37,7 +39,7 @@ pub struct Prefs {
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, tray: true, told: false, notify: true, report: vec![], keys: false, mini_at: None, theme: 0, zoom: 100, blur: 1, veil: 1, recent: vec![], uid: String::new() }
+        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, romaji: false, tray: true, told: false, notify: true, report: vec![], keys: false, mini_at: None, theme: 0, zoom: 100, blur: 1, veil: 1, recent: vec![], uid: String::new() }
     }
 }
 

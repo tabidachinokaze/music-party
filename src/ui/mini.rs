@@ -287,7 +287,7 @@ impl Shell {
         let (name, by) = song.as_ref().map_or((if self.room.is_some() { "房间里还没有歌" } else { "还没有在放的歌" }.to_string(), String::new()), |s| (s.name.clone(), s.artist.clone()));
         // 没有可唱的句子时，歌名就是主角
         let (head, main, low) = match &line {
-            Some(l) => (if by.is_empty() { name } else { format!("{name} · {by}") }, l.text.clone(), if self.translate && !l.tr.is_empty() { l.tr.clone() } else { next.unwrap_or_default() }),
+            Some(l) => (if by.is_empty() { name } else { format!("{name} · {by}") }, l.text.clone(), if self.translate && !l.tr.is_empty() { l.tr.clone() } else if self.romaji && !l.ro.is_empty() { l.ro.clone() } else { next.unwrap_or_default() }),
             None => (by, name, next.unwrap_or_else(|| if song.is_some() { "还没有取到歌词".into() } else { String::new() })),
         };
         let (big, two) = sized(&main);

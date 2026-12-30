@@ -1,4 +1,4 @@
-//! 接口自检。`cloud-write` 会改动 b 号的云盘，要先经用户同意：传一首自己生成的测试音，核对后删掉；`singer` 只读，看歌手的全部歌曲和专辑翻页、排序、相似歌手、粉丝数和介绍；`star-write` 会改动 b 号的收藏，要先经用户同意：歌手、专辑、歌单各收藏一个没收藏过的，核对后取消；`shelves` 只读，b 看听歌排行、收藏的歌手、各类收藏状态，以及和 a 都喜欢几首；`people` 只读，b 看 a 的主页、关注和粉丝翻页、搜用户；`cut` 从 b 号歌单移除 `add` 加的那首；`make` 给 b 号新建一个仅自己可见的歌单（会留下）；`notes` 只读，看评论翻页；`private` 只读，看 `make` 建的歌单是否仅自己可见；`recent` 只读 b 号的最近播放；`add` 往 b 号歌最少的自建歌单真加一首歌（会改动歌单，不会移除）；`find` 只读检查搜索翻页、专辑和加歌单前的核对；`hello` 让 a 给 b 发一句，`unread` 看 b 的未读，配合界面测提醒；`dm` 让 b 接收私信通知、a 发一句，量多久收到，再清未读；`talk` 用 b 号私密房测表情、@ 和成员推歌记录，测完退房；`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
+//! 接口自检。`garbled 歌曲编号…` 只读，看歌词里的坏字出在哪一份；`cloud-write` 会改动 b 号的云盘，要先经用户同意：传一首自己生成的测试音，核对后删掉；`singer` 只读，看歌手的全部歌曲和专辑翻页、排序、相似歌手、粉丝数和介绍；`star-write` 会改动 b 号的收藏，要先经用户同意：歌手、专辑、歌单各收藏一个没收藏过的，核对后取消；`shelves` 只读，b 看听歌排行、收藏的歌手、各类收藏状态，以及和 a 都喜欢几首；`people` 只读，b 看 a 的主页、关注和粉丝翻页、搜用户；`cut` 从 b 号歌单移除 `add` 加的那首；`make` 给 b 号新建一个仅自己可见的歌单（会留下）；`notes` 只读，看评论翻页；`private` 只读，看 `make` 建的歌单是否仅自己可见；`recent` 只读 b 号的最近播放；`add` 往 b 号歌最少的自建歌单真加一首歌（会改动歌单，不会移除）；`find` 只读检查搜索翻页、专辑和加歌单前的核对；`hello` 让 a 给 b 发一句，`unread` 看 b 的未读，配合界面测提醒；`dm` 让 b 接收私信通知、a 发一句，量多久收到，再清未读；`talk` 用 b 号私密房测表情、@ 和成员推歌记录，测完退房；`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
 use music_party::core::{account, api::*, audio::Audio, live::{Live, feed, watch}, notice, room::{Invite, Pace, Timeline}};
 use std::time::{Duration, Instant};
 
@@ -864,6 +864,37 @@ fn main() {
             let (Some(a), Some(b)) = (find("a"), find("b")) else { return println!("需要两个账号") };
             say("a 发给 b", &a.send_private(b.me, "测试一下提醒").await, |_| "成功".into());
             return unread(&a, &b).await;
+        }
+        if has("garbled") {
+            // 只读：歌词里有没有坏字，以及各份歌词同一处是什么。只打印坏字前后几个字
+            let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
+            let b = Api::new(Some(b));
+            for id in std::env::args().filter_map(|a| a.parse::<u64>().ok()) {
+                let all = match b.lyric_raw(id).await {
+                    Ok(l) => l,
+                    Err(e) => return println!("STOP {e}"),
+                };
+                for (name, text) in &all {
+                    let bad: Vec<_> = text.lines().filter(|l| l.contains('\u{FFFD}')).collect();
+                    println!("{id} {name}：{} 行，坏字 {} 行", text.lines().count(), bad.len());
+                    for l in bad.iter().take(3) {
+                        let c: Vec<char> = l.chars().collect();
+                        let i = c.iter().position(|c| *c == '\u{FFFD}').unwrap_or(0);
+                        println!("  行首 {}，坏处 {:?}", c.iter().take(12).collect::<String>(), c[i.saturating_sub(18)..(i + 20).min(c.len())].iter().collect::<String>())
+                    }
+                }
+                nap(600).await;
+                let (Ok(one), Ok(old)) = (b.songs(&[id]).await, b.lyric(id).await) else { continue };
+                println!("{id} 罗马音 {} / {} 句", old.iter().filter(|l| !l.ro.is_empty()).count(), old.len());
+                if music_party::core::lyric::broken(&old) {
+                    let new = b.mend_lyric(&one[0], old.clone()).await;
+                    for (o, n) in old.iter().zip(&new).filter(|x| x.0.text.contains('\u{FFFD}')) {
+                        let got: Vec<_> = o.text.chars().zip(n.text.chars()).filter(|x| x.0 != x.1).map(|x| format!("{}→{}", x.0, x.1)).collect();
+                        println!("  {} 毫秒那句：{got:?}，还缺 {}，罗马音还缺 {}", o.at, n.text.contains('□'), n.ro.contains('□'))
+                    }
+                }
+            }
+            return;
         }
         if has("third") {
             for (n, acc) in &accounts {
