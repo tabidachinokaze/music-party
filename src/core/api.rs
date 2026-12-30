@@ -214,6 +214,8 @@ fn demo(_: &str) -> Value {
 #[derive(Clone)]
 pub struct Api {
     pub offline: bool,
+    /// 自检时打印歌曲操作的结果码
+    pub verbose: bool,
     client: Arc<ApiClient>,
     /// 上报听歌专用的登录信息，和 ncm-api-rs 的 scrobble 一样用 Mac 标识
     log_cookie: Option<String>,
@@ -306,6 +308,7 @@ impl Api {
     pub fn demo() -> Self {
         Self {
             offline: true,
+            verbose: false,
             me: 1101,
             #[cfg(any(test, feature = "shot"))]
             demo_room: Arc::new(std::sync::Mutex::new(demo(&format!("{MULTI}match/status/get"))["data"]["multiLtRoomSnapshot"].take())),
@@ -316,6 +319,7 @@ impl Api {
         runtime();
         Self {
             offline: false,
+            verbose: false,
             client: Arc::new(ApiClient::new(acc.map(Account::cookie_header))),
             log_cookie: acc.map(|a| {
                 let mut c = cookie::cookie_to_json(&a.cookie_header());
@@ -1245,6 +1249,7 @@ impl Api {
         let v = self.call(&format!("{MULTI}match/song/operate"), json!({"roomId": id, "songId": song.to_string(), "bizId": biz.to_string(), "operate": op as u8})).await?;
         let d = &v["data"];
         let msg = text(&d["failedMsg"]);
+        if self.verbose { println!("     结果码 {} result {} 说明“{msg}”", d["failedCode"], d["result"]) }
         if room::accepted(d) { Ok(msg) } else { Err(Error::Denied(if msg.is_empty() { tr("操作没有成功").into() } else { msg })) }
     }
     /// 房间聊天，时间早的在前。`cursor` 为空取最近的，否则接着往前取

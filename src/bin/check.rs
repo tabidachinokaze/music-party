@@ -1,5 +1,5 @@
-//! 接口自检。`cloud-write` 会改动 b 号的云盘，要先经用户同意：传一首自己生成的测试音，核对后删掉；`singer` 只读，看歌手的全部歌曲和专辑翻页、排序、相似歌手、粉丝数和介绍；`star-write` 会改动 b 号的收藏，要先经用户同意：歌手、专辑、歌单各收藏一个没收藏过的，核对后取消；`shelves` 只读，b 看听歌排行、收藏的歌手、各类收藏状态，以及和 a 都喜欢几首；`people` 只读，b 看 a 的主页、关注和粉丝翻页、搜用户；`cut` 从 b 号歌单移除 `add` 加的那首；`make` 给 b 号新建一个仅自己可见的歌单（会留下）；`notes` 只读，看评论翻页；`private` 只读，看 `make` 建的歌单是否仅自己可见；`recent` 只读 b 号的最近播放；`add` 往 b 号歌最少的自建歌单真加一首歌（会改动歌单，不会移除）；`find` 只读检查搜索翻页、专辑和加歌单前的核对；`hello` 让 a 给 b 发一句，`unread` 看 b 的未读，配合界面测提醒；`dm` 让 b 接收私信通知、a 发一句，量多久收到，再清未读；`talk` 用 b 号私密房测表情、@ 和成员推歌记录，测完退房；`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
-use music_party::core::{account, api::*, audio::Audio, live::{Live, feed, watch}, notice, room::{Invite, Pace, Timeline}};
+//! 接口自检。`cloud-write` 会改动 b 号的云盘，要先经用户同意：传一首自己生成的测试音，核对后删掉；`push-gap` 用 b 号开一间公开房推三首歌，约两分钟后退房，也要先经用户同意；`singer` 只读，看歌手的全部歌曲和专辑翻页、排序、相似歌手、粉丝数和介绍；`star-write` 会改动 b 号的收藏，要先经用户同意：歌手、专辑、歌单各收藏一个没收藏过的，核对后取消；`shelves` 只读，b 看听歌排行、收藏的歌手、各类收藏状态，以及和 a 都喜欢几首；`people` 只读，b 看 a 的主页、关注和粉丝翻页、搜用户；`cut` 从 b 号歌单移除 `add` 加的那首；`make` 给 b 号新建一个仅自己可见的歌单（会留下）；`notes` 只读，看评论翻页；`private` 只读，看 `make` 建的歌单是否仅自己可见；`recent` 只读 b 号的最近播放；`add` 往 b 号歌最少的自建歌单真加一首歌（会改动歌单，不会移除）；`find` 只读检查搜索翻页、专辑和加歌单前的核对；`hello` 让 a 给 b 发一句，`unread` 看 b 的未读，配合界面测提醒；`dm` 让 b 接收私信通知、a 发一句，量多久收到，再清未读；`talk` 用 b 号私密房测表情、@ 和成员推歌记录，测完退房；`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
+use music_party::core::{account, api::*, audio::Audio, live::{Live, feed, watch}, notice, room::{Invite, Pace, Timeline}, wait::{End, Waiting, too_soon}};
 use std::time::{Duration, Instant};
 
 #[path = "check/entry.rs"]
@@ -504,6 +504,69 @@ async fn talk(b: &Api) {
     say("退房", &b.leave_room(&r.id).await, |_| "成功".into());
 }
 
+/// 公开房推歌的间隔：开一间公开房，推一首，马上再推一首看怎么拒绝，然后按程序里的规则等着推完三首，最后退房
+async fn push_gap(b: &mut Api) {
+    b.verbose = true;
+    let b = &*b;
+    if !matches!(b.room().await, Ok(None)) {
+        return println!("STOP b 已在房间或查不到状态");
+    }
+    let songs: Vec<_> = match b.daily().await {
+        Ok(l) => l.into_iter().filter(|s| !s.dead && !s.trial).take(3).collect(),
+        Err(e) => return println!("STOP {e}"),
+    };
+    if songs.len() < 3 { return println!("STOP 能推的歌不够") }
+    let r = match b.create_room(442682, false).await {
+        Ok(r) => r,
+        Err(e) => return println!("STOP 开房 {e}"),
+    };
+    let start = Instant::now();
+    let at = |s: &str| println!("{:>7.1} 秒 {s}", start.elapsed().as_secs_f32());
+    at(&format!("开房成功，类型 {}，私密 {}", r.kind, r.private));
+    let mut w = Waiting::default();
+    w.enter(&r.id);
+    let ids: Vec<_> = songs.iter().map(|s| s.id).collect();
+    songs.into_iter().for_each(|s| _ = w.add(s));
+    let (mut sent, mut early, mut beat) = (0, false, Instant::now());
+    while !w.items.is_empty() && !w.stuck() && sent < 6 && start.elapsed() < Duration::from_secs(240) {
+        if let Some(s) = w.take(Instant::now()) {
+            let no = ids.iter().position(|i| *i == s.id).unwrap_or(0) + 1;
+            at(&format!("推第 {no} 首"));
+            let got = b.operate(&r.id, Op::Push, s.id, 0).await;
+            sent += 1;
+            say(&format!("推第 {no} 首"), &got, |m| m.clone());
+            let end = match got {
+                Ok(_) => End::Pushed,
+                Err(Error::Denied(m)) if too_soon(&m) => End::TooSoon(m),
+                Err(Error::Denied(m)) => End::Refused(m),
+                Err(e) => End::Lost(e.to_string()),
+            };
+            w.done(s.id, Instant::now(), true, end);
+            at("收到结果");
+            if !early && !w.stuck() {
+                early = true;
+                at("故意马上再推第 2 首");
+                let got = b.operate(&r.id, Op::Push, ids[1], 0).await;
+                sent += 1;
+                match got {
+                    Ok(_) => { println!("注意 没有被拒绝"); w.remove(ids[1]) }
+                    Err(Error::Denied(m)) => println!("被拒绝，程序认得出是太快：{}", too_soon(&m)),
+                    Err(e) => { println!("STOP {e}"); break }
+                }
+            }
+        }
+        if beat.elapsed() > Duration::from_secs(25) {
+            beat = Instant::now();
+            if !say("心跳", &b.heartbeat(&r.id).await, |h| if h.is_some() { "房间还在".into() } else { "房间没了".into() }) { break }
+        }
+        nap(200).await
+    }
+    println!("{} 还剩 {} 首没推，停住 {}", if w.items.is_empty() { "PASS" } else { "FAIL" }, w.items.len(), w.stuck());
+    say("退房", &b.leave_room(&r.id).await, |_| "成功".into());
+    nap(800).await;
+    say("已离开", &b.room().await, |r| r.is_none().to_string());
+}
+
 /// 只列字段名与数字，不显示文字内容
 fn shape(v: &serde_json::Value, deep: u8) -> String {
     use serde_json::Value as V;
@@ -934,6 +997,10 @@ fn main() {
                 third(n, &a).await
             }
             return;
+        }
+        if has("push-gap") {
+            let Some((_, acc)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
+            return push_gap(&mut Api::new(Some(acc))).await;
         }
         if has("people") {
             let find = |k: &str| accounts.iter().find(|a| a.0 == k).map(|(_, a)| Api::new(Some(a)));
