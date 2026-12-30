@@ -1,4 +1,4 @@
-//! 私信里朋友在不在线。接口一次只能查一个人，所以只查看得见的，一个查完再查下一个。
+//! 私信和邀请列表里朋友在不在线。接口一次只能查一个人，所以只查看得见的，一个查完再查下一个。
 use super::widgets::px;
 use super::{shell::*, widgets::*};
 use gpui_kit::{prelude::*, *};
@@ -32,13 +32,17 @@ impl Shell {
     pub(super) fn is_online(&self, uid: u64) -> Option<bool> {
         self.online.at(uid, Instant::now())
     }
-    /// 开着私信、窗口在前台时才查
+    /// 开着私信或邀请列表、窗口在前台时才查
     pub(super) fn look_online(&mut self, cx: &mut Context<Self>) {
         // 演示数据不联网，截图的窗口又常在后台，不管前后台
-        if self.online.busy || !(self.active || self.api.offline) || self.page != Page::Messages {
+        if self.online.busy || !(self.active || self.api.offline) {
             return;
         }
-        let peer = self.peer.as_ref().filter(|p| p.official.is_none()).map(|p| p.uid);
+        let inviting = self.dialog == Some(Dialog::Invite);
+        if !inviting && self.page != Page::Messages {
+            return;
+        }
+        let peer = self.peer.as_ref().filter(|p| !inviting && p.official.is_none()).map(|p| p.uid);
         let Some(uid) = self.online.due(peer, Instant::now()) else { return };
         self.online.busy = true;
         let a = self.api.clone();
@@ -51,8 +55,12 @@ impl Shell {
     /// 头像，在线的右下角有个绿点
     pub(super) fn live_face(&mut self, uid: u64, url: &str, name: &str, size: f32, cx: &mut Context<Self>) -> Div {
         let on = self.is_online(uid) == Some(true);
+        self.dotted(on, PAPER, url, name, size, cx)
+    }
+    /// `rim` 是头像后面的底色，绿点外面留一圈
+    pub(super) fn dotted(&mut self, on: bool, rim: u32, url: &str, name: &str, size: f32, cx: &mut Context<Self>) -> Div {
         let face = self.face(url, name, size, cx);
-        div().relative().flex_none().size(px(size)).child(face).when(on, |d| d.child(div().absolute().right(px(-1.)).bottom(px(-1.)).size(px(13.)).rounded_full().border_2().border_color(c(PAPER)).bg(raw(0x3FA76F))))
+        div().relative().flex_none().size(px(size)).child(face).when(on, |d| d.child(div().absolute().right(px(-1.)).bottom(px(-1.)).size(px(13.)).rounded_full().border_2().border_color(c(rim)).bg(raw(0x3FA76F))))
     }
 }
 

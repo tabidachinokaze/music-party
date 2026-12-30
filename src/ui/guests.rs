@@ -93,9 +93,15 @@ impl Shell {
         if all.is_empty() && end == End::Done {
             list = list.child(sub(if word.trim().is_empty() { tr("还没有可以邀请的朋友，可以复制链接发给他们。") } else { tr("没有找到这个人") }))
         }
-        for (f, note) in all {
-            let face = self.face(&f.avatar, &f.who, 40., cx);
+        self.online.seen.clear();
+        for (i, (f, note)) in all.into_iter().enumerate() {
             let (sent, inside) = (self.busy.contains(&format!("inv{}", f.uid)), here.contains(&f.uid));
+            // 已经在房间里的不用查，肯定在线
+            if !inside && Self::in_sight(&self.guests.list, i) {
+                self.online.seen.push(f.uid)
+            }
+            let on = inside || self.is_online(f.uid) == Some(true);
+            let face = self.dotted(on, 0xF7FBFC, &f.avatar, &f.who, 40., cx);
             let side = if inside {
                 tiny(tr("已在房间")).flex_none().into_any_element()
             } else {
