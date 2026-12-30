@@ -1,4 +1,6 @@
 //! 私信里的卡片、列表摘要和时间写法。
+use crate::core::tongue::tr;
+use crate::tf;
 use super::{model::*, room::Invite};
 use serde_json::Value;
 
@@ -157,7 +159,7 @@ impl Slip {
 /// 只用来显示：核对私信发没发出去要用原文，所以不改 `Message`
 pub fn linked(words: &str) -> Option<(Slip, String)> {
     let (i, rest) = Invite::cut(words).ok()?;
-    Some((Slip { title: "加入多人一起听".into(), note: String::new(), cover: String::new(), to: Some(To::Room(i.url())) }, rest))
+    Some((Slip { title: tr("加入多人一起听").into(), note: String::new(), cover: String::new(), to: Some(To::Room(i.url())) }, rest))
 }
 
 /// 几行并成一行
@@ -169,10 +171,10 @@ pub fn brief(raw: &Value) -> String {
     let v = inner(raw);
     let own = flat(&text(&v["generalMsg"]["inboxBriefContent"]));
     if !own.is_empty() { return own }
-    if let Some(Media::Voice { secs, .. }) = Media::parse(raw) && said(raw).is_empty() { return format!("[语音] {secs} 秒") }
-    if let (Some((s, _)), true) = (Slip::parse(raw), text(&v["msg"]).trim().is_empty()) { return format!("[卡片] {}", s.title) }
+    if let Some(Media::Voice { secs, .. }) = Media::parse(raw) && said(raw).is_empty() { return tf!("[语音] {} 秒", secs) }
+    if let (Some((s, _)), true) = (Slip::parse(raw), text(&v["msg"]).trim().is_empty()) { return tf!("[卡片] {}", s.title) }
     let words = message_text(raw);
-    linked(&words).map_or_else(|| flat(&words), |(_, rest)| format!("[一起听邀请] {}", flat(&rest)).trim_end().into())
+    linked(&words).map_or_else(|| flat(&words), |(_, rest)| tf!("[一起听邀请] {}", flat(&rest)).trim_end().into())
 }
 
 /// 1970 年起的第几天换成年月日
@@ -198,10 +200,10 @@ pub fn moment(at: u64, now: u64, full: bool) -> String {
     let ((y, m, n), this) = (ymd(d), ymd(today).0);
     let date = match today.saturating_sub(d) {
         0 => return hm,
-        1 => "昨天".into(),
-        2..=6 => format!("周{}", ["四", "五", "六", "日", "一", "二", "三"][(d % 7) as usize]),
-        _ if y == this => format!("{m}月{n}日"),
-        _ if full => format!("{y}年{m}月{n}日"),
+        1 => tr("昨天").into(),
+        2..=6 => [tr("周四"), tr("周五"), tr("周六"), tr("周日"), tr("周一"), tr("周二"), tr("周三")][(d % 7) as usize].into(),
+        _ if y == this => tf!("{}月{}日", m, n),
+        _ if full => tf!("{}年{}月{}日", y, m, n),
         _ => format!("{y}/{m}/{n}"),
     };
     if full { format!("{date} {hm}") } else { date }

@@ -1,4 +1,6 @@
 //! 定时关闭：到点停掉自己这边的声音，也可以等正在放的这首放完。不离开房间，不退出程序。
+use crate::core::tongue::tr;
+use crate::tf;
 use super::widgets::px;
 use super::{shell::*, widgets::*};
 use gpui_kit::{prelude::*, *};
@@ -58,7 +60,7 @@ impl Shell {
                 } else {
                     self.toggle(cx)
                 }
-                self.tell(if room { "定时到了，已停掉你这边的声音" } else { "定时到了，已经停下" }, cx);
+                self.tell(if room { tr("定时到了，已停掉你这边的声音") } else { tr("定时到了，已经停下") }, cx);
                 return ended && !room;
             }
         }
@@ -68,14 +70,14 @@ impl Shell {
     pub(super) fn sleep_left(&self) -> Option<String> {
         match self.sleep {
             Sleep::Off => None,
-            Sleep::At(t) => Some(format!("还剩 {} 分钟", t.saturating_duration_since(Instant::now()).as_secs().div_ceil(60).max(1))),
-            Sleep::Last(_) => Some("放完这首就停".into()),
+            Sleep::At(t) => Some(tf!("还剩 {} 分钟", t.saturating_duration_since(Instant::now()).as_secs().div_ceil(60).max(1))),
+            Sleep::Last(_) => Some(tr("放完这首就停").into()),
         }
     }
     pub(super) fn sleep_btn(&self, id: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
         let left = self.sleep_left();
         let color = c(if left.is_some() { 0x8A4A12 } else { INK });
-        tint(ic(id, "timer", left.map_or("定时关闭".into(), |l| format!("定时关闭：{l}")), color)).on_click(cx.listener(|t, _, _, cx| {
+        tint(ic(id, "timer", left.map_or(tr("定时关闭").into(), |l| tf!("定时关闭：{}", l)), color)).on_click(cx.listener(|t, _, _, cx| {
             t.dialog = Some(Dialog::Sleep);
             cx.notify()
         }))
@@ -84,28 +86,28 @@ impl Shell {
         let left = self.sleep_left();
         let note = match (&left, self.mode) {
             (Some(l), _) => l.clone(),
-            (None, Mode::Room) => "到点只停你这边的声音，不离开房间，其他人照常听。".into(),
-            (None, Mode::Solo) => "到点自动暂停，程序不会退出。".into(),
+            (None, Mode::Room) => tr("到点只停你这边的声音，不离开房间，其他人照常听。").into(),
+            (None, Mode::Solo) => tr("到点自动暂停，程序不会退出。").into(),
         };
         let mut rows = div().flex().flex_col().gap(px(10.));
         for line in [[15u64, 30, 45], [60, 90, 0]] {
             rows = rows.child(div().flex().gap(px(10.)).children(line.map(|m| {
                 let on = if m == 0 { matches!(self.sleep, Sleep::Last(_)) } else { matches!(self.sleep, Sleep::At(_)) && self.sleep_min == m };
-                let label = if m == 0 { "放完这首".to_string() } else { format!("{m} 分钟") };
+                let label = if m == 0 { tr("放完这首").to_string() } else { tf!("{} 分钟", m) };
                 btn(("sleep", m), label, if on { Tone::Primary } else { Tone::Soft }).flex_1().on_click(cx.listener(move |t, _, _, cx| {
                     if m > 0 {
                         (t.sleep, t.sleep_min) = (Sleep::At(Instant::now() + Duration::from_secs(m * 60)), m)
                     } else if let Some(s) = t.now().filter(|_| t.playing).map(|s| s.id) {
                         t.sleep = Sleep::Last(s)
                     } else {
-                        return t.tell("现在没有在放的歌", cx);
+                        return t.tell(tr("现在没有在放的歌"), cx);
                     }
                     t.dialog = None;
-                    t.tell(if m == 0 { "放完这首就停".to_string() } else { format!("{m} 分钟后停") }, cx)
+                    t.tell(if m == 0 { tr("放完这首就停").to_string() } else { tf!("{} 分钟后停", m) }, cx)
                 }))
             })))
         }
-        let label = "到点后先把正在放的那首放完";
+        let label = tr("到点后先把正在放的那首放完");
         let whole = div()
             .id("sleep-whole")
             .role(Role::CheckBox)
@@ -121,15 +123,15 @@ impl Shell {
                 t.sleep_whole = !t.sleep_whole;
                 cx.notify()
             }));
-        let close = tint(ic("sleep-x", "x", "关闭", c(INK))).on_click(cx.listener(|t, _, _, cx| {
+        let close = tint(ic("sleep-x", "x", tr("关闭"), c(INK))).on_click(cx.listener(|t, _, _, cx| {
             t.dialog = None;
             cx.notify()
         }));
-        box_.child(div().flex().items_center().child(title("定时关闭")).child(close)).child(sub(note)).child(rows).child(
+        box_.child(div().flex().items_center().child(title(tr("定时关闭"))).child(close)).child(sub(note)).child(rows).child(
             div().flex().items_center().child(whole).child(div().flex_1()).when(left.is_some(), |d| {
-                d.child(txt("sleep-off", "取消定时").on_click(cx.listener(|t, _, _, cx| {
+                d.child(txt("sleep-off", tr("取消定时")).on_click(cx.listener(|t, _, _, cx| {
                     (t.sleep, t.dialog) = (Sleep::Off, None);
-                    t.tell("定时已取消", cx)
+                    t.tell(tr("定时已取消"), cx)
                 })))
             }),
         )

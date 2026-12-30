@@ -1,4 +1,5 @@
 //! 歌单分类：按场景、心情、风格这些找歌单。
+use crate::core::tongue::tr;
 use super::widgets::px;
 use super::{ease::End, pages::{body, top}, shell::*, widgets::*};
 use crate::core::model::{Card, Kind};
@@ -97,15 +98,15 @@ impl Shell {
     }
     pub(super) fn square_page(&mut self, fit: Fit, cx: &mut Context<Self>) -> AnyElement {
         let back = self.back_link(cx);
-        let page = body("square", fit, 12.).track_scroll(&self.square.scroll).child(back).child(top().child(h1("歌单分类")));
+        let page = body("square", fit, 12.).track_scroll(&self.square.scroll).child(back).child(top().child(h1(tr("歌单分类"))));
         let q = &self.square;
         if q.cats.is_empty() {
             let wait = q.cats_busy;
-            return page.child(if wait { sub("正在取…") } else { div().flex().child(txt("cats-retry", "没有取到，再试一次").on_click(cx.listener(|t, _, _, cx| t.need_cats(cx)))) }).into_any_element();
+            return page.child(if wait { sub(tr("正在取…")) } else { div().flex().child(txt("cats-retry", tr("没有取到，再试一次")).on_click(cx.listener(|t, _, _, cx| t.need_cats(cx)))) }).into_any_element();
         }
         let (at, cat, list, busy, end) = (q.group, q.cat.clone(), q.list.clone(), q.busy, End::of(q.busy, q.bad, q.more));
         let mut groups = div().flex().gap(px(22.));
-        for (i, (id, name)) in GROUPS.into_iter().enumerate() {
+        for (i, (id, name)) in GROUPS.map(|(id, name)| (id, tr(name))).into_iter().enumerate() {
             groups = groups.child(tab(id, name, i == at, 16.).on_click(cx.listener(move |t, _, _, cx| t.see_group(i, cx))))
         }
         let mut cats = div().flex().flex_wrap().gap_x(px(18.));
@@ -116,7 +117,7 @@ impl Shell {
         let head = div().flex_none().child(groups).child(cats);
         let page = page.child(head);
         if list.is_empty() {
-            return page.child(if busy { sub("正在取…").into_any_element() } else if end == End::Done { sub("这一类还没有歌单").into_any_element() } else { div().children(self.end("square-more", end, None, |t, cx| t.more_square(cx), cx)).into_any_element() }).into_any_element();
+            return page.child(if busy { sub(tr("正在取…")).into_any_element() } else if end == End::Done { sub(tr("这一类还没有歌单")).into_any_element() } else { div().children(self.end("square-more", end, None, |t, cx| t.more_square(cx), cx)).into_any_element() }).into_any_element();
         }
         let grid = self.grid("sq", &list, fit, Kind::List, cx);
         page.child(div().flex_none().child(grid).children(self.end("square-more", end, super::ease::rolls(&self.square.scroll), |t, cx| t.more_square(cx), cx))).into_any_element()

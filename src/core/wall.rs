@@ -1,4 +1,5 @@
 //! 自定义背景：选中的图片缩小后另存一份，原图挪走也不影响。
+use crate::core::tongue::tr;
 use super::memo;
 use image::{DynamicImage, ImageDecoder, ImageReader, RgbImage, RgbaImage, imageops::FilterType};
 use std::{io::Cursor, path::{Path, PathBuf}};
@@ -13,21 +14,21 @@ fn file() -> PathBuf {
 
 /// 读图并按拍摄方向摆正，最长边缩到 2560
 pub fn read(path: &Path) -> Result<RgbImage, String> {
-    let size = std::fs::metadata(path).map_err(|_| "打不开这个文件")?.len();
+    let size = std::fs::metadata(path).map_err(|_| tr("打不开这个文件"))?.len();
     if size == 0 || size > MAX_BYTES {
-        return Err("图片要在 20 MB 以内".into());
+        return Err(tr("图片要在 20 MB 以内").into());
     }
-    decode(&std::fs::read(path).map_err(|_| "打不开这个文件")?)
+    decode(&std::fs::read(path).map_err(|_| tr("打不开这个文件"))?)
 }
 fn decode(bytes: &[u8]) -> Result<RgbImage, String> {
     const BAD: &str = "请选 PNG、JPEG 或 WebP 图片";
-    let mut r = ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(|_| BAD)?;
+    let mut r = ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(|_| tr(BAD))?;
     let mut limits = image::Limits::default();
     (limits.max_image_width, limits.max_image_height) = (Some(MAX_SIDE), Some(MAX_SIDE));
     r.limits(limits);
-    let mut d = r.into_decoder().map_err(|_| BAD)?;
+    let mut d = r.into_decoder().map_err(|_| tr(BAD))?;
     let turn = d.orientation().ok();
-    let mut img = DynamicImage::from_decoder(d).map_err(|_| "这张图片读不出来，换一张试试")?;
+    let mut img = DynamicImage::from_decoder(d).map_err(|_| tr("这张图片读不出来，换一张试试"))?;
     if let Some(t) = turn {
         img.apply_orientation(t)
     }
@@ -47,9 +48,9 @@ pub fn keep(img: &RgbImage) -> Result<(), String> {
 }
 fn keep_at(img: &RgbImage, to: &Path) -> Result<(), String> {
     let mut out = Cursor::new(vec![]);
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90).encode_image(img).map_err(|_| "没能保存背景")?;
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90).encode_image(img).map_err(|_| tr("没能保存背景"))?;
     let tmp = to.with_extension("tmp");
-    to.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&tmp, out.into_inner())).and_then(|_| std::fs::rename(&tmp, to)).map_err(|_| "没能保存背景".into())
+    to.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&tmp, out.into_inner())).and_then(|_| std::fs::rename(&tmp, to)).map_err(|_| tr("没能保存背景").into())
 }
 pub fn kept() -> Option<RgbImage> {
     decode(&std::fs::read(file()).ok()?).ok()

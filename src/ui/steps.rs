@@ -1,4 +1,6 @@
 //! “我的”里的听歌足迹。
+use crate::core::tongue::tr;
+use crate::tf;
 use super::widgets::px;
 use super::{profile::small, shell::*, widgets::*};
 use crate::core::model::Steps;
@@ -18,10 +20,10 @@ pub struct Trace {
 /// 分钟数写成话；上百小时就不写零头
 fn span(mins: u64) -> String {
     match (mins / 60, mins % 60) {
-        (0, m) => format!("{m} 分钟"),
-        (h @ 100.., _) => format!("{h} 小时"),
-        (h, 0) => format!("{h} 小时"),
-        (h, m) => format!("{h} 小时 {m} 分"),
+        (0, m) => tf!("{} 分钟", m),
+        (h @ 100.., _) => tf!("{} 小时", h),
+        (h, 0) => tf!("{} 小时", h),
+        (h, m) => tf!("{} 小时 {} 分", h, m),
     }
 }
 /// “2026-12-29”的月和日
@@ -92,21 +94,21 @@ impl Shell {
     }
     pub(super) fn steps_body(&mut self, out: Div, cx: &mut Context<Self>) -> Div {
         let Some(s) = self.trace.got.clone() else {
-            return if self.trace.busy { out.child(sub("正在取…")) } else { out.child(div().flex().child(txt("steps-retry", "没有取到，再试一次").on_click(cx.listener(|t, _, _, cx| t.load_steps(cx))))) };
+            return if self.trace.busy { out.child(sub(tr("正在取…"))) } else { out.child(div().flex().child(txt("steps-retry", tr("没有取到，再试一次")).on_click(cx.listener(|t, _, _, cx| t.load_steps(cx))))) };
         };
         let month = self.trace.month;
         let one = if month { &s.month } else { &s.week };
         let days: Vec<_> = one.each.iter().map(|(d, n)| {
             let (m, d) = date(d);
-            Bar { foot: if month { d.to_string() } else { format!("{m}/{d}") }, tip: format!("{m} 月 {d} 日，{}", span(*n)), n: *n }
+            Bar { foot: if month { d.to_string() } else { format!("{m}/{d}") }, tip: tf!("{} 月 {} 日，{}", m, d, span(*n)), n: *n }
         }).collect();
-        let years: Vec<_> = s.years.iter().map(|y| Bar { foot: y.year.to_string(), tip: format!("{} 年，{}，放了 {} 次", y.year, span(y.secs / 60), y.plays), n: y.secs / 60 }).collect();
+        let years: Vec<_> = s.years.iter().map(|y| Bar { foot: y.year.to_string(), tip: tf!("{} 年，{}，放了 {} 次", y.year, span(y.secs / 60), y.plays), n: y.secs / 60 }).collect();
         let over = |key: &str, all: &[Bar]| self.trace.over.filter(|o| o.0 == key).and_then(|o| all.get(o.1)).map(|b| b.tip.clone());
         // 停在柱子上时，同一行换成那一天的
-        let day_line = over("st-day", &days).unwrap_or_else(|| if one.mins == 0 { "还没有记录".into() } else { format!("一共 {}，听了 {} 天", span(one.mins), one.days) });
-        let year_line = over("st-year", &years).unwrap_or_else(|| format!("累计 {}", span(s.total / 60)));
+        let day_line = over("st-day", &days).unwrap_or_else(|| if one.mins == 0 { tr("还没有记录").into() } else { tf!("一共 {}，听了 {} 天", span(one.mins), one.days) });
+        let year_line = over("st-year", &years).unwrap_or_else(|| tf!("累计 {}", span(s.total / 60)));
         let head = |t: &str| div().text_size(px(16.)).font_weight(FontWeight::BOLD).child(t.to_string());
-        let pick = small(vec![("st-week", "这周".into(), !month), ("st-month", "这个月".into(), month)], |i, t: &mut Self, cx| {
+        let pick = small(vec![("st-week", tr("这周").into(), !month), ("st-month", tr("这个月").into(), month)], |i, t: &mut Self, cx| {
             (t.trace.month, t.trace.over) = (i == 1, None);
             cx.notify()
         }, cx);
@@ -118,9 +120,9 @@ impl Shell {
                 .flex_col()
                 .gap(px(28.))
                 .pt(px(8.))
-                .child(div().child(div().flex().items_center().gap(px(22.)).child(head("每天")).child(pick)).child(sub(day_line).mb(px(12.))).child(day_bars))
-                .children(year_bars.map(|b| div().child(head("每年")).child(sub(year_line).mt(px(6.)).mb(px(12.))).child(b)))
-                .child(sub("数据来自网易云，包含你在所有设备上听的。")),
+                .child(div().child(div().flex().items_center().gap(px(22.)).child(head(tr("每天"))).child(pick)).child(sub(day_line).mb(px(12.))).child(day_bars))
+                .children(year_bars.map(|b| div().child(head(tr("每年"))).child(sub(year_line).mt(px(6.)).mb(px(12.))).child(b)))
+                .child(sub(tr("数据来自网易云，包含你在所有设备上听的。"))),
         )
     }
 }

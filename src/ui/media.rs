@@ -1,4 +1,6 @@
 //! 聊天里的图片和语音：选图、粘贴、拖入、看大图、录音、收听；以及自定义表情的增删。
+use crate::core::tongue::tr;
+use crate::tf;
 use super::{look, shell::*, widgets::*};
 use super::widgets::px;
 use crate::core::{
@@ -124,7 +126,7 @@ impl Shell {
             match e {
                 ClipboardEntry::Image(i) => {
                     let data = i.bytes.clone();
-                    self.with_pic(move || Pic::new(data, "截图"), cx, move |t, p, cx| t.set_draft(p, to, cx));
+                    self.with_pic(move || Pic::new(data, tr("截图")), cx, move |t, p, cx| t.set_draft(p, to, cx));
                     return true;
                 }
                 ClipboardEntry::ExternalPaths(f) => {
@@ -144,9 +146,9 @@ impl Shell {
         div().flex().flex_1().min_w_0().items_center().h(px(46.)).px(px(8.)).rounded_full().bg(sf(0.75)).child(Input::new(state).appearance(false).aria_label(label).on_paste(move |item, _, cx| me.update(cx, |t, cx| t.paste(item, room, cx)).unwrap_or(false)))
     }
     pub(super) fn pic_btn(&self, room: bool, cx: &mut Context<Self>) -> Stateful<Div> {
-        tint(ic("pic", "photo", "发图片", c(INK))).on_click(cx.listener(move |t, _, _, cx| {
+        tint(ic("pic", "photo", tr("发图片"), c(INK))).on_click(cx.listener(move |t, _, _, cx| {
             let to = t.talk_to(room);
-            t.choose_pic("选这张", cx, move |t, p, cx| t.set_draft(p, to, cx))
+            t.choose_pic(tr("选这张"), cx, move |t, p, cx| t.set_draft(p, to, cx))
         }))
     }
     /// 输入框上方待发的图片
@@ -155,7 +157,7 @@ impl Shell {
         let busy = self.busy.contains("pic");
         let kb = d.pic.data.len().div_ceil(1024);
         let size = if kb < 1024 { format!("{kb} KB") } else { format!("{:.1} MB", kb as f32 / 1024.) };
-        let note = if busy { "正在发…".into() } else { format!("{}×{}，{size}", d.pic.w, d.pic.h) };
+        let note = if busy { tr("正在发…").into() } else { tf!("{}×{}，{}", d.pic.w, d.pic.h, size) };
         Some(
             div()
                 .flex()
@@ -171,7 +173,7 @@ impl Shell {
                 .child(img(d.art.clone()).size(px(52.)).flex_none().rounded(px(12.)).object_fit(ObjectFit::Cover))
                 .child(pair(d.pic.name.clone(), note))
                 .when(!busy, |b| {
-                    b.child(tint(ic("draft-x", "x", "不发这张", c(INK))).on_click(cx.listener(|t, _, _, cx| {
+                    b.child(tint(ic("draft-x", "x", tr("不发这张"), c(INK))).on_click(cx.listener(|t, _, _, cx| {
                         t.media.draft = None;
                         cx.notify()
                     })))
@@ -192,7 +194,7 @@ impl Shell {
             match (to, place) {
                 (Some(uid), _) => a.send_pic(uid, &pic).await,
                 (None, Some((id, chat))) => a.say_pic(&id, &chat, &pic).await,
-                _ => Err(Error::Denied("已经不在房间里了".into())),
+                _ => Err(Error::Denied(tr("已经不在房间里了").into())),
             }
         };
         self.run(cx, fut, move |t, r, cx| {
@@ -328,7 +330,7 @@ impl Shell {
             cx.stop_propagation();
             t.menu = Some(super::handy::Menu::pic(e.position, one.clone()));
             cx.notify()
-        })).aria_label(format!("看大图：{}", s.name)).cursor_pointer().hover(|s| s.opacity(0.9)).child(art).on_click(cx.listener(move |t, _, _, cx| {
+        })).aria_label(tf!("看大图：{}", s.name)).cursor_pointer().hover(|s| s.opacity(0.9)).child(art).on_click(cx.listener(move |t, _, _, cx| {
             t.media.view = Some(s.clone());
             t.dialog = Some(Dialog::Pic);
             cx.notify()
@@ -339,10 +341,10 @@ impl Shell {
         let (w, h) = ((fit.w - if fit.phone() { 36. } else { 160. }).min(960.), fit.h - 230.);
         let art = if s.id == "0" { self.photo(&s, (w, h), false, true, cx) } else { self.sticker_img(&s, 240f32.min(w), true, cx) };
         let busy = self.busy.contains("keep-sticker");
-        let keep = btn("keep", if busy { "正在存…" } else { "收藏表情" }, Tone::Soft).when(busy, |d| d.opacity(0.5)).on_click(cx.listener(|t, _, _, cx| t.keep_view(cx)));
+        let keep = btn("keep", if busy { tr("正在存…") } else { tr("收藏表情") }, Tone::Soft).when(busy, |d| d.opacity(0.5)).on_click(cx.listener(|t, _, _, cx| t.keep_view(cx)));
         box_.when(!fit.phone(), |d| d.w_auto().min_w(px(320.)))
             .child(div().flex().justify_center().child(art))
-            .child(div().flex().items_center().gap(px(12.)).child(keep).child(div().flex_1()).child(tint(ic("pic-x", "x", "关闭", c(INK))).on_click(cx.listener(|t, _, _, cx| {
+            .child(div().flex().items_center().gap(px(12.)).child(keep).child(div().flex_1()).child(tint(ic("pic-x", "x", tr("关闭"), c(INK))).on_click(cx.listener(|t, _, _, cx| {
                 t.dialog = None;
                 cx.notify()
             }))))
@@ -363,19 +365,19 @@ impl Shell {
             if demo {
                 return Ok(());
             }
-            let path = api::photo(s.url.clone(), 0, 0).await.map_err(|_| "没有取到这张图片，再试一次".to_string())?;
+            let path = api::photo(s.url.clone(), 0, 0).await.map_err(|_| tr("没有取到这张图片，再试一次").to_string())?;
             back.spawn(async move {
                 let mut p = Pic::read(&path)?;
                 p.name = s.name.rsplit_once('.').map_or(s.name.as_str(), |x| x.0).to_string();
-                if p.name.trim().is_empty() { p.name = "表情".into() }
+                if p.name.trim().is_empty() { p.name = tr("表情").into() }
                 crate::core::clip::picture(&p)
             }).await
         };
-        self.run(cx, fut, |t, r, cx| t.tell(r.map_or_else(|e| e, |_| "已复制".into()), cx))
+        self.run(cx, fut, |t, r, cx| t.tell(r.map_or_else(|e| e, |_| tr("已复制").into()), cx))
     }
     pub(super) fn keep_pic(&mut self, s: Sticker, cx: &mut Context<Self>) {
         if !self.busy.insert("keep-sticker".into()) {
-            return self.tell("上一个还没存好，等一下再试", cx);
+            return self.tell(tr("上一个还没存好，等一下再试"), cx);
         }
         let a = self.api.clone();
         let fut = async move {
@@ -400,7 +402,7 @@ impl Shell {
                     self.dialog = None
                 }
                 self.renew_stickers(cx);
-                self.tell("已存到我的表情", cx)
+                self.tell(tr("已存到我的表情"), cx)
             }
             Err(e) => self.fail(e, cx),
         }
@@ -408,7 +410,7 @@ impl Shell {
     /// 表情面板第一格：从文件添加
     pub(super) fn add_sticker_tile(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let busy = self.busy.contains("keep-sticker");
-        let label = if busy { "正在存…" } else { "添加表情" };
+        let label = if busy { tr("正在存…") } else { tr("添加表情") };
         div()
             .id("sticker-add")
             .role(Role::Button)
@@ -429,7 +431,7 @@ impl Shell {
                 if t.busy.contains("keep-sticker") {
                     return;
                 }
-                t.choose_pic("加成表情", cx, |t, p, cx| {
+                t.choose_pic(tr("加成表情"), cx, |t, p, cx| {
                     if t.busy.insert("keep-sticker".into()) {
                         let a = t.api.clone();
                         t.run(cx, async move { a.add_sticker(&p).await }, |t, r, cx| t.sticker_kept(r, cx));
@@ -464,15 +466,15 @@ impl Shell {
         let Some(l) = &self.media.tidy else {
             let any = self.stickers.list.iter().any(|s| self.stickers.mine(s));
             return out.when(any, |d| {
-                d.child(small(txt("sticker-tidy", "整理")).on_click(cx.listener(|t, _, _, cx| {
+                d.child(small(txt("sticker-tidy", tr("整理"))).on_click(cx.listener(|t, _, _, cx| {
                     t.media.tidy = Some(vec![]);
                     cx.notify()
                 })))
             });
         };
         let busy = self.busy.contains("drop-stickers");
-        out.when(!l.is_empty(), |d| d.child(small(txt("sticker-drop", if busy { "正在删…".to_string() } else { format!("删除 {} 个", l.len()) })).text_color(c(LOVE)).on_click(cx.listener(|t, _, _, cx| t.drop_picked(cx)))))
-            .child(small(txt("sticker-done", "完成")).on_click(cx.listener(|t, _, _, cx| {
+        out.when(!l.is_empty(), |d| d.child(small(txt("sticker-drop", if busy { tr("正在删…").to_string() } else { tf!("删除 {} 个", l.len()) })).text_color(c(LOVE)).on_click(cx.listener(|t, _, _, cx| t.drop_picked(cx)))))
+            .child(small(txt("sticker-done", tr("完成"))).on_click(cx.listener(|t, _, _, cx| {
                 t.stop_tidying();
                 cx.notify()
             })))
@@ -489,7 +491,7 @@ impl Shell {
                 Ok(()) => {
                     t.stickers.list.retain(|s| !l.contains(&s.id));
                     t.stop_tidying();
-                    t.tell(format!("删掉了 {} 个表情", l.len()), cx)
+                    t.tell(tf!("删掉了 {} 个表情", l.len()), cx)
                 }
                 Err(e) => {
                     t.fail(e, cx);
@@ -510,7 +512,7 @@ impl Shell {
         self.audio.volume(self.vol.read(cx).value().start() / 100. * self.soften())
     }
     pub(super) fn mic_btn(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        tint(ic("mic", "mic", "录语音", c(INK))).size(px(46.)).on_click(cx.listener(|t, _, _, cx| {
+        tint(ic("mic", "mic", tr("录语音"), c(INK))).size(px(46.)).on_click(cx.listener(|t, _, _, cx| {
             let Some(uid) = t.talk_to(false) else { return };
             t.hush_voice(cx);
             t.smiling = false;
@@ -533,9 +535,9 @@ impl Shell {
                 .child(div().flex_none().child(crate::core::model::clock(ms)))
                 .child(wide_wave(take.loud(400), None, c(RIVER)));
             return Some(
-                row.child(tint(ic("take-x", "x", "不要了", c(INK))).size(px(46.)).on_click(cx.listener(|t, _, _, cx| t.drop_take(cx))))
+                row.child(tint(ic("take-x", "x", tr("不要了"), c(INK))).size(px(46.)).on_click(cx.listener(|t, _, _, cx| t.drop_take(cx))))
                     .child(pill)
-                    .child(main(ic("take-stop", "stop", "录好了，先听听", wt(1.))).on_click(cx.listener(|t, _, _, cx| t.stop_take(cx)))),
+                    .child(main(ic("take-stop", "stop", tr("录好了，先听听"), wt(1.))).on_click(cx.listener(|t, _, _, cx| t.stop_take(cx)))),
             );
         }
         let (kept, _) = self.media.kept.as_ref().filter(|k| Some(k.1) == self.talk_to(false))?;
@@ -543,17 +545,17 @@ impl Shell {
         let on = self.media.on.as_ref().is_some_and(|o| o.0 == MINE);
         let ms = if on { self.media.voice.as_ref().map_or(0, |v| v.position()).min(kept.clip.ms) } else { 0 };
         let done = if on { ms as f32 / kept.clip.ms.max(1) as f32 } else { 1. };
-        let note = if busy { "正在发…".to_string() } else { crate::core::model::clock(if on { ms } else { kept.clip.ms }) };
+        let note = if busy { tr("正在发…").to_string() } else { crate::core::model::clock(if on { ms } else { kept.clip.ms }) };
         let pill = pill
             .pl(px(3.))
             .pr(px(18.))
-            .child(tint(ic("take-play", if on { "pause" } else { "play" }, if on { "停下" } else { "试听" }, c(INK))).on_click(cx.listener(|t, _, _, cx| t.try_take(cx))))
+            .child(tint(ic("take-play", if on { "pause" } else { "play" }, if on { tr("停下") } else { tr("试听") }, c(INK))).on_click(cx.listener(|t, _, _, cx| t.try_take(cx))))
             .child(wide_wave(kept.loud.clone(), Some(done), c(RIVER)))
             .child(div().flex_none().min_w(px(34.)).text_right().child(note));
         Some(
-            row.child(tint(ic("take-x", "x", "不要了", c(INK))).size(px(46.)).when(busy, |b| b.opacity(0.4)).on_click(cx.listener(|t, _, _, cx| t.drop_kept(cx))))
+            row.child(tint(ic("take-x", "x", tr("不要了"), c(INK))).size(px(46.)).when(busy, |b| b.opacity(0.4)).on_click(cx.listener(|t, _, _, cx| t.drop_kept(cx))))
                 .child(pill)
-                .child(main(ic("take-send", "push", "发送语音", wt(1.))).when(busy, |b| b.opacity(0.5)).on_click(cx.listener(|t, _, _, cx| t.send_take(cx)))),
+                .child(main(ic("take-send", "push", tr("发送语音"), wt(1.))).when(busy, |b| b.opacity(0.5)).on_click(cx.listener(|t, _, _, cx| t.send_take(cx)))),
         )
     }
     pub(super) fn recording(&self) -> bool {
@@ -571,10 +573,10 @@ impl Shell {
         self.revolume(cx);
         cx.notify();
         if take.ms() < 800 {
-            return self.tell("说得太短了", cx);
+            return self.tell(tr("说得太短了"), cx);
         }
         let loud = take.loud(usize::MAX);
-        let fut = async move { Kept::new(take.finish().await?, loud).map_err(|_| "录音存不下来".to_string()) };
+        let fut = async move { Kept::new(take.finish().await?, loud).map_err(|_| tr("录音存不下来").to_string()) };
         self.run(cx, fut, move |t, r, cx| match r {
             Ok(k) if t.media.take.is_none() => t.media.kept = Some((k, uid)),
             Ok(_) => {}
@@ -637,7 +639,7 @@ impl Shell {
             .text_color(ink)
             .id(("voice", i))
             .role(Role::Button)
-            .aria_label(if on.is_some() { "停下语音".to_string() } else { format!("听语音，{secs} 秒") })
+            .aria_label(if on.is_some() { tr("停下语音").to_string() } else { tf!("听语音，{} 秒", secs) })
             .flex()
             .items_center()
             .gap(px(10.))
@@ -726,7 +728,7 @@ impl Shell {
                 return self.tell(e, cx);
             }
             if take.ms() >= LONGEST {
-                self.tell("录满一分钟了，听听再发", cx);
+                self.tell(tr("录满一分钟了，听听再发"), cx);
                 return self.stop_take(cx);
             }
             cx.notify()
@@ -737,7 +739,7 @@ impl Shell {
         if gone || ended || failed {
             self.hush_voice(cx);
             if failed {
-                self.tell("这条语音放不出来", cx)
+                self.tell(tr("这条语音放不出来"), cx)
             }
         }
         cx.notify()

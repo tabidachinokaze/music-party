@@ -1,4 +1,6 @@
 //! 外观：浅色与深色、缩放、自定义背景。颜色和尺寸函数读这里的全局值。
+use crate::core::tongue::{self, tr};
+use crate::tf;
 use super::{shell::*, widgets::*};
 use super::widgets::px;
 use crate::core::wall;
@@ -80,7 +82,7 @@ pub fn paint_kit(dark: bool, cx: &mut App) {
         t.tokens.slider_bar = main.into();
         t.muted_foreground = c(if dark { SUB } else { 0x4A6672 });
         t.foreground = c(INK);
-        t.font_family = "Microsoft YaHei UI".into();
+        t.font_family = crate::core::tongue::face().into();
         if dark {
             t.popover_foreground = c(INK);
             t.slider_thumb = c(INK);
@@ -91,13 +93,22 @@ pub fn paint_kit(dark: bool, cx: &mut App) {
     });
 }
 
+/// 除了 Windows，标题栏上的拖动和按钮系统不管，自己来
+const BY_HAND: bool = cfg!(not(windows));
 /// 标题栏：空白处拖动窗口、双击最大化；右边三个按钮交给系统处理，悬停最大化时能出贴靠布局
-pub(super) fn bar(deep: bool, window: &Window) -> Div {
+pub(super) fn bar(deep: bool, window: &Window, cx: &mut Context<Shell>) -> Div {
     let ink = if deep { wt(0.92) } else { c(INK) };
     let key = |id: &'static str, name: &str, label: &'static str, area: WindowControlArea| {
         let shut = area == WindowControlArea::Close;
         // 能点的地方连成一片，关闭一直到窗口最角上；圆底只在悬停时出现
-        div().id(id).group(id).role(Role::Button).aria_label(label).occlude().flex().flex_none().items_center().justify_center().w(px(if shut { 48. } else { 42. })).when(shut, |d| d.pr(px(6.))).h(px(BAR)).window_control_area(area).on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default()).child(
+        div().id(id).group(id).role(Role::Button).aria_label(label).occlude().flex().flex_none().items_center().justify_center().w(px(if shut { 48. } else { 42. })).when(shut, |d| d.pr(px(6.))).h(px(BAR)).window_control_area(area).on_mouse_down(MouseButton::Left, |_, w, cx| {
+            w.prevent_default();
+            cx.stop_propagation()
+        }).when(BY_HAND, |d| d.on_click(cx.listener(move |t, _, w, cx| match area {
+            WindowControlArea::Min => w.minimize_window(),
+            WindowControlArea::Max => w.zoom_window(),
+            _ => t.close_window(w, cx),
+        }))).child(
             div()
                 .flex()
                 .items_center()
@@ -109,6 +120,13 @@ pub(super) fn bar(deep: bool, window: &Window) -> Div {
         )
     };
     let big = window.is_maximized();
+    // 没有合成器的 X11 桌面会给窗口配上系统标题栏，按钮就不重复放了
+    let own = !BY_HAND || matches!(window.window_decorations(), Decorations::Client { .. });
+    let keys = [
+        key("win-min", "win-min", tr("最小化"), WindowControlArea::Min),
+        key("win-max", if big { "win-back" } else { "win-max" }, if big { tr("还原") } else { tr("最大化") }, WindowControlArea::Max),
+        key("win-x", "win-x", tr("关闭"), WindowControlArea::Close),
+    ];
     div()
         .absolute()
         .top_0()
@@ -118,9 +136,10 @@ pub(super) fn bar(deep: bool, window: &Window) -> Div {
         .flex()
         .justify_end()
         .window_control_area(WindowControlArea::Drag)
-        .child(key("win-min", "win-min", "最小化", WindowControlArea::Min))
-        .child(key("win-max", if big { "win-back" } else { "win-max" }, if big { "还原" } else { "最大化" }, WindowControlArea::Max))
-        .child(key("win-x", "win-x", "关闭", WindowControlArea::Close))
+        .when(BY_HAND && own, |d| {
+            d.on_mouse_down(MouseButton::Left, |e, w, _| if e.click_count == 2 { w.zoom_window() } else { w.start_window_move() }).on_mouse_down(MouseButton::Right, |e, w, _| w.show_window_menu(e.position))
+        })
+        .when(own, |d| d.children(keys))
 }
 
 impl Shell {
@@ -144,7 +163,7 @@ impl Shell {
     pub(super) fn set_zoom(&mut self, z: u32, cx: &mut Context<Self>) {
         if self.zoom != z {
             self.zoom = z;
-            self.tell(format!("缩放 {z}%"), cx)
+            self.tell(tf!("缩放 {}%", z), cx)
         }
     }
     /// Ctrl 加减号逐档缩放，Ctrl 0 还原
@@ -164,7 +183,7 @@ impl Shell {
     // —— 背景图片 ——
 
     pub fn pick_wall(&mut self, cx: &mut Context<Self>) {
-        let ask = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("用作背景".into()) });
+        let ask = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr("用作背景").into()) });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(p))) = ask.await {
                 if let Some(p) = p.into_iter().next() {
@@ -245,39 +264,77 @@ impl Shell {
         Some(div().absolute().inset_0().child(img(pic).absolute().inset_0().size_full().object_fit(ObjectFit::Cover)).child(div().absolute().inset_0().bg(base.opacity(veil))))
     }
 
+    pub(super) fn speak(&mut self, want: &str, w: &mut Window, cx: &mut Context<Self>) {
+        self.lang = want.into();
+        let old = tongue::now();
+        tongue::settle(want);
+        self.save(cx);
+        if tongue::now() != old {
+            self.retitle(w, cx);
+            // 有些说明是取回来时就写好的，重新取一遍
+            if self.acc.is_some() { self.boot(cx) }
+        }
+        cx.notify()
+    }
+    /// 换了语言：字体、窗口标题和输入框里的提示不会自己变
+    pub(super) fn retitle(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.recolor(w, cx);
+        w.set_window_title(tr("一起听"));
+        for (i, hint) in [
+            (&self.kw, tr("歌名、歌手，或一句歌词")),
+            (&self.say, tr("说点什么")),
+            (&self.dm, tr("写点什么")),
+            (&self.pick, tr("搜歌名或歌手")),
+            (&self.link, tr("粘贴朋友发来的邀请链接")),
+            (&self.seed_in, tr("搜歌名或歌手")),
+            (&self.add_in, tr("找歌单")),
+            (&self.guests.find, tr("找朋友")),
+            (&self.name_in, tr("给歌单起个名字")),
+            (&self.note_in, tr("写评论，大家都能看到")),
+        ] {
+            i.update(cx, |i, cx| i.set_placeholder(hint, w, cx))
+        }
+        self.about_in.update(cx, |i, cx| i.set_placeholder(tr("写几句简介，可以留空"), w, cx));
+        if let Some(d) = &self.desk { d.look(self.shown_look.clone()) }
+    }
+
     /// 设置页的“外观”
     pub(super) fn look_settings(&mut self, cx: &mut Context<Self>) -> Div {
         let name = |s: &'static str| div().mt(px(8.)).font_weight(FontWeight::MEDIUM).child(s);
         let line = || div().flex().flex_wrap().gap_x(px(24.));
         let mut theme = line();
-        for (i, label) in ["浅色", "深色", "跟随系统"].into_iter().enumerate() {
+        for (i, label) in [tr("浅色"), tr("深色"), tr("跟随系统")].into_iter().enumerate() {
             theme = theme.child(tab(label, label, self.theme == i as u8, 14.).on_click(cx.listener(move |t, _, w, cx| {
                 t.theme = i as u8;
                 t.recolor(w, cx)
             })));
+        }
+        let mut tongues = line().child(tab("lang-auto", tr("跟随系统"), self.lang.is_empty(), 14.).on_click(cx.listener(|t, _, w, cx| t.speak("", w, cx))));
+        for (_, id, label) in tongue::ALL {
+            tongues = tongues.child(tab(id, label, self.lang == id, 14.).on_click(cx.listener(move |t, _, w, cx| t.speak(id, w, cx))));
         }
         let mut zoom = line();
         for (z, label) in ZOOMS.into_iter().zip(["80%", "90%", "100%", "110%", "125%", "150%"]) {
             zoom = zoom.child(tab(label, label, self.zoom == z, 14.).on_click(cx.listener(move |t, _, _, cx| t.set_zoom(z, cx))));
         }
         let on = self.wall.on();
-        let pick = if self.wall.busy { "正在处理…" } else if on { "换一张图片" } else { "选一张图片" };
+        let pick = if self.wall.busy { tr("正在处理…") } else if on { tr("换一张图片") } else { tr("选一张图片") };
         let mut back = line().child(txt("wall-pick", pick).on_click(cx.listener(|t, _, _, cx| if !t.wall.busy { t.pick_wall(cx) })));
         if on {
-            back = back.child(txt("wall-off", "恢复默认背景").on_click(cx.listener(|t, _, _, cx| t.clear_wall(cx))))
+            back = back.child(txt("wall-off", tr("恢复默认背景")).on_click(cx.listener(|t, _, _, cx| t.clear_wall(cx))))
         }
-        let out = div().flex_1().min_w(px(280.)).child(div().flex().items_center().min_h(px(44.)).child(h2("外观"))).child(div().font_weight(FontWeight::MEDIUM).child("主题")).child(theme).child(name("缩放")).child(zoom).child(sub("也可以按 Ctrl 加减号，Ctrl 0 还原。")).child(name("背景图片").mt(px(16.))).child(back);
+        let out = div().flex_1().min_w(px(280.)).child(div().flex().items_center().min_h(px(44.)).child(h2(tr("外观")))).child(div().font_weight(FontWeight::MEDIUM).child(tr("主题"))).child(theme).child(name("语言 / Language")).child(tongues).child(name(tr("缩放"))).child(zoom).child(sub(tr("也可以按 Ctrl 加减号，Ctrl 0 还原。"))).child(name(tr("背景图片")).mt(px(16.))).child(back);
         if !on {
-            return out.child(sub("PNG、JPEG 或 WebP，20 MB 以内。"));
+            return out.child(sub(tr("PNG、JPEG 或 WebP，20 MB 以内。")));
         }
         let (mut blur, mut veil) = (line(), line());
-        for (i, label) in ["不模糊", "轻微模糊", "明显模糊"].into_iter().enumerate() {
+        for (i, label) in [tr("不模糊"), tr("轻微模糊"), tr("明显模糊")].into_iter().enumerate() {
             blur = blur.child(tab(label, label, self.wall_blur == i as u8, 14.).on_click(cx.listener(move |t, _, _, cx| {
                 t.wall_blur = i as u8;
                 t.reblur(cx)
             })));
         }
-        for (i, label) in ["图片明显", "适中", "图片淡"].into_iter().enumerate() {
+        for (i, label) in [tr("图片明显"), tr("适中"), tr("图片淡")].into_iter().enumerate() {
             veil = veil.child(tab(label, label, self.wall_veil == i as u8, 14.).on_click(cx.listener(move |t, _, _, cx| {
                 t.wall_veil = i as u8;
                 cx.notify()

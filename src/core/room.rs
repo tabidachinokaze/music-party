@@ -1,4 +1,5 @@
 //! 多人房间的状态与时间线。以服务端为准：较旧的版本不覆盖较新的。
+use crate::core::tongue::tr;
 use super::model::{num, text};
 use serde_json::Value;
 use std::time::{Duration, Instant};
@@ -155,10 +156,10 @@ impl Room {
 
     pub fn kind_name(&self) -> &'static str {
         match self.kind {
-            1 => "私密好友房",
-            2 => "公开好友房",
-            3 => "匹配房",
-            _ => "多人房间",
+            1 => tr("私密好友房"),
+            2 => tr("公开好友房"),
+            3 => tr("匹配房"),
+            _ => tr("多人房间"),
         }
     }
 
@@ -197,25 +198,25 @@ impl Invite {
     pub fn cut(text: &str) -> Result<(Self, String), &'static str> {
         const NO: &str = "没有找到一起听的邀请链接";
         let text = text.replace("\\&", "&").replace("&amp;", "&");
-        let at = text.find("https://").ok_or(NO)?;
+        let at = text.find("https://").ok_or(tr(NO))?;
         let rest = &text[at + 8..];
         let url = rest.split(|c: char| c.is_whitespace() || "<>\"“”)）]，。".contains(c)).next().unwrap_or_default();
-        let (path, query) = url.split_once('?').ok_or(NO)?;
+        let (path, query) = url.split_once('?').ok_or(tr(NO))?;
         match path.trim_end_matches('/') {
             "st.music.163.com/listen-together/multishare/index.html" => {}
-            "st.music.163.com/listen-together/share" => return Err("这是双人一起听的链接，请让朋友发多人房间的邀请"),
-            _ => return Err(NO),
+            "st.music.163.com/listen-together/share" => return Err(tr("这是双人一起听的链接，请让朋友发多人房间的邀请")),
+            _ => return Err(tr(NO)),
         }
         let get = |k: &str| {
             let mut all = query.split('&').filter_map(|p| p.split_once('=')).filter(|(n, _)| *n == k).map(|(_, v)| v);
             all.next().filter(|_| all.next().is_none())
         };
         if query.split('&').any(|p| p.split_once('=').is_some_and(|(k, v)| k == "isFLT" && !v.eq_ignore_ascii_case("false"))) {
-            return Err("这是跟听邀请，请让朋友发多人房间的邀请");
+            return Err(tr("这是跟听邀请，请让朋友发多人房间的邀请"));
         }
-        let (room, from) = get("roomId").zip(get("inviterUid")).ok_or("邀请链接不完整")?;
+        let (room, from) = get("roomId").zip(get("inviterUid")).ok_or(tr("邀请链接不完整"))?;
         let good = valid_room_id(room) && from.len() <= 24 && from.chars().all(|c| c.is_ascii_digit()) && from.chars().any(|c| c != '0');
-        if !good { return Err("邀请链接不完整") }
+        if !good { return Err(tr("邀请链接不完整")) }
         // 包着链接的括号、引号和引出它的冒号一起去掉
         let a = text[..at].trim_end().trim_end_matches(['(', '（', '[', '<', '"', '“', '：', ':']).trim_end();
         let b = rest[url.len()..].trim_start_matches([')', '）', ']', '>', '"', '”', '，', '。']).trim_start();
@@ -309,7 +310,7 @@ impl Sticker {
         }
         let some = |k: &str, or: &str| Some(text(&v[k])).filter(|s| !s.is_empty()).unwrap_or(or.into());
         let side = |k: &str| match num(&v[k]) { 0 => 160, n => n.min(4096) };
-        Some(Self { id: some("emojiId", "0"), group: some("emojiGroupId", "0"), name: some("emojiName", "表情"), url, w: side("width"), h: side("height"), format: text(&v["format"]) })
+        Some(Self { id: some("emojiId", "0"), group: some("emojiGroupId", "0"), name: some("emojiName", tr("表情")), url, w: side("width"), h: side("height"), format: text(&v["format"]) })
     }
     pub fn json(&self) -> Value {
         serde_json::json!({"emojiId": self.id, "emojiGroupId": self.group, "emojiName": self.name, "emojiImgUrl": self.url, "width": self.w, "height": self.h, "format": self.format})

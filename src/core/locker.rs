@@ -1,5 +1,6 @@
 //! 往音乐云盘上传和从里面删除。
 //! 上传分五步：查重、领凭据、传文件、登记、发布。发布之前云盘里没有任何变化。
+use crate::core::tongue::tr;
 use super::{
     api::{Api, Error, Res, runtime},
     media::{Load, grant, hex, put},
@@ -125,22 +126,22 @@ fn tags(path: &Path, ext: &str) -> [String; 3] {
 
 impl Tune {
     pub fn read(path: &Path) -> Result<Self, String> {
-        let info = std::fs::metadata(path).map_err(|_| "读不到这个文件")?;
+        let info = std::fs::metadata(path).map_err(|_| tr("读不到这个文件"))?;
         if !info.is_file() {
-            return Err("这是文件夹，请选里面的歌".into());
+            return Err(tr("这是文件夹，请选里面的歌").into());
         }
         let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         if LOCKED.contains(&ext.as_str()) {
-            return Err("这是加密的下载文件，传上去也放不了".into());
+            return Err(tr("这是加密的下载文件，传上去也放不了").into());
         }
         if !KINDS.contains(&ext.as_str()) {
-            return Err("不是能上传的音乐文件".into());
+            return Err(tr("不是能上传的音乐文件").into());
         }
         if info.len() == 0 {
-            return Err("这个文件是空的".into());
+            return Err(tr("这个文件是空的").into());
         }
         if info.len() > MAX {
-            return Err("单个文件不能超过 500 MB".into());
+            return Err(tr("单个文件不能超过 500 MB").into());
         }
         let part = |s: Option<&std::ffi::OsStr>| s.map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let stem = part(path.file_stem());
@@ -160,7 +161,7 @@ impl Tune {
 }
 
 fn md5_of(path: &Path, flow: &Flow) -> Res<String> {
-    let bad = |_| Error::Denied("读不到这个文件".into());
+    let bad = |_| Error::Denied(tr("读不到这个文件").into());
     let (mut f, mut h, mut buf) = (File::open(path).map_err(bad)?, Md5::new(), vec![0; 1 << 20]);
     loop {
         let n = f.read(&mut buf).map_err(bad)?;
@@ -168,7 +169,7 @@ fn md5_of(path: &Path, flow: &Flow) -> Res<String> {
             return Ok(hex(&h.finalize()));
         }
         if flow.stopped() {
-            return Err(Error::Denied("已停下".into()));
+            return Err(Error::Denied(tr("已停下").into()));
         }
         h.update(&buf[..n])
     }
@@ -177,12 +178,12 @@ fn md5_of(path: &Path, flow: &Flow) -> Res<String> {
 impl Api {
     /// 上传一首，返回它在云盘里的编号
     pub async fn cloud_put(&self, t: &Tune, flow: &Arc<Flow>) -> Res<u64> {
-        let halt = || if flow.stopped() { Err(Error::Denied("已停下".into())) } else { Ok(()) };
+        let halt = || if flow.stopped() { Err(Error::Denied(tr("已停下").into())) } else { Ok(()) };
         let md5 = if self.offline {
             "0".repeat(32)
         } else {
             let (path, flow) = (t.path.clone(), flow.clone());
-            runtime().spawn_blocking(move || md5_of(&path, &flow)).await.map_err(|_| Error::Denied("读不到这个文件".into()))??
+            runtime().spawn_blocking(move || md5_of(&path, &flow)).await.map_err(|_| Error::Denied(tr("读不到这个文件").into()))??
         };
         const RATE: &str = "999000";
         let seen = self.call("/api/cloud/upload/check", json!({"bitrate": RATE, "ext": "", "length": t.size, "md5": md5, "songId": "0", "version": 1})).await?;
@@ -194,7 +195,7 @@ impl Api {
         let (bucket, key, res, token) = grant(&pass["result"], BUCKET)?;
         // 别人传过同一个文件时不用再传一遍
         if seen["needUpload"] == true && !self.offline {
-            let f = File::open(&t.path).map_err(|_| Error::Denied("读不到这个文件".into()))?;
+            let f = File::open(&t.path).map_err(|_| Error::Denied(tr("读不到这个文件").into()))?;
             let (n, look) = (t.size, flow.clone());
             let step = move |at: usize| {
                 look.sent.store(at as u64, Relaxed);
@@ -203,7 +204,7 @@ impl Api {
             let done = runtime().spawn(put(HOST, bucket, key, token, "audio/mpeg".into(), Load::File(f, n), step)).await;
             halt()?;
             if !matches!(done, Ok(Ok(()))) {
-                return Err(Error::Denied("没有传完，云盘里没有变化".into()));
+                return Err(Error::Denied(tr("没有传完，云盘里没有变化").into()));
             }
         }
         halt()?;
@@ -212,7 +213,7 @@ impl Api {
         let or = |s: &str, d: &str| if s.is_empty() { d.to_string() } else { s.to_string() };
         let info = json!({
             "md5": md5, "songid": text(&seen["songId"]), "filename": t.file, "song": t.name,
-            "album": or(&t.album, "未知专辑"), "artist": or(&t.artist, "未知艺术家"), "bitrate": RATE, "resourceId": res
+            "album": or(&t.album, tr("未知专辑")), "artist": or(&t.artist, tr("未知艺术家")), "bitrate": RATE, "resourceId": res
         });
         // 只登记、没发布的歌不会出现在云盘里
         let id = match self.call("/api/upload/cloud/info/v2", info).await {
@@ -221,7 +222,7 @@ impl Api {
             Err(e) => return Err(e),
         };
         if id == 0 {
-            return Err(Error::Denied("文件传完了，但没有登记上，云盘里没有变化".into()));
+            return Err(Error::Denied(tr("文件传完了，但没有登记上，云盘里没有变化").into()));
         }
         match self.call("/api/cloud/pub/v2", json!({"songid": id.to_string()})).await {
             Ok(_) => Ok(id),
@@ -233,7 +234,7 @@ impl Api {
     /// 从云盘里删掉，文件也就没了
     pub async fn cloud_drop(&self, key: u64) -> Res<()> {
         match self.call_by(CryptoType::Weapi, "/api/cloud/del", json!({"songIds": [key.to_string()]})).await {
-            Ok(v) if v["failIds"].as_array().is_some_and(|l| l.iter().any(|x| num(x) == key)) => Err(Error::Denied("网易云没有删掉这首".into())),
+            Ok(v) if v["failIds"].as_array().is_some_and(|l| l.iter().any(|x| num(x) == key)) => Err(Error::Denied(tr("网易云没有删掉这首").into())),
             Ok(_) => Ok(()),
             Err(e @ Error::Unknown(_)) => if self.in_cloud(key).await? { Err(e) } else { Ok(()) },
             Err(e) => Err(e),

@@ -1,4 +1,6 @@
 //! 颜色、尺寸与通用小组件。
+use crate::core::tongue::{Tongue, now};
+use crate::tf;
 use super::{icons, look::{dark, zoom}, shell::Shell};
 use crate::core::model::{Card, Kind};
 use gpui_kit::component::{
@@ -177,7 +179,11 @@ pub fn hint(b: Stateful<Div>, tip: impl Into<SharedString>) -> Stateful<Div> {
     b.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
 }
 pub fn short(n: u64) -> String {
-    if n >= 10_000 { format!("{:.1}万", n as f64 / 10_000.) } else { n.to_string() }
+    if n >= 10_000 && now() == Tongue::En {
+        // 英文按千和百万数
+        return if n >= 1_000_000 { format!("{:.1}M", n as f64 / 1e6) } else { format!("{:.1}K", n as f64 / 1e3) };
+    }
+    if n >= 10_000 { tf!("{}万", format!("{:.1}", n as f64 / 10_000.)) } else { n.to_string() }
 }
 
 #[derive(Clone, Copy, PartialEq)]

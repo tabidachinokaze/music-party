@@ -18,4 +18,6 @@ pub mod room;
 pub mod shape;
 pub mod share;
 pub mod startup;
+pub mod tongue;
+pub mod update;
 pub mod wall;

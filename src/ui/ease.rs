@@ -1,4 +1,6 @@
 //! 让版面跟着窗口走的几样东西：歌词按高度排、窄屏翻面、滚到底自己取、滚轮调音量、任意一首歌的评论。
+use crate::core::tongue::tr;
+use crate::tf;
 use super::widgets::px;
 use super::{look, notes::Notes, shell::*, widgets::*};
 use crate::core::{lyric::Line, model::Song};
@@ -97,11 +99,11 @@ impl Shell {
         let has = self.lines.iter().any(|l| !l.ro.is_empty());
         let on = self.translate || (self.romaji && has);
         let label = match (self.translate, self.romaji && has) {
-            (false, false) => "显示译文",
-            (true, false) if has => "正在显示译文，点一下换成罗马音",
-            (true, false) => "隐藏译文",
-            (false, true) => "正在显示罗马音，点一下加上译文",
-            (true, true) => "正在显示罗马音和译文，点一下都隐藏",
+            (false, false) => tr("显示译文"),
+            (true, false) if has => tr("正在显示译文，点一下换成罗马音"),
+            (true, false) => tr("隐藏译文"),
+            (false, true) => tr("正在显示罗马音，点一下加上译文"),
+            (true, true) => tr("正在显示罗马音和译文，点一下都隐藏"),
         };
         tint(ic(id, "trans", label, c(if on { 0x8A4A12 } else { INK }))).on_click(cx.listener(move |t, _, _, cx| {
             if !has {
@@ -115,10 +117,10 @@ impl Shell {
                 (true, true) => (false, false),
             };
             let now = match (t.translate, t.romaji) {
-                (true, true) => "显示罗马音和译文",
-                (true, false) => "显示译文",
-                (false, true) => "显示罗马音",
-                (false, false) => "只显示原文",
+                (true, true) => tr("显示罗马音和译文"),
+                (true, false) => tr("显示译文"),
+                (false, true) => tr("显示罗马音"),
+                (false, false) => tr("只显示原文"),
             };
             t.tell(now, cx)
         }))
@@ -131,7 +133,7 @@ impl Shell {
         let dim = raw(if t.night { 0x7F9AA6 } else if look::dark() { 0x66818D } else { 0x8AA2AD });
         let out = div().flex().flex_col().w_full().h(px(h)).overflow_hidden().gap(px(t.gap)).when(t.center, |d| d.items_center().justify_center().text_center());
         if self.lines.is_empty() {
-            return out.child(div().text_size(px(t.small + 3.)).text_color(soft).font_weight(FontWeight::MEDIUM).child(if self.now().is_some() { "还没有取到歌词" } else { "" }));
+            return out.child(div().text_size(px(t.small + 3.)).text_color(soft).font_weight(FontWeight::MEDIUM).child(if self.now().is_some() { tr("还没有取到歌词") } else { "" }));
         }
         self.words_at.set(Some(Instant::now()));
         let (cur, solo, now) = (self.line(), self.mode == Mode::Solo, self.heard_at());
@@ -161,7 +163,7 @@ impl Shell {
                     .id(("line", i))
                     .flex_none()
                     .max_w_full()
-                    .when(solo, |d| d.role(Role::Button).aria_label(format!("双击从“{}”开始", l.text)).hover(move |s| s.text_color(over)).on_click(cx.listener(move |t, e: &ClickEvent, _, cx| if e.click_count() == 2 { t.jump(at, cx) })))
+                    .when(solo, |d| d.role(Role::Button).aria_label(tf!("双击从“{}”开始", l.text)).hover(move |s| s.text_color(over)).on_click(cx.listener(move |t, e: &ClickEvent, _, cx| if e.click_count() == 2 { t.jump(at, cx) })))
                     .text_size(px(if on { t.big } else { t.small }))
                     .line_height(relative(LEAD))
                     .font_weight(if on { FontWeight::BOLD } else { FontWeight::NORMAL })
@@ -194,7 +196,7 @@ impl Shell {
                 div()
                     .id("sides")
                     .role(Role::Button)
-                    .aria_label(if back { "翻回封面" } else { "翻到歌词" })
+                    .aria_label(if back { tr("翻回封面") } else { tr("翻到歌词") })
                     .w_full()
                     .h(px(h))
                     .cursor_pointer()
@@ -234,9 +236,9 @@ impl Shell {
     pub(super) fn end(&self, id: &'static str, end: End, long: Option<bool>, go: fn(&mut Self, &mut Context<Self>), cx: &mut Context<Self>) -> Option<Div> {
         let line = div().relative().flex().flex_none().items_center().h(px(44.)).when(long.is_some(), |d| d.justify_center());
         match end {
-            End::Done => (long == Some(true)).then(|| line.child(tiny(NO_MORE))),
-            End::Busy => Some(line.child(sub("正在取…"))),
-            End::Bad => Some(line.child(txt(id, "没有取到，再试一次").on_click(cx.listener(move |t, _, _, cx| go(t, cx))))),
+            End::Done => (long == Some(true)).then(|| line.child(tiny(tr(NO_MORE)))),
+            End::Busy => Some(line.child(sub(tr("正在取…")))),
+            End::Bad => Some(line.child(txt(id, tr("没有取到，再试一次")).on_click(cx.listener(move |t, _, _, cx| go(t, cx))))),
             End::More => {
                 let me = cx.weak_entity();
                 let watch = canvas(
@@ -250,7 +252,7 @@ impl Shell {
                     },
                     |_, _, _, _| {},
                 );
-                Some(line.child(watch.absolute().top_0().left_0().w_full().h(px(1.))).child(sub("正在取…")))
+                Some(line.child(watch.absolute().top_0().left_0().w_full().h(px(1.))).child(sub(tr("正在取…"))))
             }
         }
     }
@@ -321,7 +323,7 @@ impl Shell {
     }
     pub(super) fn notes_sheet(&mut self, s: &Song, cx: &mut Context<Self>) -> AnyElement {
         let art = self.cov(&s.cover, &s.name, 44., 12., cx);
-        let shut = tint(ic("notes-x", "x", "收起评论", c(INK))).on_click(cx.listener(|t, _, _, cx| t.close_notes(cx)));
+        let shut = tint(ic("notes-x", "x", tr("收起评论"), c(INK))).on_click(cx.listener(|t, _, _, cx| t.close_notes(cx)));
         let head = div().flex().flex_none().items_center().gap(px(12.)).h(px(52.)).child(art).child(self.song_pair("notes-ar".into(), s, cx)).child(shut);
         div().size_full().flex().flex_col().gap(px(4.)).child(head).child(self.notes_body(cx)).into_any_element()
     }

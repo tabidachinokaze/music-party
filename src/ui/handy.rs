@@ -1,4 +1,6 @@
 //! 顺手操作：下一首播放、队列排序与移除、歌曲右键菜单、播放快捷键。
+use crate::core::tongue::tr;
+use crate::tf;
 use super::{shell::*, widgets::*};
 use super::widgets::px;
 use crate::core::{
@@ -122,7 +124,7 @@ impl Render for Ghost {
 impl Shell {
     pub(super) fn enqueue(&mut self, song: Song, next: bool, cx: &mut Context<Self>) {
         if song.dead {
-            return self.tell("这首歌暂时没有音源", cx);
+            return self.tell(tr("这首歌暂时没有音源"), cx);
         }
         if self.queue.is_empty() {
             return self.want(vec![song], 0, cx);
@@ -130,7 +132,7 @@ impl Shell {
         let name = song.name.clone();
         self.wiped = None;
         let done = put(&mut self.queue, &mut self.idx, &mut self.ups, song, next);
-        self.tell(if !done { "正在放这首".into() } else if next { format!("下一首就放《{name}》") } else { format!("《{name}》排到队列末尾了") }, cx)
+        self.tell(if !done { tr("正在放这首").into() } else if next { tf!("下一首就放《{}》", name) } else { tf!("《{}》排到队列末尾了", name) }, cx)
     }
     fn dequeue(&mut self, i: usize, id: u64, cx: &mut Context<Self>) {
         // 点下去之前队列可能刚变过
@@ -144,7 +146,7 @@ impl Shell {
     pub(super) fn queue_row(&mut self, i: usize, s: &Song, drawer: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let art = self.cov(&s.cover, &s.name, 44., 12., cx);
         let (id, name) = (s.id, s.name.clone());
-        let x = ic(("as-x", i), "x", format!("从队列移除《{}》", s.name), c(INK)).on_click(cx.listener(move |t, _, _, cx| {
+        let x = ic(("as-x", i), "x", tf!("从队列移除《{}》", s.name), c(INK)).on_click(cx.listener(move |t, _, _, cx| {
             cx.stop_propagation();
             t.dequeue(i, id, cx)
         }));
@@ -207,45 +209,45 @@ impl Shell {
         }
         let sub = m.who || !m.bits.is_empty() || m.pic.is_some();
         if let Some(p) = &m.pic {
-            all.push(("copy", "复制".into(), Do::CopyPic));
+            all.push(("copy", tr("复制").into(), Do::CopyPic));
             // 已经收过的不用再收
             if !self.stickers.has(p) {
-                all.push(("star", "收藏表情".into(), Do::KeepPic))
+                all.push(("star", tr("收藏表情").into(), Do::KeepPic))
             }
         }
         all.extend(m.bits.iter().enumerate().map(|(i, b)| (b.0, b.1.to_string(), Do::Bit(i))));
         if !s.dead && !sub {
             if !here {
-                all.push(("play", "播放".into(), Do::Play));
+                all.push(("play", tr("播放").into(), Do::Play));
                 // 人在房间里时，自己的队列听不到，只给“推到房间”
                 if self.mode == Mode::Solo {
-                    all.push(("next", "下一首播放".into(), Do::Next));
+                    all.push(("next", tr("下一首播放").into(), Do::Next));
                     if !matches!(m.from, Origin::Queue(_)) {
-                        all.push(("list", "加到队列末尾".into(), Do::Last))
+                        all.push(("list", tr("加到队列末尾").into(), Do::Last))
                     }
                 }
             }
             if self.room.is_some() && !self.in_queue(s.id) {
-                all.push(("push", "推到房间".into(), Do::Push))
+                all.push(("push", tr("推到房间").into(), Do::Push))
             }
         }
         let liked = self.likes.contains(&s.id);
         if !sub {
-        all.push((if liked { "heart*" } else { "heart" }, if liked { "取消喜欢" } else { "喜欢" }.into(), Do::Like));
-        all.push(("add", "加到歌单".into(), Do::Add));
-        all.push(("note", "查看评论".into(), Do::Notes));
+        all.push((if liked { "heart*" } else { "heart" }, if liked { tr("取消喜欢") } else { tr("喜欢") }.into(), Do::Like));
+        all.push(("add", tr("加到歌单").into(), Do::Add));
+        all.push(("note", tr("查看评论").into(), Do::Notes));
         if s.artist_id > 0 {
-            all.push(("people", "看歌手".into(), Do::Artist))
+            all.push(("people", tr("看歌手").into(), Do::Artist))
         }
         if s.album_id > 0 {
-            all.push(("disc", "看专辑".into(), Do::Album))
+            all.push(("disc", tr("看专辑").into(), Do::Album))
         }
-        all.push(("copy", "复制".into(), Do::Copy));
+        all.push(("copy", tr("复制").into(), Do::Copy));
         if matches!(m.from, Origin::Queue(_)) {
-            all.push(("x", "从队列移除".into(), Do::Drop))
+            all.push(("x", tr("从队列移除").into(), Do::Drop))
         }
         if self.in_locker(s.id) && matches!(m.from, Origin::List(..)) {
-            all.push(("trash", "从云盘删除".into(), Do::Shred))
+            all.push(("trash", tr("从云盘删除").into(), Do::Shred))
         }
         }
         let mut list = div().occlude().w(px(196.)).p(px(6.)).rounded(px(20.)).bg(c(0xF7FBFC)).text_color(c(INK)).shadow(shadow(14., 40., 0.3)).flex().flex_col();

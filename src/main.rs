@@ -1,9 +1,20 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use gpui_kit::{prelude::*, *};
-use music_party::core::{desk, outside, startup};
+use music_party::core::{desk, memo, outside, startup, tongue};
 use music_party::ui::{MatchCancellations, shell::Shell};
 
+/// 藏起窗口、小窗置顶、歌词不挡鼠标，这些 Wayland 都不给普通程序做，所以有 X11（含 XWayland）就用它
+#[cfg(target_os = "linux")]
+fn prefer_x11() {
+    if std::env::var_os("DISPLAY").is_some_and(|d| !d.is_empty()) && std::env::var_os("MP_WAYLAND").is_none() {
+        // 刚启动，还没有别的线程
+        unsafe { std::env::remove_var("WAYLAND_DISPLAY") }
+    }
+}
+
 fn main() {
+    #[cfg(target_os = "linux")]
+    prefer_x11();
     // 卸载程序来叫的：撤掉自启和邀请链接的登记
     if std::env::args().any(|a| a == "--forget") {
         startup::forget();
@@ -23,6 +34,7 @@ fn main() {
     if let Some(url) = asked {
         outside::leave(url)
     }
+    if std::env::var_os("MP_DEMO").is_none() { tongue::settle(&memo::prefs().lang) }
     let cancellations = MatchCancellations::default();
     let pending = cancellations.clone();
     gpui_kit::application().run(move |cx: &mut App| {
@@ -33,9 +45,11 @@ fn main() {
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(360.), px(600. + music_party::ui::look::TOP))),
+                app_id: Some("music-party".into()),
+                window_decorations: cfg!(target_os = "linux").then_some(WindowDecorations::Client),
                 show: !tray,
                 focus: !tray,
-                titlebar: Some(TitlebarOptions { title: Some("一起听".into()), appears_transparent: true, ..Default::default() }),
+                titlebar: Some(TitlebarOptions { title: Some(tongue::tr("一起听").into()), appears_transparent: true, ..Default::default() }),
                 ..Default::default()
             },
             cx,

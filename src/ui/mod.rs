@@ -25,6 +25,7 @@ mod mini;
 mod pages;
 mod past;
 mod profile;
+mod renew;
 mod room_view;
 pub mod shell;
 mod singer;

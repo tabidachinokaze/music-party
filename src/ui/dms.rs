@@ -1,4 +1,6 @@
 //! 私信：左边分成朋友、歌手和官方两组，右边是聊天。都是翻到头再接着取。
+use crate::core::tongue::tr;
+use crate::tf;
 use super::widgets::px;
 use super::{ease::{End, rolls}, look, pages::top, past::{MOST, below, join}, roam::{afloat, down_btn, up_btn}, room_view::bubble, shell::*, widgets::*};
 use crate::core::{letter::{Slip, To, linked, moment, pause}, model::{Card, Chat, Kind, Media, Message, Shared}};
@@ -50,7 +52,7 @@ impl Shell {
                 t.chats = merge(l, old);
                 if std::mem::replace(&mut t.chats_known, true) {
                     if let Some(c) = new {
-                        t.alert(format!("{}：{}", c.who, c.last.chars().take(60).collect::<String>()), Go::Chat(c.uid), cx)
+                        t.alert(tf!("{}：{}", c.who, c.last.chars().take(60).collect::<String>()), Go::Chat(c.uid), cx)
                     }
                 } else {
                     t.dms.next = next
@@ -188,7 +190,7 @@ impl Shell {
         if let Some(p) = self.peer.clone() {
             out = out.child(self.thread(&p, phone, cx))
         } else if !phone {
-            out = out.child(div().flex_1().h_full().flex().items_center().justify_center().child(sub("选一个人，看看聊了什么")))
+            out = out.child(div().flex_1().h_full().flex().items_center().justify_center().child(sub(tr("选一个人，看看聊了什么"))))
         }
         out.into_any_element()
     }
@@ -196,7 +198,7 @@ impl Shell {
     fn chat_list(&mut self, w: f32, cx: &mut Context<Self>) -> Div {
         let (now, official) = (now_ms(), self.dms.official);
         let mut tabs = div().flex().flex_none().gap(px(24.));
-        for (off, name) in [(false, "朋友"), (true, "歌手和官方")] {
+        for (off, name) in [(false, tr("朋友")), (true, tr("歌手和官方"))] {
             let n: u64 = self.chats.iter().filter(|c| c.official.is_some() == off).map(|c| c.unread).sum();
             let label = if n > 0 { format!("{name} {}", if n > 99 { "99+".into() } else { n.to_string() }) } else { name.into() };
             tabs = tabs.child(tab(name, label, official == off, 14.).on_click(cx.listener(move |t, _, _, cx| {
@@ -211,7 +213,7 @@ impl Shell {
         let rows: Vec<_> = self.chats.iter().filter(|c| c.official.is_some() == official).cloned().collect();
         let end = self.chats_end();
         if rows.is_empty() && end == End::Done {
-            list = list.child(sub(if !self.chats_known { "正在取…" } else if official { "没有歌手和官方发来的私信" } else { "还没有和朋友的私信" }))
+            list = list.child(sub(if !self.chats_known { tr("正在取…") } else if official { tr("没有歌手和官方发来的私信") } else { tr("还没有和朋友的私信") }))
         }
         for (i, m) in rows.into_iter().enumerate() {
             if !official && Self::in_sight(&self.dms.list, i) {
@@ -231,7 +233,7 @@ impl Shell {
         }
         list = list.children(self.end("chats-more", end, rolls(&self.dms.list), |t, cx| t.more_chats(cx), cx).map(|d| d.when(end == End::Done, super::ease::clear_up)));
         let up = (f32::from(self.dms.list.offset().y) < -480. * look::zoom()).then(|| afloat(up_btn(self.dms.list.clone(), cx)));
-        div().w(px(w)).flex_none().h_full().flex().flex_col().gap(px(6.)).child(top().child(h1("私信"))).child(tabs).child(div().relative().flex_1().min_h_0().mx(px(-10.)).child(list).children(up))
+        div().w(px(w)).flex_none().h_full().flex().flex_col().gap(px(6.)).child(top().child(h1(tr("私信")))).child(tabs).child(div().relative().flex_1().min_h_0().mx(px(-10.)).child(list).children(up))
     }
 
     fn slip_card(&mut self, i: usize, s: &Slip, words: &str, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -242,19 +244,19 @@ impl Shell {
             self.cov(&s.cover, &s.title, 44., 12., cx)
         };
         let hint = match &s.to {
-            None => "只能在手机上打开",
-            Some(To::Item(None, _)) => "点一下播放",
-            Some(To::Item(Some(Kind::Artist), _)) => "打开歌手主页",
-            Some(To::Item(..)) => "点一下打开",
-            Some(To::Room(_)) => "看看这间房",
-            Some(To::Web(_)) => "在浏览器里打开",
+            None => tr("只能在手机上打开"),
+            Some(To::Item(None, _)) => tr("点一下播放"),
+            Some(To::Item(Some(Kind::Artist), _)) => tr("打开歌手主页"),
+            Some(To::Item(..)) => tr("点一下打开"),
+            Some(To::Room(_)) => tr("看看这间房"),
+            Some(To::Web(_)) => tr("在浏览器里打开"),
         };
         let note = if s.note.is_empty() { hint.to_string() } else { s.note.clone() };
         let (said, url) = (words.to_string(), super::copy::slip_url(s));
         let card = self.with_copy(Self::tile(("slip", i), art, s.title.clone(), note, words), move |_| super::copy::card(&said, url.clone()), cx);
         let Some(to) = s.to.clone() else { return card };
         let s = s.clone();
-        card.role(Role::Button).aria_label(format!("{}，{hint}", s.title)).cursor_pointer().hover(|d| d.bg(sf(1.))).on_click(cx.listener(move |t, _, w, cx| match &to {
+        card.role(Role::Button).aria_label(tf!("{}，{}", s.title, hint)).cursor_pointer().hover(|d| d.bg(sf(1.))).on_click(cx.listener(move |t, _, w, cx| match &to {
             To::Item(kind, id) => t.open_shared(&Shared { kind: *kind, card: Card { id: *id, name: s.title.clone(), note: s.note.clone(), cover: s.cover.clone() } }, cx),
             To::Room(url) => t.see_invite(url.clone(), w, cx),
             To::Web(url) => cx.open_url(url),
@@ -291,7 +293,7 @@ impl Shell {
                 Some(Media::Voice { url, secs }) => Some(self.voice_bubble(i, m.id, url, *secs, m.mine, seen, cx)),
                 None => None,
             };
-            let by = (!m.by.is_empty()).then(|| tiny(format!("来自 {}", m.by)));
+            let by = (!m.by.is_empty()).then(|| tiny(tf!("来自 {}", m.by)));
             let item = div().flex().flex_col().gap(px(4.)).map(|d| if m.mine { d.items_end() } else { d.items_start() }).children(by).children(card).children(slip).children(media).when(alone && !m.text.is_empty(), |d| d.child({
                 let words = m.text.clone();
                 self.with_copy(bubble(m.text.clone(), m.mine), move |_| super::copy::said(&words), cx)
@@ -305,7 +307,7 @@ impl Shell {
         let faces = if self.smiling { Some(self.faces(false, cx).when(!phone, |d| d.max_w(px(380.)))) } else { None };
         let mut head = top();
         if phone {
-            head = head.child(tint(ic("dm-back", "back", "返回私信列表", c(INK))).on_click(cx.listener(|t, _, _, cx| {
+            head = head.child(tint(ic("dm-back", "back", tr("返回私信列表"), c(INK))).on_click(cx.listener(|t, _, _, cx| {
                 t.peer = None;
                 cx.notify()
             })));
@@ -313,24 +315,24 @@ impl Shell {
         let face = if p.official.is_some() { div().flex_none().child(self.face(&p.avatar, &p.who, 36., cx)) } else { self.live_face(p.uid, &p.avatar, &p.who, 36., cx) };
         let nick = if p.nick.is_empty() { p.who.clone() } else { p.nick.clone() };
         // 认证号写是哪种，朋友写在不在线，有备注名时再写原来的昵称
-        let state = p.official.or_else(|| self.is_online(p.uid).map(|on| if on { "在线" } else { "不在线" })).map(String::from);
-        let real = (nick != p.who).then(|| format!("昵称：{nick}"));
+        let state = p.official.or_else(|| self.is_online(p.uid).map(|on| if on { tr("在线") } else { tr("不在线") })).map(String::from);
+        let real = (nick != p.who).then(|| tf!("昵称：{}", nick));
         let note = match (state, real) {
-            (Some(a), Some(b)) => Some(format!("{a}，{b}")),
+            (Some(a), Some(b)) => Some(tf!("{}，{}", a, b)),
             (a, b) => a.or(b),
         };
         let (uid, avatar) = (p.uid, p.avatar.clone());
         let name = div().min_w_0().flex().flex_col().child(h2(p.who.clone()).when(note.is_some(), |d| d.line_height(px(24.)))).children(note.map(tiny));
         head = head.child(div().flex_1().min_w_0().flex().child(
-            div().id("dm-who").role(Role::Button).aria_label(format!("打开{}的主页", p.who)).min_w_0().flex().items_center().gap(px(12.)).cursor_pointer().hover(|s| s.opacity(0.8)).child(face).child(name).on_click(cx.listener(move |t, _, _, cx| t.open_user(uid, &nick, &avatar, cx))),
+            div().id("dm-who").role(Role::Button).aria_label(tf!("打开{}的主页", p.who)).min_w_0().flex().items_center().gap(px(12.)).cursor_pointer().hover(|s| s.opacity(0.8)).child(face).child(name).on_click(cx.listener(move |t, _, _, cx| t.open_user(uid, &nick, &avatar, cx))),
         ));
         if self.room.is_some() && p.official.is_none() {
             let sent = self.busy.contains(&format!("inv{}", p.uid));
             let q = p.clone();
-            head = head.child(btn("dm-inv", if sent { "已邀请" } else { "邀请来听" }, Tone::Plain).when(sent, |d| d.opacity(0.5)).on_click(cx.listener(move |t, _, _, cx| t.invite(&q, cx))));
+            head = head.child(btn("dm-inv", if sent { tr("已邀请") } else { tr("邀请来听") }, Tone::Plain).when(sent, |d| d.opacity(0.5)).on_click(cx.listener(move |t, _, _, cx| t.invite(&q, cx))));
         }
         div().flex_1().min_w_0().h_full().flex().flex_col().gap(px(10.)).child(head).child(self.pic_drop(div().relative().flex_1().min_h_0().child(list).children(latest), false, cx)).children(faces).children(self.draft_bar(false, cx)).child(if let Some(bar) = self.take_bar(cx) { bar } else {
-            div().flex().flex_none().items_center().gap(px(8.)).child(div().flex().flex_none().child(self.smile(cx).size(px(46.))).child(self.pic_btn(false, cx).size(px(46.)))).child(self.say_field(&self.dm, "私信内容", false, cx)).child(self.mic_btn(cx)).child(ic("dm-send", "push", "发送", wt(1.)).size(px(46.)).bg(solid()).hover(|s| s.bg(solid_over())).on_click(cx.listener(|t, _, w, cx| t.send_dm(w, cx))))
+            div().flex().flex_none().items_center().gap(px(8.)).child(div().flex().flex_none().child(self.smile(cx).size(px(46.))).child(self.pic_btn(false, cx).size(px(46.)))).child(self.say_field(&self.dm, tr("私信内容"), false, cx)).child(self.mic_btn(cx)).child(ic("dm-send", "push", tr("发送"), wt(1.)).size(px(46.)).bg(solid()).hover(|s| s.bg(solid_over())).on_click(cx.listener(|t, _, w, cx| t.send_dm(w, cx))))
         })
     }
 }

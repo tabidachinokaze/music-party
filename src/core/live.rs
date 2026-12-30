@@ -1,5 +1,7 @@
 //! 房间实时消息：连云信聊天室，只收不发。推送只当作“该查一下了”的信号，状态仍以业务接口为准。
 
+use crate::core::tongue::tr;
+use crate::tf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::{SinkExt, StreamExt};
@@ -88,9 +90,9 @@ async fn once(api: &Api, chat_id: &str, each: &mut impl FnMut(Live) -> bool) -> 
     })?;
     let host = http_text(&format!("https://lbs.netease.im/lbs/webconf.jsp?appkey={APP_KEY}")).await.ok().and_then(|t| address(&t)).unwrap_or(FALLBACK.into());
     let ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());
-    let hello = http_text(&format!("https://{host}/socket.io/1/?t={ms}")).await.map_err(|e| End::Lost(format!("握手失败：{e}")))?;
-    let id = hello.split(':').next().filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))).ok_or(lost("握手内容无法识别"))?;
-    let (mut ws, _) = timeout(WAIT, connect_async(format!("wss://{host}/socket.io/1/websocket/{id}"))).await.map_err(|_| lost("连接超时"))?.map_err(|_| lost("连接失败"))?;
+    let hello = http_text(&format!("https://{host}/socket.io/1/?t={ms}")).await.map_err(|e| End::Lost(tf!("握手失败：{}", e)))?;
+    let id = hello.split(':').next().filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))).ok_or(lost(tr("握手内容无法识别")))?;
+    let (mut ws, _) = timeout(WAIT, connect_async(format!("wss://{host}/socket.io/1/websocket/{id}"))).await.map_err(|_| lost(tr("连接超时")))?.map_err(|_| lost(tr("连接失败")))?;
 
     let mut on = false;
     let mut beat = Instant::now() + BEAT;
@@ -98,22 +100,22 @@ async fn once(api: &Api, chat_id: &str, each: &mut impl FnMut(Live) -> bool) -> 
     loop {
         let text = match timeout_at(beat, ws.next()).await {
             Ok(Some(Ok(Message::Text(t)))) => t,
-            Ok(Some(Ok(Message::Close(_)) | Err(_)) | None) => return Err(lost("连接断开")),
+            Ok(Some(Ok(Message::Close(_)) | Err(_)) | None) => return Err(lost(tr("连接断开"))),
             Ok(Some(Ok(_))) => continue,
             Err(_) => {
                 beat += BEAT;
                 if !on || heard.elapsed() > BEAT * 5 / 2 {
-                    return Err(lost("没有回应"));
+                    return Err(lost(tr("没有回应")));
                 }
-                ws.send(Message::text(format!("3:::{}", json!({"SID": 1, "CID": 2, "SER": 0})))).await.map_err(|_| lost("连接断开"))?;
+                ws.send(Message::text(format!("3:::{}", json!({"SID": 1, "CID": 2, "SER": 0})))).await.map_err(|_| lost(tr("连接断开")))?;
                 continue;
             }
         };
         heard = Instant::now();
         match text.split(':').next() {
-            Some("1") => ws.send(Message::text(format!("3:::{}", login(&account, &token, chat_id)))).await.map_err(|_| lost("连接断开"))?,
-            Some("2") => ws.send(Message::text("2::")).await.map_err(|_| lost("连接断开"))?,
-            Some("0" | "7") => return Err(lost("连接断开")),
+            Some("1") => ws.send(Message::text(format!("3:::{}", login(&account, &token, chat_id)))).await.map_err(|_| lost(tr("连接断开")))?,
+            Some("2") => ws.send(Message::text("2::")).await.map_err(|_| lost(tr("连接断开")))?,
+            Some("0" | "7") => return Err(lost(tr("连接断开"))),
             Some("3") => {
                 let Some(v) = text.splitn(4, ':').nth(3).and_then(|t| serde_json::from_str::<Value>(t).ok()).map(unwrap) else { continue };
                 let live = match (v["sid"].as_i64(), v["cid"].as_i64()) {
@@ -121,8 +123,8 @@ async fn once(api: &Api, chat_id: &str, each: &mut impl FnMut(Live) -> bool) -> 
                         on = true;
                         Live::On
                     }
-                    (Some(13), Some(2)) => return Err(End::Stop(format!("聊天室拒绝连接（{}）", v["code"]))),
-                    (Some(13), Some(3)) => return Err(End::Stop(format!("聊天室连接已被移出（{}）", v["r"][0]))),
+                    (Some(13), Some(2)) => return Err(End::Stop(tf!("聊天室拒绝连接（{}）", v["code"]))),
+                    (Some(13), Some(3)) => return Err(End::Stop(tf!("聊天室连接已被移出（{}）", v["r"][0]))),
                     (Some(13), Some(7)) => push(&v["r"][0]),
                     _ => continue,
                 };

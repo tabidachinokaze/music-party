@@ -1,5 +1,7 @@
 //! 共用通知通道。私信按对端刷新历史，匹配结果交给正在等待的那一次请求。
 //! 凭据来自当前登录，只在内存里用。帧格式参照用户的 Electron 版。
+use crate::core::tongue::tr;
+use crate::tf;
 use std::{io::Read, time::Duration};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -79,7 +81,7 @@ async fn once(api: &Api, each: &mut impl FnMut(Notice) -> bool) -> Result<(), En
         e @ (Error::Login | Error::Denied(_)) => End::Stop(e.to_string()),
         e => End::Lost(e.to_string()),
     })?;
-    let mut tcp = timeout(WAIT, TcpStream::connect(HOST)).await.map_err(|_| lost("连接超时"))?.map_err(|_| lost("连接失败"))?;
+    let mut tcp = timeout(WAIT, TcpStream::connect(HOST)).await.map_err(|_| lost(tr("连接超时")))?.map_err(|_| lost(tr("连接失败")))?;
     let key: [u8; 16] = rand::random();
     let (mut seal, mut open) = (Rc4::new(&key), Rc4::new(&key));
     let session = format!("{:032x}", rand::random::<u128>());
@@ -87,7 +89,7 @@ async fn once(api: &Api, each: &mut impl FnMut(Notice) -> bool) -> Result<(), En
     let mut hello = props(&[(0, b"6"), (1, b"0"), (2, b"0"), (3, b"1"), (4, b"1"), (7, b"0"), (8, APP_KEY.as_bytes())]);
     let secret = [props(&[(0, &key)]), login.clone()].concat();
     secret.chunks(117).for_each(|c| hello.extend(rsa(c)));
-    let gone = |_| lost("连接断开");
+    let gone = |_| lost(tr("连接断开"));
     tcp.write_all(&frame(1, 5, 1, &hello)).await.map_err(gone)?;
 
     let mut login = Some(login);
@@ -96,12 +98,12 @@ async fn once(api: &Api, each: &mut impl FnMut(Notice) -> bool) -> Result<(), En
     let (mut buf, mut part) = (Vec::new(), vec![0u8; 16 << 10]);
     loop {
         let n = match timeout_at(beat, tcp.read(&mut part)).await {
-            Ok(Ok(0) | Err(_)) => return Err(lost("连接断开")),
+            Ok(Ok(0) | Err(_)) => return Err(lost(tr("连接断开"))),
             Ok(Ok(n)) => n,
             Err(_) => {
                 beat += BEAT;
                 if (!on && start.elapsed() > WAIT) || heard.elapsed() > BEAT * 9 / 2 {
-                    return Err(lost("没有回应"));
+                    return Err(lost(tr("没有回应")));
                 }
                 if on {
                     serial = serial % 998 + 1;
@@ -115,8 +117,8 @@ async fn once(api: &Api, each: &mut impl FnMut(Notice) -> bool) -> Result<(), En
         heard = Instant::now();
         open.apply(&mut part[..n]);
         buf.extend_from_slice(&part[..n]);
-        while let Some(f) = take_frame(&mut buf).ok_or(lost("通知内容无法识别"))? {
-            let mut p = Packet::read(&f).ok_or(lost("通知内容无法识别"))?;
+        while let Some(f) = take_frame(&mut buf).ok_or(lost(tr("通知内容无法识别")))? {
+            let mut p = Packet::read(&f).ok_or(lost(tr("通知内容无法识别")))?;
             // 投递信封：需要的先回执，再看里面
             for _ in 0..3 {
                 if !(on && p.svc == 4 && matches!(p.cmd, 1 | 2 | 10 | 11)) {
@@ -133,7 +135,7 @@ async fn once(api: &Api, each: &mut impl FnMut(Notice) -> bool) -> Result<(), En
             }
             let news = match (p.svc, p.cmd) {
                 (1, 5) => {
-                    let Some(mut l) = login.take().filter(|_| p.status == 200) else { return Err(End::Lost(format!("握手失败（{}）", p.status))) };
+                    let Some(mut l) = login.take().filter(|_| p.status == 200) else { return Err(End::Lost(tf!("握手失败（{}）", p.status))) };
                     seal.apply(&mut l);
                     tcp.write_all(&l).await.map_err(gone)?;
                     continue;
@@ -142,8 +144,8 @@ async fn once(api: &Api, each: &mut impl FnMut(Notice) -> bool) -> Result<(), En
                     on = true;
                     Notice::On
                 }
-                (2, 2) => return Err(End::Stop(format!("通知服务拒绝登录（{}）", p.status))),
-                (2, 5) => return Err(End::Stop("同一账号在别处接收通知".into())),
+                (2, 2) => return Err(End::Stop(tf!("通知服务拒绝登录（{}）", p.status))),
+                (2, 5) => return Err(End::Stop(tr("同一账号在别处接收通知").into())),
                 (7, 3) => match read_props(&p.body).and_then(|f| f.into_iter().find(|f| f.0 == 5)).and_then(|f| decode(&f.1, api.me)) {
                     Some(event) => event,
                     None => continue,

@@ -1,4 +1,6 @@
 //! 找歌：打开歌单、歌手、专辑并逐级返回，搜索翻页，加到歌单，翻看歌词。
+use crate::core::tongue::tr;
+use crate::tf;
 use super::{profile::Who, shell::*, singer::Singer, widgets::*};
 use super::widgets::px;
 use crate::core::{
@@ -156,7 +158,7 @@ impl Shell {
                 div()
                     .id(("hint", i))
                     .role(Role::Button)
-                    .aria_label(format!("搜索{h}"))
+                    .aria_label(tf!("搜索{}", h))
                     .flex()
                     .flex_none()
                     .items_center()
@@ -222,17 +224,17 @@ impl Shell {
     /// 返回按钮上写的去处
     pub fn back_to(&self) -> String {
         match self.trail.last() {
-            Some(Page::Library) => "我的".into(),
-            Some(Page::Messages) => "私信".into(),
-            Some(Page::Settings) => "设置".into(),
-            Some(Page::User) => self.seen.last().map(|s| s.who.name.clone()).filter(|n| !n.is_empty()).unwrap_or("返回".into()),
-            Some(Page::Search) => "搜索".into(),
-            Some(Page::Home) => "发现".into(),
-            Some(Page::Square) => "歌单分类".into(),
-            Some(Page::Room) => "房间".into(),
-            Some(Page::Player) => "自己听".into(),
-            Some(Page::List) => self.seen.last().and_then(|s| s.list.as_ref()).map_or("返回".into(), |l| l.card.name.clone()),
-            _ => "返回".into(),
+            Some(Page::Library) => tr("我的").into(),
+            Some(Page::Messages) => tr("私信").into(),
+            Some(Page::Settings) => tr("设置").into(),
+            Some(Page::User) => self.seen.last().map(|s| s.who.name.clone()).filter(|n| !n.is_empty()).unwrap_or(tr("返回").into()),
+            Some(Page::Search) => tr("搜索").into(),
+            Some(Page::Home) => tr("发现").into(),
+            Some(Page::Square) => tr("歌单分类").into(),
+            Some(Page::Room) => tr("房间").into(),
+            Some(Page::Player) => tr("自己听").into(),
+            Some(Page::List) => self.seen.last().and_then(|s| s.list.as_ref()).map_or(tr("返回").into(), |l| l.card.name.clone()),
+            _ => tr("返回").into(),
         }
     }
 
@@ -337,7 +339,7 @@ impl Shell {
         let note = match kind {
             Kind::List => card.note.clone(),
             Kind::Album => by,
-            Kind::Artist => "歌手".into(),
+            Kind::Artist => tr("歌手").into(),
         };
         let card = Card { note, ..card };
         if on {
@@ -368,32 +370,32 @@ impl Shell {
                 l.retain(|c| c.id != id);
                 if on { l.insert(0, card) }
             }
-            t.tell(if on { "已收藏" } else { "已取消收藏" }, cx)
+            t.tell(if on { tr("已收藏") } else { tr("已取消收藏") }, cx)
         });
         cx.notify()
     }
     pub(super) fn unstar_body(&mut self, box_: Div, title: impl Fn(&str) -> Div, cx: &mut Context<Self>) -> Div {
         let Some((kind, card)) = self.unstar.clone() else { return box_ };
         let what = match kind {
-            Kind::List => "歌单",
-            Kind::Album => "专辑",
-            Kind::Artist => "歌手",
+            Kind::List => tr("歌单"),
+            Kind::Album => tr("专辑"),
+            Kind::Artist => tr("歌手"),
         };
         let since = self.since();
         let loss = match kind {
-            Kind::Artist if since.is_empty() => "关注天数可能会清零。".into(),
-            Kind::Artist => format!("你{since}，取消后天数可能会清零。"),
+            Kind::Artist if since.is_empty() => tr("关注天数可能会清零。").into(),
+            Kind::Artist => tf!("你{}，取消后天数可能会清零。", since),
             _ => String::new(),
         };
-        box_.child(title("取消收藏？")).child(sub(format!("“{}”会从你收藏的{what}里移除。{loss}", card.name))).child(
+        box_.child(title(tr("取消收藏？"))).child(sub(tf!("“{}”会从你收藏的{}里移除。{}", card.name, what, loss))).child(
             div()
                 .flex()
                 .gap(px(12.))
-                .child(btn("unstar-no", "留着", Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| {
+                .child(btn("unstar-no", tr("留着"), Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| {
                     t.dialog = None;
                     cx.notify()
                 })))
-                .child(btn("unstar-yes", "取消收藏", Tone::Primary).flex_1().on_click(cx.listener(move |t, _, _, cx| {
+                .child(btn("unstar-yes", tr("取消收藏"), Tone::Primary).flex_1().on_click(cx.listener(move |t, _, _, cx| {
                     (t.dialog, t.unstar) = (None, None);
                     t.set_star(kind, card.clone(), false, cx)
                 }))),
@@ -468,13 +470,13 @@ impl Shell {
                     if same && t.dialog == Some(Dialog::Add) {
                         t.dialog = None
                     }
-                    t.tell(format!("已加到《{}》", card.name), cx)
+                    t.tell(tf!("已加到《{}》", card.name), cx)
                 }
                 Ok(false) => {
                     if let Some(a) = t.adding.as_mut().filter(|_| same) {
                         a.has.insert(card.id);
                     }
-                    t.tell(format!("《{}》里已经有这首歌了", card.name), cx)
+                    t.tell(tf!("《{}》里已经有这首歌了", card.name), cx)
                 }
                 Err(e) => t.fail(e, cx),
             }
@@ -487,29 +489,29 @@ impl Shell {
         let all: Vec<_> = self.own.iter().skip(1).cloned().collect();
         let word = self.add_in.read(cx).value().trim().to_lowercase();
         let some: Vec<_> = all.iter().filter(|c| c.name.to_lowercase().contains(&word)).cloned().collect();
-        let head = div().flex().items_center().gap(px(12.)).child(div().flex_1().min_w_0().child(title).child(sub(format!("{}，{}", song.name, song.artist)).truncate())).child(tint(ic("dlg-x", "x", "关闭", c(INK))).on_click(cx.listener(|t, _, _, cx| {
+        let head = div().flex().items_center().gap(px(12.)).child(div().flex_1().min_w_0().child(title).child(sub(tf!("{}，{}", song.name, song.artist)).truncate())).child(tint(ic("dlg-x", "x", tr("关闭"), c(INK))).on_click(cx.listener(|t, _, _, cx| {
             t.dialog = None;
             cx.notify()
         })));
         let mut list = div().id("add-lists").max_h(px(320.)).overflow_y_scroll().mx(px(-6.)).px(px(6.)).flex().flex_col();
         if some.is_empty() {
             list = list.child(sub(if self.busy.contains("own") {
-                "正在取歌单…"
+                tr("正在取歌单…")
             } else if all.is_empty() {
-                "还没有自己建的歌单，先建一个吧。"
+                tr("还没有自己建的歌单，先建一个吧。")
             } else {
-                "没有叫这个名字的歌单"
+                tr("没有叫这个名字的歌单")
             }));
         }
         for card in some {
             let art = self.cov(&card.cover, &card.name, 44., 12., cx);
             let (had, now) = (has.contains(&card.id), self.busy.contains("add") && self.add_at == card.id);
-            let mark = if had { "已在里面" } else if now { "正在加…" } else { "" };
+            let mark = if had { tr("已在里面") } else if now { tr("正在加…") } else { "" };
             list = list.child(
-                row(("add", card.id)).role(Role::Button).aria_label(format!("加到《{}》", card.name)).child(art).child(pair(card.name.clone(), card.note.clone())).when(!mark.is_empty(), |d| d.child(sub(mark).flex_none())).when(!had, |d| d.cursor_pointer().on_click(cx.listener(move |t, _, _, cx| t.add_to(card.clone(), cx)))),
+                row(("add", card.id)).role(Role::Button).aria_label(tf!("加到《{}》", card.name)).child(art).child(pair(card.name.clone(), card.note.clone())).when(!mark.is_empty(), |d| d.child(sub(mark).flex_none())).when(!had, |d| d.cursor_pointer().on_click(cx.listener(move |t, _, _, cx| t.add_to(card.clone(), cx)))),
             );
         }
-        box_.child(head).when(all.len() > 6, |d| d.child(div().flex().child(field(&self.add_in, "找歌单").bg(ca(RIVER, 0.08))))).child(list).child(div().flex().child(txt("add-make", "新建歌单").on_click(cx.listener(|t, _, w, cx| {
+        box_.child(head).when(all.len() > 6, |d| d.child(div().flex().child(field(&self.add_in, tr("找歌单")).bg(ca(RIVER, 0.08))))).child(list).child(div().flex().child(txt("add-make", tr("新建歌单")).on_click(cx.listener(|t, _, w, cx| {
             // 没找到的名字直接拿来用
             let name = t.add_in.read(cx).value().trim().to_string();
             t.start_making(name, true, w, cx)
@@ -529,7 +531,7 @@ impl Shell {
 
 /// “12 首”变“13 首”；看不懂就不动
 pub(super) fn bump(note: &str, by: i64) -> String {
-    note.strip_suffix(" 首").and_then(|n| n.parse::<u64>().ok()).map_or(note.into(), |n| format!("{} 首", n.saturating_add_signed(by)))
+    note[..note.find(|c: char| !c.is_ascii_digit()).unwrap_or(note.len())].parse::<u64>().ok().filter(|n| tf!("{} 首", n) == note).map_or(note.into(), |n| tf!("{} 首", n.saturating_add_signed(by)))
 }
 
 #[cfg(test)]

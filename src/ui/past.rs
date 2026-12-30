@@ -1,4 +1,6 @@
 //! 房间的待播、听过和聊天往前翻：先有最近 40 条，翻到头再接着取。
+use crate::core::tongue::tr;
+use crate::tf;
 use super::widgets::px;
 use super::{ease::End, roam::{afloat, down_btn, high, up_btn, window_of, ROW}, look::zoom, shell::*, widgets::*};
 use crate::core::{api::{BATCH, Res}, room::{Pick, Talk}};
@@ -181,9 +183,9 @@ impl Shell {
         let line = div().relative().flex().flex_none().items_center().justify_center();
         match end {
             End::Done if n < 20 => line.mb(px(-gap)),
-            End::Done => line.h(px(32.)).child(tiny(if cut { format!("只显示最近 {MOST} 条") } else { "没有更早的了".into() })),
-            End::Busy => line.h(px(32.)).child(tiny("正在取更早的…")),
-            End::Bad => line.h(px(32.)).child(txt(id, "没有取到，再试一次").h(px(32.)).text_size(px(12.)).on_click(cx.listener(move |t, _, _, cx| go(t, cx)))),
+            End::Done => line.h(px(32.)).child(tiny(if cut { tf!("只显示最近 {} 条", MOST) } else { tr("没有更早的了").into() })),
+            End::Busy => line.h(px(32.)).child(tiny(tr("正在取更早的…"))),
+            End::Bad => line.h(px(32.)).child(txt(id, tr("没有取到，再试一次")).h(px(32.)).text_size(px(12.)).on_click(cx.listener(move |t, _, _, cx| go(t, cx)))),
             End::More => {
                 let me = cx.weak_entity();
                 let watch = canvas(
@@ -196,7 +198,7 @@ impl Shell {
                     },
                     |_, _, _, _| {},
                 );
-                line.h(px(32.)).child(watch.absolute().top_0().left_0().w_full().h(px(1.))).child(tiny("正在取更早的…"))
+                line.h(px(32.)).child(watch.absolute().top_0().left_0().w_full().h(px(1.))).child(tiny(tr("正在取更早的…")))
             }
         }
     }

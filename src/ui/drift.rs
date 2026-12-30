@@ -1,5 +1,7 @@
 //! 私人漫游：不用选歌，按口味一直放下去。后面快没歌时自己再取几首；放别的列表就算退出。
 //! 心动模式走同一条路，只是从喜欢的歌出发。
+use crate::core::tongue::tr;
+use crate::tf;
 use super::widgets::px;
 use super::{shell::*, widgets::*};
 use crate::core::{api::Res, model::Song};
@@ -63,7 +65,7 @@ impl Shell {
     }
     pub(super) fn stop_heart(&mut self, cx: &mut Context<Self>) {
         self.end_drift();
-        self.tell("已退出心动模式，队列还在", cx)
+        self.tell(tr("已退出心动模式，队列还在"), cx)
     }
 
     pub(super) fn start_drift(&mut self, cx: &mut Context<Self>) {
@@ -76,7 +78,7 @@ impl Shell {
         let list = if heart { self.own.first().map_or(0, |c| c.id) } else { 0 };
         let seed = if heart { self.heart_seed().unwrap_or(0) } else { 0 };
         if heart && (list == 0 || seed == 0) {
-            return self.tell(if self.booted { "先喜欢几首歌，才能从它们出发" } else { "正在取你喜欢的歌，稍等一下" }, cx);
+            return self.tell(if self.booted { tr("先喜欢几首歌，才能从它们出发") } else { tr("正在取你喜欢的歌，稍等一下") }, cx);
         }
         if self.drifting() && self.hearting() == heart && self.now().is_some() {
             if !self.playing {
@@ -90,7 +92,7 @@ impl Shell {
             return cx.notify();
         }
         if self.entry.busy() || self.busy.contains("create") {
-            return self.tell("正在进房间，取消后再试", cx);
+            return self.tell(tr("正在进房间，取消后再试"), cx);
         }
         if self.drift.busy {
             return;
@@ -111,7 +113,7 @@ impl Shell {
                 Err(e) => return t.fail(e, cx),
             };
             if songs.is_empty() {
-                return t.tell("这次没有取到歌，稍后再试", cx);
+                return t.tell(tr("这次没有取到歌，稍后再试"), cx);
             }
             match t.now().cloned().filter(|s| heart && t.mode == Mode::Solo && s.id == seed) {
                 // 从正在放的这首出发，不打断它
@@ -123,7 +125,7 @@ impl Shell {
                     (t.queue, t.idx) = (vec![cur], 0);
                     join(&mut t.queue, &mut t.idx, songs);
                     if !t.playing { t.toggle(cx) }
-                    t.tell("心动模式开始了，后面换成了相近的歌", cx)
+                    t.tell(tr("心动模式开始了，后面换成了相近的歌"), cx)
                 }
                 None => t.play_list(songs, 0, cx),
             }
@@ -159,7 +161,7 @@ impl Shell {
     fn drifted(&mut self, r: Res<Vec<Song>>, cx: &mut Context<Self>) {
         let bad = match r.map(|l| join(&mut self.queue, &mut self.idx, l)) {
             Ok(1..) => None,
-            Ok(0) => Some("没有取到新的歌，稍后再试".to_string()),
+            Ok(0) => Some(tr("没有取到新的歌，稍后再试").to_string()),
             Err(e) => Some(e.to_string()),
         };
         self.drift.retry_at = bad.is_some().then(|| Instant::now() + Duration::from_secs(30));
@@ -207,7 +209,7 @@ impl Shell {
             self.idx -= 1
         }
         self.run(cx, async move { a.roam_dislike(id, at).await }, |t, r, cx| match r {
-            Ok(()) => t.tell("好，以后少放这首", cx),
+            Ok(()) => t.tell(tr("好，以后少放这首"), cx),
             Err(e) => t.fail(e, cx),
         })
     }
@@ -227,18 +229,18 @@ impl Shell {
         let art = match &song {
             Some(s) => self.cov(&s.cover, &s.name, size, r, cx),
             None => {
-                let bg = self.cov("", "漫游", size, r, cx);
+                let bg = self.cov("", tr("漫游"), size, r, cx);
                 div().relative().size(px(size)).child(bg).child(div().absolute().inset_0().flex().items_center().justify_center().child(icon("drift", size * 0.4, wt(0.95)))).into_any_element()
             }
         };
         let (title, note) = match &song {
-            Some(s) => (s.name.clone(), format!("{}，{}", if self.hearting() { "心动模式" } else { "私人漫游" }, s.artist)),
-            None if led => ("一直放下去".into(), "不用选歌，按你的口味推荐。".into()),
-            None => ("私人漫游".into(), "不用选歌，按你的口味一直放下去。".into()),
+            Some(s) => (s.name.clone(), tf!("{}，{}", if self.hearting() { tr("心动模式") } else { tr("私人漫游") }, s.artist)),
+            None if led => (tr("一直放下去").into(), tr("不用选歌，按你的口味推荐。").into()),
+            None => (tr("私人漫游").into(), tr("不用选歌，按你的口味一直放下去。").into()),
         };
-        let label = if song.is_some() { "打开播放页" } else if self.drift.busy && !self.drift.asked { "正在取歌…" } else { "开始漫游" };
+        let label = if song.is_some() { tr("打开播放页") } else if self.drift.busy && !self.drift.asked { tr("正在取歌…") } else { tr("开始漫游") };
         let open = song.is_some();
-        let beat = if self.drift.busy && self.drift.asked { "正在取歌…" } else { "心动模式" };
+        let beat = if self.drift.busy && self.drift.asked { tr("正在取歌…") } else { tr("心动模式") };
         let text = div()
             .flex_1()
             .min_w_0()
@@ -246,7 +248,7 @@ impl Shell {
             .flex_col()
             .items_start()
             .gap(px(10.))
-            .when(led, |d| d.child(div().h(px(34.)).flex().items_center().child(sub("私人漫游"))))
+            .when(led, |d| d.child(div().h(px(34.)).flex().items_center().child(sub(tr("私人漫游")))))
             .child(div().w_full().text_size(px(22.)).font_weight(FontWeight::BOLD).truncate().child(title))
             .child(sub(note).w_full().truncate())
             .child(

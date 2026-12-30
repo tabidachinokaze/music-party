@@ -1,4 +1,5 @@
 //! 桌面歌词：没有底的两行字，浮在别的窗口上面。鼠标移上来才出现按钮；锁上以后鼠标直接点到下面的东西。
+use crate::core::tongue::{self, tr};
 use super::widgets::px;
 use super::{ease::sung, look, shell::*, widgets::*};
 use crate::core::{desk, lyric::{self, Line, Word}, memo};
@@ -11,7 +12,6 @@ const SIZES: [f32; 6] = [22., 26., 30., 36., 42., 50.];
 const KEYS: f32 = 44.;
 /// 一行字能占的宽；字体
 const ROOM: f32 = W - 40.;
-const FONT: &str = "Microsoft YaHei UI";
 /// 按钮和底淡入淡出用多久；解锁按钮的大小
 const FADE: Duration = Duration::from_millis(140);
 const OPEN: f32 = 36.;
@@ -182,7 +182,7 @@ fn edged(size: f32, h: f32, face: Face, text: &str) -> Div {
 }
 /// 唱到这一行的第几像素。放不下、要省略的行量不准，返回 None
 fn swept(l: &Line, ms: u64, size: f32, window: &Window) -> Option<f32> {
-    let run = TextRun { len: l.text.len(), font: font(FONT).bold(), color: raw(0), background_color: None, underline: None, strikethrough: None };
+    let run = TextRun { len: l.text.len(), font: font(tongue::face()).bold(), color: raw(0), background_color: None, underline: None, strikethrough: None };
     let row = window.text_system().shape_line(l.text.clone().into(), gpui_kit::px(size), &[run], None);
     let (wide, x) = (f32::from(row.width), |i: usize| f32::from(row.x_for_index(i)));
     if wide > ROOM { return None }
@@ -255,7 +255,7 @@ impl Shell {
             ..Default::default()
         };
         let opened = gpui_kit::open_window(options, cx, move |w, cx| {
-            w.set_window_title("桌面歌词");
+            w.set_window_title(tr("桌面歌词"));
             settle([x, y], h, lock, w, cx);
             cx.new(|cx| Band::new(me, w, cx))
         });
@@ -272,7 +272,7 @@ impl Shell {
                     }
                     Err(_) => {
                         t.band.set.on = false;
-                        t.tell("桌面歌词没有打开，请再试一次", cx)
+                        t.tell(tr("桌面歌词没有打开，请再试一次"), cx)
                     }
                 }
             });
@@ -309,7 +309,7 @@ impl Shell {
         self.rest_band(h, cx);
         if self.band.set.lock {
             // 在歌词上点的，主窗口多半看不见
-            let say = "桌面歌词锁上了，鼠标可以点到下面。要解锁，把鼠标移到歌词上，点上面的锁。";
+            let say = tr("桌面歌词锁上了，鼠标可以点到下面。要解锁，把鼠标移到歌词上，点上面的锁。");
             match &self.desk {
                 Some(d) if !self.active => d.tell(say),
                 _ => self.tell(say, cx),
@@ -375,7 +375,7 @@ impl Shell {
         let (main, low) = match (&line, self.now()) {
             (Some(l), _) => (l.text.clone(), if self.translate && !l.tr.is_empty() { l.tr.clone() } else if self.romaji && !l.ro.is_empty() { l.ro.clone() } else { next.unwrap_or_default() }),
             (None, Some(s)) => (format!("{} - {}", s.name, s.artist), next.unwrap_or_default()),
-            (None, None) => ("一起听".to_string(), "还没有在放的歌".into()),
+            (None, None) => (tr("一起听").to_string(), tr("还没有在放的歌").into()),
         };
         let (h1, h2) = ((big * 1.4).round(), (small(big) * 1.5).round());
         let size = fitted(&main, big);
@@ -391,26 +391,26 @@ impl Shell {
             let on = self.now().is_some_and(|s| self.likes.contains(&s.id));
             let (least, most) = (set.size == 0, set.size as usize + 1 >= SIZES.len());
             let mut row = div().flex().items_center().justify_center().gap(px(4.)).h(px(KEYS));
-            if solo { row = row.child(key("band-prev", "prev", "上一首").on_click(cx.listener(|t, _, _, cx| t.step(-1, cx)))) }
-            row = row.child(key("band-play", if self.playing { "pause" } else { "play" }, if self.playing { "暂停" } else { "播放" }).on_click(cx.listener(|t, _, _, cx| t.toggle(cx))));
-            if solo { row = row.child(key("band-next", "next", "下一首").on_click(cx.listener(|t, _, _, cx| t.step(1, cx)))) }
+            if solo { row = row.child(key("band-prev", "prev", tr("上一首")).on_click(cx.listener(|t, _, _, cx| t.step(-1, cx)))) }
+            row = row.child(key("band-play", if self.playing { "pause" } else { "play" }, if self.playing { tr("暂停") } else { tr("播放") }).on_click(cx.listener(|t, _, _, cx| t.toggle(cx))));
+            if solo { row = row.child(key("band-next", "next", tr("下一首")).on_click(cx.listener(|t, _, _, cx| t.step(1, cx)))) }
             row.child(
-                ic("band-like", if on { "heart*" } else { "heart" }, if on { "取消喜欢" } else { "喜欢" }, if on { raw(0xFF9C86) } else { ink })
+                ic("band-like", if on { "heart*" } else { "heart" }, if on { tr("取消喜欢") } else { tr("喜欢") }, if on { raw(0xFF9C86) } else { ink })
                     .occlude()
                     .size(px(36.))
                     .hover(|s| s.bg(wt(0.18)))
                     .on_click(cx.listener(|t, _, _, cx| if let Some(s) = t.now().cloned() { t.like(&s, cx) })),
             )
             .child(div().w(px(1.)).h(px(18.)).mx(px(6.)).bg(wt(0.25)))
-            .child(key("band-less", "smaller", "字小一点").when(least, |d| d.opacity(0.4)).on_click(cx.listener(|t, _, _, cx| t.band_size(-1, cx))))
-            .child(key("band-more", "bigger", "字大一点").when(most, |d| d.opacity(0.4)).on_click(cx.listener(|t, _, _, cx| t.band_size(1, cx))))
-            .child(ic("band-tint", "drop*", "换个颜色", raw(sang)).occlude().size(px(36.)).hover(|s| s.bg(wt(0.18))).on_click(cx.listener(|t, _, _, cx| t.band_tint(cx))))
-            .child(key("band-lock", "lock", "锁定，不挡鼠标").on_click(cx.listener(|t, _, _, cx| t.lock_band(cx))))
-            .child(key("band-x", "x", "关闭桌面歌词").on_click(cx.listener(|t, _, _, cx| t.shut_band(true, cx))))
+            .child(key("band-less", "smaller", tr("字小一点")).when(least, |d| d.opacity(0.4)).on_click(cx.listener(|t, _, _, cx| t.band_size(-1, cx))))
+            .child(key("band-more", "bigger", tr("字大一点")).when(most, |d| d.opacity(0.4)).on_click(cx.listener(|t, _, _, cx| t.band_size(1, cx))))
+            .child(ic("band-tint", "drop*", tr("换个颜色"), raw(sang)).occlude().size(px(36.)).hover(|s| s.bg(wt(0.18))).on_click(cx.listener(|t, _, _, cx| t.band_tint(cx))))
+            .child(key("band-lock", "lock", tr("锁定，不挡鼠标")).on_click(cx.listener(|t, _, _, cx| t.lock_band(cx))))
+            .child(key("band-x", "x", tr("关闭桌面歌词")).on_click(cx.listener(|t, _, _, cx| t.shut_band(true, cx))))
         });
         // 锁着时只露一个解锁按钮，没有底，图标和字一样带深色边
         let open = (see > 0. && set.lock).then(|| {
-            let mut key = ic("band-open", "unlock", "解锁桌面歌词", wt(1.)).occlude().size(px(OPEN)).hover(|s| s.bg(raw(EDGE).opacity(0.7)));
+            let mut key = ic("band-open", "unlock", tr("解锁桌面歌词"), wt(1.)).occlude().size(px(OPEN)).hover(|s| s.bg(raw(EDGE).opacity(0.7)));
             let mut edge = div().absolute().inset_0();
             for (x, y) in [(-1.2, 0.), (1.2, 0.), (0., -1.2), (0., 1.2), (-0.9, -0.9), (0.9, -0.9), (-0.9, 0.9), (0.9, 0.9)] {
                 let at = (OPEN - 20.) / 2.;
@@ -424,7 +424,7 @@ impl Shell {
             .size_full()
             .flex()
             .flex_col()
-            .font_family(FONT)
+            .font_family(tongue::face())
             .rounded(px(22.))
             .when(over, |d| d.bg(raw(0x12303F).opacity(0.62 * see)))
             .when(!set.lock, |d| d.window_control_area(WindowControlArea::Drag))
@@ -437,17 +437,17 @@ impl Shell {
     /// 设置里的“桌面歌词”
     pub(super) fn band_setting(&self, cx: &mut Context<Self>) -> Div {
         let set = &self.band.set;
-        div().child(div().flex().flex_wrap().gap_x(px(24.)).child(txt("set-band", if set.on { "关闭桌面歌词" } else { "打开桌面歌词" }).on_click(cx.listener(|t, _, _, cx| t.flip_band(cx)))).when(set.on, |d| {
-            d.child(txt("set-band-lock", if set.lock { "解锁桌面歌词" } else { "锁定桌面歌词" }).on_click(cx.listener(|t, _, _, cx| t.lock_band(cx))))
+        div().child(div().flex().flex_wrap().gap_x(px(24.)).child(txt("set-band", if set.on { tr("关闭桌面歌词") } else { tr("打开桌面歌词") }).on_click(cx.listener(|t, _, _, cx| t.flip_band(cx)))).when(set.on, |d| {
+            d.child(txt("set-band-lock", if set.lock { tr("解锁桌面歌词") } else { tr("锁定桌面歌词") }).on_click(cx.listener(|t, _, _, cx| t.lock_band(cx))))
         }))
-        .child(div().flex().child(txt("set-band-guess", if set.guess { "桌面歌词没有逐字时：按句子长短估算" } else { "桌面歌词没有逐字时：整句变色" }).on_click(cx.listener(|t, _, _, cx| {
+        .child(div().flex().child(txt("set-band-guess", if set.guess { tr("桌面歌词没有逐字时：按句子长短估算") } else { tr("桌面歌词没有逐字时：整句变色") }).on_click(cx.listener(|t, _, _, cx| {
             t.band.set.guess = !t.band.set.guess;
             cx.notify()
         }))))
     }
     pub(super) fn band_btn(&self, id: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
         let on = self.band.set.on;
-        tint(ic(id, "words", if on { "关闭桌面歌词" } else { "打开桌面歌词" }, c(if on { 0x8A4A12 } else { INK }))).on_click(cx.listener(|t, _, _, cx| t.flip_band(cx)))
+        tint(ic(id, "words", if on { tr("关闭桌面歌词") } else { tr("打开桌面歌词") }, c(if on { 0x8A4A12 } else { INK }))).on_click(cx.listener(|t, _, _, cx| t.flip_band(cx)))
     }
 }
 

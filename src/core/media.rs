@@ -1,5 +1,7 @@
 //! 聊天里的图片和语音：认图片、录音、上传、发送，以及自定义表情。
 //! 上传、登记、发送是三步，前一步成功不代表发出去了。
+use crate::core::tongue::tr;
+use crate::tf;
 use super::{
     api::{Api, Error, MULTI, Res, runtime},
     letter::To,
@@ -38,28 +40,28 @@ pub struct Pic {
 }
 impl Pic {
     pub fn read(path: &Path) -> Result<Self, String> {
-        let len = std::fs::metadata(path).map_err(|_| "读不到这个文件")?.len();
+        let len = std::fs::metadata(path).map_err(|_| tr("读不到这个文件"))?.len();
         // BMP 没压缩，放宽一些
         let bmp = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("bmp"));
         if len > MAX_PIC as u64 * if bmp { 8 } else { 1 } {
-            return Err("图片不能超过 20 MB".into());
+            return Err(tr("图片不能超过 20 MB").into());
         }
         let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        Self::new(std::fs::read(path).map_err(|_| "读不到这个文件")?, &name)
+        Self::new(std::fs::read(path).map_err(|_| tr("读不到这个文件"))?, &name)
     }
     /// 按内容认格式，不看扩展名
     pub fn new(mut data: Vec<u8>, name: &str) -> Result<Self, String> {
         // Windows 截图放在剪贴板里的是 BMP，没压缩，先转再看大小。它的透明度常常全是 0，去掉
         if data.starts_with(b"BM") {
-            let img = image::load_from_memory_with_format(&data, image::ImageFormat::Bmp).map_err(|_| "这张图片打不开")?;
+            let img = image::load_from_memory_with_format(&data, image::ImageFormat::Bmp).map_err(|_| tr("这张图片打不开"))?;
             let mut png = Cursor::new(vec![]);
-            img.to_rgb8().write_to(&mut png, image::ImageFormat::Png).map_err(|_| "这张图片打不开")?;
+            img.to_rgb8().write_to(&mut png, image::ImageFormat::Png).map_err(|_| tr("这张图片打不开"))?;
             data = png.into_inner()
         }
         if data.len() > MAX_PIC {
-            return Err("图片不能超过 20 MB".into());
+            return Err(tr("图片不能超过 20 MB").into());
         }
-        let bad = || "只能发 PNG、JPEG、GIF、WebP、BMP 图片".to_string();
+        let bad = || tr("只能发 PNG、JPEG、GIF、WebP、BMP 图片").to_string();
         let (kind, w, h) = if data.len() > 10 && (data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a")) {
             let n = |i: usize| u16::from_le_bytes([data[i], data[i + 1]]) as u32;
             ("gif", n(6), n(8))
@@ -71,14 +73,14 @@ impl Pic {
                 Some(image::ImageFormat::WebP) => "webp",
                 _ => return Err(bad()),
             };
-            let (w, h) = r.into_dimensions().map_err(|_| "这张图片打不开")?;
+            let (w, h) = r.into_dimensions().map_err(|_| tr("这张图片打不开"))?;
             (kind, w, h)
         };
         if w == 0 || h == 0 {
-            return Err("这张图片打不开".into());
+            return Err(tr("这张图片打不开").into());
         }
         let name: String = name.chars().filter(|c| !c.is_control() && !"[]".contains(*c)).take(40).collect();
-        Ok(Self { name: if name.trim().is_empty() { "图片".into() } else { name.trim().into() }, data, w: w as u64, h: h as u64, kind })
+        Ok(Self { name: if name.trim().is_empty() { tr("图片").into() } else { name.trim().into() }, data, w: w as u64, h: h as u64, kind })
     }
     fn ext(&self) -> &'static str {
         if self.kind == "jpeg" { "jpg" } else { self.kind }
@@ -279,7 +281,7 @@ impl Take {
     pub fn finish(mut self) -> impl Future<Output = Result<Clip, String>> {
         let rx = self.done.take();
         drop(self);
-        async move { rx.unwrap().await.unwrap_or(Err("录音中断了".into())) }
+        async move { rx.unwrap().await.unwrap_or(Err(tr("录音中断了").into())) }
     }
     /// 没等说完就出错了，例如没有麦克风
     pub fn broken(&mut self) -> Option<String> {
@@ -318,7 +320,7 @@ fn pretend(r: &Reel) -> Result<Clip, String> {
 }
 
 fn record(r: &Reel) -> Result<Clip, String> {
-    let no = "没能打开麦克风，请检查设备和系统的麦克风权限";
+    let no = tr("没能打开麦克风，请检查设备和系统的麦克风权限");
     let mut mic = MicrophoneBuilder::new().default_device().and_then(|b| b.default_config()).map_err(|_| no)?.open_stream().map_err(|_| no)?;
     let (ch, mut thin) = (mic.channels().get() as usize, Thin::new(mic.sample_rate().get()));
     let mut pcm: Vec<i16> = vec![];
@@ -330,7 +332,7 @@ fn record(r: &Reel) -> Result<Clip, String> {
         let ready = mic.size_hint().0 / ch;
         if ready == 0 {
             if heard.elapsed() > Duration::from_secs(2) {
-                return Err("麦克风没有声音传来，可能断开了".into());
+                return Err(tr("麦克风没有声音传来，可能断开了").into());
             }
             thread::sleep(Duration::from_millis(5));
             continue;
@@ -392,13 +394,13 @@ fn digits(s: &str) -> bool {
 pub(super) fn grant(t: &Value, bucket: &str) -> Res<(String, String, String, String)> {
     let or = |a: &str, b: &str| Some(text(&t[a])).filter(|s| !s.is_empty()).unwrap_or_else(|| text(&t[b]));
     if !matches!(num(&t["channel"]), 0 | 1) {
-        return Err(Error::Denied("这个账号现在用的上传方式还不支持".into()));
+        return Err(Error::Denied(tr("这个账号现在用的上传方式还不支持").into()));
     }
     let bucket = Some(text(&t["bucket"])).filter(|s| !s.is_empty()).unwrap_or(bucket.into());
     let (key, id, token) = (or("objectKey", "key"), or("resourceId", "docId"), text(&t["token"]));
     let safe = bucket.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') && !key.contains("..");
     if !safe || key.is_empty() || token.is_empty() || !digits(&id) {
-        return Err(Error::Denied("没有拿到上传凭据，请再试一次".into()));
+        return Err(Error::Denied(tr("没有拿到上传凭据，请再试一次").into()));
     }
     Ok((bucket, key, id, token))
 }
@@ -430,7 +432,7 @@ impl Load {
 pub(super) async fn put(host: &str, bucket: String, key: String, token: String, mime: String, mut data: Load, step: impl Fn(usize) -> bool) -> Res<()> {
     static HTTP: OnceLock<reqwest::Client> = OnceLock::new();
     let http = HTTP.get_or_init(|| reqwest::Client::builder().timeout(Duration::from_secs(60)).redirect(reqwest::redirect::Policy::none()).build().expect("网络初始化失败"));
-    let bad = || Error::Denied("上传没有成功，还没有发出去".into());
+    let bad = || Error::Denied(tr("上传没有成功，还没有发出去").into());
     let (mut at, mut context) = (0, String::new());
     while at < data.len() {
         let end = (at + PART).min(data.len());
@@ -452,7 +454,7 @@ pub(super) async fn put(host: &str, bucket: String, key: String, token: String, 
         }
         at = end;
         if !step(at) {
-            return Err(Error::Denied("已停下".into()));
+            return Err(Error::Denied(tr("已停下").into()));
         }
     }
     Ok(())
@@ -474,7 +476,7 @@ impl Api {
     async fn store(&self, t: &Value, bucket: &str, mime: String, data: Vec<u8>, md5: String) -> Res<Up> {
         let (bucket, key, id, token) = grant(t, bucket)?;
         if !self.offline {
-            runtime().spawn(put("nosup-hz1.127.net", bucket.clone(), key.clone(), token, mime, Load::All(data), |_| true)).await.map_err(|_| Error::Denied("上传中断，还没有发出去".into()))??
+            runtime().spawn(put("nosup-hz1.127.net", bucket.clone(), key.clone(), token, mime, Load::All(data), |_| true)).await.map_err(|_| Error::Denied(tr("上传中断，还没有发出去").into()))??
         }
         let url = ["outerUrl", "downloadUrl"].iter().find_map(|k| asset(&text(&t[*k]))).unwrap_or_else(|| if bucket == "yyimgs" { format!("https://p1.music.126.net/{key}") } else { format!("https://{bucket}.nos-hz.163yun.com/{key}") });
         Ok(Up { url, id, nos: format!("{bucket}/{key}"), md5 })
@@ -512,17 +514,17 @@ impl Api {
             }
         });
         let v = match self.call("/api/communication/send/msg", json!({"sendMsgBody": msg.to_string()})).await {
-            Err(Error::Denied(m)) => return Err(Error::Denied(format!("网易云没有收下这条消息：{m}"))),
+            Err(Error::Denied(m)) => return Err(Error::Denied(tf!("网易云没有收下这条消息：{}", m))),
             // 没等到回应也可能已经发出去了
             Err(Error::Unknown(_)) => Value::Null,
             r => r?,
         };
         let m = &v["data"]["msgBody"];
         if matches!(m["status"].as_i64(), Some(-2 | -1)) || v["data"].as_bool() == Some(false) || v["data"]["success"].as_bool() == Some(false) {
-            return Err(Error::Denied("网易云没有收下这条消息".into()));
+            return Err(Error::Denied(tr("网易云没有收下这条消息").into()));
         }
         // 语音常常没有回执，到记录里找
-        if !text(&m["msgId"]).is_empty() || self.landed(peer, since, &sent).await { Ok(()) } else { Err(Error::Denied("没有收到回执，不确定有没有发出去，先看看聊天记录".into())) }
+        if !text(&m["msgId"]).is_empty() || self.landed(peer, since, &sent).await { Ok(()) } else { Err(Error::Denied(tr("没有收到回执，不确定有没有发出去，先看看聊天记录").into())) }
     }
     /// 刚发的这条在不在记录里
     async fn landed(&self, peer: u64, since: u64, sent: &[String]) -> bool {
@@ -557,7 +559,7 @@ impl Api {
                 return Ok(true);
             }
         }
-        Err(Error::Denied("没有收到回执，不确定邀请有没有发出去，先看看聊天记录".into()))
+        Err(Error::Denied(tr("没有收到回执，不确定邀请有没有发出去，先看看聊天记录").into()))
     }
 
     // —— 自定义表情 ——
@@ -569,7 +571,7 @@ impl Api {
     }
     pub async fn keep_sticker(&self, s: &Sticker) -> Res<()> {
         let v = self.call("/api/social/emoji/collect", json!({"emojiId": s.id, "emojiGroupId": s.group})).await?;
-        Self::agreed(&v, "没能存下这个表情")
+        Self::agreed(&v, tr("没能存下这个表情"))
     }
     /// 把图片加成自己的表情
     pub async fn add_sticker(&self, p: &Pic) -> Res<()> {
@@ -577,16 +579,16 @@ impl Api {
         let v = self.call("/api/social/emoji/upload", json!({"imgs": json!([{"picId": up.id, "width": p.w, "height": p.h, "format": p.ext()}]).to_string()})).await?;
         match v["data"]["emojiMap"].as_array() {
             Some(l) if !l.is_empty() => Ok(()),
-            _ => Err(Error::Denied(Some(text(&v["data"]["toast"])).filter(|s| !s.is_empty()).unwrap_or("没能存下这个表情".into()))),
+            _ => Err(Error::Denied(Some(text(&v["data"]["toast"])).filter(|s| !s.is_empty()).unwrap_or(tr("没能存下这个表情").into()))),
         }
     }
     pub async fn drop_stickers(&self, ids: &[String]) -> Res<()> {
         if ids.is_empty() || ids.len() > 100 || !ids.iter().all(|i| digits(i) && i != "0") {
-            return Err(Error::Denied("一次最多删 100 个表情".into()));
+            return Err(Error::Denied(tr("一次最多删 100 个表情").into()));
         }
         // 编号可能超出浮点数能表示的范围，直接拼成数字
         let v = self.call("/api/social/emoji/cancel", json!({"emojiIds": format!("[{}]", ids.join(","))})).await?;
-        Self::agreed(&v, "没能删掉表情")
+        Self::agreed(&v, tr("没能删掉表情"))
     }
     fn agreed(v: &Value, or: &str) -> Res<()> {
         if v["data"]["result"].as_bool() == Some(true) { Ok(()) } else { Err(Error::Denied(or.into())) }
@@ -594,7 +596,7 @@ impl Api {
     /// 红心同步成房间动态。失败不影响已经点上的红心
     pub async fn tell_heart(&self, id: &str, song: u64, biz: u64) -> Res<()> {
         let v = self.call(&format!("{MULTI}match/song/operate"), json!({"roomId": id, "songId": song.to_string(), "bizId": biz.to_string(), "operate": 5})).await?;
-        if num(&v["data"]["failedCode"]) == 0 && v["data"]["result"].as_bool() != Some(false) { Ok(()) } else { Err(Error::Denied("没有同步到房间".into())) }
+        if num(&v["data"]["failedCode"]) == 0 && v["data"]["result"].as_bool() != Some(false) { Ok(()) } else { Err(Error::Denied(tr("没有同步到房间").into())) }
     }
 }
 

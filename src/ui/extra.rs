@@ -1,4 +1,6 @@
 //! 小功能：清空队列、定位正在放的歌、侧键返回、新建歌单、移除歌曲、最近播放、私信卡片、退出登录。
+use crate::core::tongue::tr;
+use crate::tf;
 use super::{shell::*, widgets::*};
 use super::widgets::px;
 use crate::core::{
@@ -35,9 +37,9 @@ fn now_ms() -> u64 {
 fn day(at: u64, now: u64) -> &'static str {
     let d = |ms: u64| (ms + 8 * 3_600_000) / 86_400_000;
     match d(now).saturating_sub(d(at)) {
-        0 => "今天",
-        1 => "昨天",
-        _ => "更早",
+        0 => tr("今天"),
+        1 => tr("昨天"),
+        _ => tr("更早"),
     }
 }
 
@@ -139,7 +141,7 @@ impl Shell {
     pub(super) fn make_list(&mut self, cx: &mut Context<Self>) {
         let name = self.name_in.read(cx).value().trim().to_string();
         if !(1..=40).contains(&name.chars().count()) {
-            return self.tell("歌单名要在 1 到 40 字之间", cx);
+            return self.tell(tr("歌单名要在 1 到 40 字之间"), cx);
         }
         if !self.busy.insert("make".into()) {
             return;
@@ -159,7 +161,7 @@ impl Shell {
                     if open {
                         t.dialog = None
                     }
-                    t.tell(format!("建好了《{}》", card.name), cx)
+                    t.tell(tf!("建好了《{}》", card.name), cx)
                 }
                 Err(e) => t.fail(e, cx),
             }
@@ -168,12 +170,12 @@ impl Shell {
     }
     pub(super) fn making_body(&mut self, box_: Div, title: Div, cx: &mut Context<Self>) -> Div {
         let (busy, add) = (self.busy.contains("make"), self.making.then_add);
-        let label = if busy { "正在建…" } else if add { "建好并加进去" } else { "建歌单" };
+        let label = if busy { tr("正在建…") } else if add { tr("建好并加进去") } else { tr("建歌单") };
         box_.child(title)
-            .child(div().flex().child(field(&self.name_in, "歌单名").bg(ca(RIVER, 0.08))))
+            .child(div().flex().child(field(&self.name_in, tr("歌单名")).bg(ca(RIVER, 0.08))))
             .child(
                 div().flex().child(
-                    div().id("make-private").role(Role::CheckBox).aria_label("只有自己能看到").flex().items_center().gap(px(10.)).h(px(32.)).cursor_pointer().child(check(self.making.private)).child("只有自己能看到").on_click(cx.listener(|t, _, _, cx| {
+                    div().id("make-private").role(Role::CheckBox).aria_label(tr("只有自己能看到")).flex().items_center().gap(px(10.)).h(px(32.)).cursor_pointer().child(check(self.making.private)).child(tr("只有自己能看到")).on_click(cx.listener(|t, _, _, cx| {
                         t.making.private = !t.making.private;
                         cx.notify()
                     })),
@@ -183,7 +185,7 @@ impl Shell {
                 div()
                     .flex()
                     .gap(px(12.))
-                    .child(btn("make-no", "取消", Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| t.close_making(cx))))
+                    .child(btn("make-no", tr("取消"), Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| t.close_making(cx))))
                     .child(btn("make-yes", label, Tone::Primary).flex_1().when(busy, |d| d.opacity(0.5)).on_click(cx.listener(|t, _, _, cx| t.make_list(cx)))),
             )
     }
@@ -217,10 +219,10 @@ impl Shell {
         let name = self.name_in.read(cx).value().trim().to_string();
         let about = self.about_in.read(cx).value().trim().replace("\r\n", "\n");
         if !(1..=40).contains(&name.chars().count()) {
-            return self.tell("歌单名要在 1 到 40 字之间", cx);
+            return self.tell(tr("歌单名要在 1 到 40 字之间"), cx);
         }
         if about.chars().count() > ABOUT {
-            return self.tell(format!("简介最多 {ABOUT} 字，现在有 {} 字", about.chars().count()), cx);
+            return self.tell(tf!("简介最多 {} 字，现在有 {} 字", ABOUT, about.chars().count()), cx);
         }
         let old = self.list.as_ref().map(|l| l.about.trim().replace("\r\n", "\n")).unwrap_or_default();
         let (name, about) = (Some(name).filter(|n| *n != self.opened_name()), Some(about).filter(|x| *x != old));
@@ -259,7 +261,7 @@ impl Shell {
                     if t.dialog == Some(Dialog::EditList) && t.open == (Kind::List, id) {
                         t.dialog = None
                     }
-                    t.tell("歌单改好了", cx)
+                    t.tell(tr("歌单改好了"), cx)
                 }
                 Err(e) => t.fail(e, cx),
             }
@@ -281,7 +283,7 @@ impl Shell {
                         t.dialog = None;
                         t.back(cx)
                     }
-                    t.tell(format!("删掉了《{name}》"), cx)
+                    t.tell(tf!("删掉了《{}》", name), cx)
                 }
                 Err(e) => t.fail(e, cx),
             }
@@ -290,37 +292,37 @@ impl Shell {
     }
     pub(super) fn editing_body(&mut self, box_: Div, title: Div, cx: &mut Context<Self>) -> Div {
         let busy = self.busy.contains("edit-list");
-        let cut = tint(ic("drop-list", "trash", "删除这个歌单", c(LOVE))).on_click(cx.listener(|t, _, _, cx| {
+        let cut = tint(ic("drop-list", "trash", tr("删除这个歌单"), c(LOVE))).on_click(cx.listener(|t, _, _, cx| {
             t.dialog = Some(Dialog::DropList);
             cx.notify()
         }));
         box_.child(div().flex().items_center().child(title).child(cut))
-            .child(div().flex().child(field(&self.name_in, "歌单名").bg(ca(RIVER, 0.08))))
-            .child(div().rounded(px(23.)).px(px(8.)).py(px(6.)).bg(ca(RIVER, 0.08)).child(Textarea::new(&self.about_in).appearance(false).aria_label("歌单简介")))
+            .child(div().flex().child(field(&self.name_in, tr("歌单名")).bg(ca(RIVER, 0.08))))
+            .child(div().rounded(px(23.)).px(px(8.)).py(px(6.)).bg(ca(RIVER, 0.08)).child(Textarea::new(&self.about_in).appearance(false).aria_label(tr("歌单简介"))))
             .child(
                 div()
                     .flex()
                     .gap(px(12.))
-                    .child(btn("edit-no", "取消", Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| {
+                    .child(btn("edit-no", tr("取消"), Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| {
                         t.dialog = None;
                         cx.notify()
                     })))
-                    .child(btn("edit-yes", if busy { "正在保存…" } else { "保存" }, Tone::Primary).flex_1().when(busy, |d| d.opacity(0.5)).on_click(cx.listener(|t, _, _, cx| t.save_list(cx)))),
+                    .child(btn("edit-yes", if busy { tr("正在保存…") } else { tr("保存") }, Tone::Primary).flex_1().when(busy, |d| d.opacity(0.5)).on_click(cx.listener(|t, _, _, cx| t.save_list(cx)))),
             )
     }
     pub(super) fn dropping_body(&mut self, box_: Div, title: Div, cx: &mut Context<Self>) -> Div {
         let busy = self.busy.contains("drop-list");
         let n = self.list.as_ref().map_or(0, |l| l.total);
-        let what = if n > 0 { format!("里面有 {n} 首歌，") } else { String::new() };
-        box_.child(title).child(sub(format!("《{}》{what}删掉后找不回来。歌曲本身不受影响。", self.opened_name()))).child(
+        let what = if n > 0 { tf!("里面有 {} 首歌，", n) } else { String::new() };
+        box_.child(title).child(sub(tf!("《{}》{}删掉后找不回来。歌曲本身不受影响。", self.opened_name(), what))).child(
             div()
                 .flex()
                 .gap(px(12.))
-                .child(btn("drop-no", "留着", Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| {
+                .child(btn("drop-no", tr("留着"), Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| {
                     t.dialog = None;
                     cx.notify()
                 })))
-                .child(btn("drop-yes", if busy { "正在删…" } else { "删除" }, Tone::Primary).flex_1().when(busy, |d| d.opacity(0.5)).on_click(cx.listener(|t, _, _, cx| t.drop_list(cx)))),
+                .child(btn("drop-yes", if busy { tr("正在删…") } else { tr("删除") }, Tone::Primary).flex_1().when(busy, |d| d.opacity(0.5)).on_click(cx.listener(|t, _, _, cx| t.drop_list(cx)))),
         )
     }
 
@@ -354,7 +356,7 @@ impl Shell {
                     if let Some(c) = t.own.iter_mut().find(|c| c.id == list).filter(|_| done) {
                         c.note = super::browse::bump(&c.note, -1)
                     }
-                    t.tell(if done { "已从歌单移除" } else { "歌单里已经没有这首歌了" }, cx)
+                    t.tell(if done { tr("已从歌单移除") } else { tr("歌单里已经没有这首歌了") }, cx)
                 }
                 Err(e) => t.fail(e, cx),
             }
@@ -366,9 +368,9 @@ impl Shell {
         let id = s.id;
         let asked = self.tidy.as_ref().is_some_and(|t| t.asked == id);
         let act = if asked {
-            txt(("cut-yes", i), if self.busy.contains("cut") { "正在移除…" } else { "确认移除" }).text_color(c(LOVE)).on_click(cx.listener(move |t, _, _, cx| t.cut_song(id, cx)))
+            txt(("cut-yes", i), if self.busy.contains("cut") { tr("正在移除…") } else { tr("确认移除") }).text_color(c(LOVE)).on_click(cx.listener(move |t, _, _, cx| t.cut_song(id, cx)))
         } else {
-            tint(ic(("cut", i), "x", format!("移除《{}》", s.name), c(INK))).on_click(cx.listener(move |t, _, _, cx| {
+            tint(ic(("cut", i), "x", tf!("移除《{}》", s.name), c(INK))).on_click(cx.listener(move |t, _, _, cx| {
                 if !t.busy.contains("cut") {
                     t.tidy = Some(Tidy { asked: id });
                     cx.notify()
@@ -412,7 +414,7 @@ impl Shell {
     }
     pub(super) fn heard_rows(&mut self, fit: Fit, cx: &mut Context<Self>) -> Div {
         if self.heard.is_empty() {
-            return sub(if self.busy.contains("heard") { "正在取…" } else { "还没有听过的歌" });
+            return sub(if self.busy.contains("heard") { tr("正在取…") } else { tr("还没有听过的歌") });
         }
         let songs = std::sync::Arc::new(self.heard.iter().map(|h| h.song.clone()).collect::<Vec<_>>());
         let (now, n) = (now_ms(), self.shown.min(songs.len()));
@@ -439,7 +441,7 @@ impl Shell {
             return self.run(cx, async move { a.songs(&[id]).await }, |t, r, cx| {
                 t.busy.remove("shared");
                 match r {
-                    Ok(l) if l.is_empty() => t.tell("没有找到这首歌", cx),
+                    Ok(l) if l.is_empty() => t.tell(tr("没有找到这首歌"), cx),
                     Ok(l) => t.want(l, 0, cx),
                     Err(e) => t.fail(e, cx),
                 }
@@ -451,13 +453,13 @@ impl Shell {
         let r = if s.kind == Some(Kind::Artist) { 22. } else { 12. };
         let art = self.cov(&s.card.cover, &s.card.name, 44., r, cx);
         let what = match s.kind {
-            None => "歌曲",
-            Some(Kind::List) => "歌单",
-            Some(Kind::Artist) => "歌手",
-            Some(Kind::Album) => "专辑",
+            None => tr("歌曲"),
+            Some(Kind::List) => tr("歌单"),
+            Some(Kind::Artist) => tr("歌手"),
+            Some(Kind::Album) => tr("专辑"),
         };
-        let note = if s.card.note.is_empty() { what.into() } else { format!("{what}，{}", s.card.note) };
-        let hint = format!("{}{what}《{}》", if s.kind.is_none() { "播放" } else { "打开" }, s.card.name);
+        let note = if s.card.note.is_empty() { what.into() } else { tf!("{}，{}", what, s.card.note) };
+        let hint = tf!("{}{}《{}》", if s.kind.is_none() { tr("播放") } else { tr("打开") }, what, s.card.name);
         let s = s.clone();
         let (said, url) = (words.to_string(), super::copy::page_url(s.kind, s.card.id));
         self.with_copy(Self::tile(("shared", key), art, s.card.name.clone(), note, words), move |_| super::copy::card(&said, Some(url.clone())), cx).role(Role::Button).aria_label(hint).cursor_pointer().hover(|d| d.bg(sf(1.))).on_click(cx.listener(move |t, _, _, cx| t.open_shared(&s, cx)))
@@ -471,7 +473,7 @@ impl Shell {
     /// 带多人一起听邀请的消息，可以直接去看看
     pub(super) fn invite_line(&self, key: usize, text: &str, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let url = Invite::find(text).ok()?.url();
-        Some(txt(("dm-room", key), "看看这间房").h(px(30.)).on_click(cx.listener(move |t, _, w, cx| t.see_invite(url.clone(), w, cx))))
+        Some(txt(("dm-room", key), tr("看看这间房")).h(px(30.)).on_click(cx.listener(move |t, _, w, cx| t.see_invite(url.clone(), w, cx))))
     }
     pub(super) fn see_invite(&mut self, url: String, w: &mut Window, cx: &mut Context<Self>) {
         let here = self.room.as_ref().map(|r| r.id.clone());
@@ -480,7 +482,7 @@ impl Shell {
         }
         if self.entry.busy() || self.busy.contains("create") || self.busy.contains("leave") {
             self.go(Page::Room, cx);
-            return self.tell("请先完成当前的房间操作", cx);
+            return self.tell(tr("请先完成当前的房间操作"), cx);
         }
         if here.is_some() {
             return self.ask_switch(&url, cx);
@@ -502,7 +504,7 @@ impl Shell {
         self.dialog = None;
         match outside_invite(&url) {
             Some(i) => self.see_invite(i.url(), w, cx),
-            None => self.tell("这个链接不是多人一起听的邀请，这里打不开", cx),
+            None => self.tell(tr("这个链接不是多人一起听的邀请，这里打不开"), cx),
         }
     }
     /// 上次开着的：程序换了位置就重新登记；被别的程序拿走的，不抢回来
@@ -531,7 +533,7 @@ impl Shell {
             self.prefs.links = on;
             memo::save_prefs(&self.prefs)
         } else {
-            self.tell(if on { "没能登记，系统没有允许" } else { "没能撤销，请再试一次" }, cx)
+            self.tell(if on { tr("没能登记，系统没有允许") } else { tr("没能撤销，请再试一次") }, cx)
         }
         cx.notify()
     }
@@ -544,16 +546,16 @@ impl Shell {
         let done = startup::set(on);
         self.auto = startup::state();
         if !done || (self.auto == Auto::On) != on {
-            self.tell(if on { "没能打开，系统没有允许" } else { "没能关掉，请再试一次" }, cx)
+            self.tell(if on { tr("没能打开，系统没有允许") } else { tr("没能关掉，请再试一次") }, cx)
         }
         cx.notify()
     }
     pub(super) fn auto_setting(&mut self, cx: &mut Context<Self>) -> Div {
-        let label = "开机自动启动";
+        let label = tr("开机自动启动");
         let note = match self.auto {
-            Auto::Elsewhere => "现在启动的是另一个位置的本程序，勾上就换成这个。",
-            Auto::Blocked => "在系统的“启动应用”里被关掉了，勾上会重新打开。",
-            _ => "登录系统后直接收在托盘，不弹出窗口。",
+            Auto::Elsewhere => tr("现在启动的是另一个位置的本程序，勾上就换成这个。"),
+            Auto::Blocked => tr("在系统的“启动应用”里被关掉了，勾上会重新打开。"),
+            _ => tr("登录系统后直接收在托盘，不弹出窗口。"),
         };
         div()
             .child(
@@ -573,8 +575,8 @@ impl Shell {
             .child(sub(note).max_w(px(320.)))
     }
     pub(super) fn links_setting(&mut self, cx: &mut Context<Self>) -> Div {
-        let label = "用本程序打开一起听邀请";
-        let note = if self.links == Owner::Other { "现在由别的程序打开。换成本程序后，在这里关掉就会还给它。" } else { "在浏览器里打开朋友的邀请链接，点加入就会到这里。会先给你看是谁的房间，不会直接加入。" };
+        let label = tr("用本程序打开一起听邀请");
+        let note = if self.links == Owner::Other { tr("现在由别的程序打开。换成本程序后，在这里关掉就会还给它。") } else { tr("在浏览器里打开朋友的邀请链接，点加入就会到这里。会先给你看是谁的房间，不会直接加入。") };
         div()
             .child(
                 div()
@@ -597,18 +599,18 @@ impl Shell {
 
     pub(super) fn logout_body(&mut self, box_: Div, title: Div, cx: &mut Context<Self>) -> Div {
         let busy = self.busy.contains("logout");
-        let more = if self.room.is_some() { "你会先离开现在的房间。" } else { "" };
+        let more = if self.room.is_some() { tr("你会先离开现在的房间。") } else { "" };
         box_.child(title)
-            .child(sub(format!("{more}这台电脑上保存的登录、这个账号的播放队列和最近播放都会删掉，下次要重新扫码。歌单和喜欢的歌不受影响。")))
+            .child(sub(tf!("{}这台电脑上保存的登录、这个账号的播放队列和最近播放都会删掉，下次要重新扫码。歌单和喜欢的歌不受影响。", more)))
             .child(
                 div()
                     .flex()
                     .gap(px(12.))
-                    .child(btn("out-no", "取消", Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| {
+                    .child(btn("out-no", tr("取消"), Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| {
                         t.dialog = None;
                         cx.notify()
                     })))
-                    .child(btn("out-yes", if busy { "正在退出…" } else { "退出登录" }, Tone::Primary).flex_1().when(busy, |d| d.opacity(0.5)).on_click(cx.listener(|t, _, _, cx| t.logout(cx)))),
+                    .child(btn("out-yes", if busy { tr("正在退出…") } else { tr("退出登录") }, Tone::Primary).flex_1().when(busy, |d| d.opacity(0.5)).on_click(cx.listener(|t, _, _, cx| t.logout(cx)))),
             )
     }
     fn logout(&mut self, cx: &mut Context<Self>) {
@@ -630,7 +632,7 @@ impl Shell {
                 t.accounts.retain(|(_, a)| a.uid != uid)
             } else {
                 if account::remove(&uid).is_err() {
-                    return t.tell("没能删掉保存的登录，请再试一次", cx);
+                    return t.tell(tr("没能删掉保存的登录，请再试一次"), cx);
                 }
                 memo::forget(t.api.me);
                 t.accounts = account::list()
@@ -648,7 +650,7 @@ impl Shell {
             }
             // 登录已经失效也算退出了
             let sure = matches!(r, Ok(()) | Err(Error::Login));
-            t.tell(if sure { "已退出登录" } else { "已删掉这台电脑上的登录，但网易云没有确认退出" }, cx)
+            t.tell(if sure { tr("已退出登录") } else { tr("已删掉这台电脑上的登录，但网易云没有确认退出") }, cx)
         });
         cx.notify()
     }

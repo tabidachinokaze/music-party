@@ -1,4 +1,6 @@
 //! 快捷键：能做哪些事、默认是哪几个键、怎么写成文字和系统的键码。注册在 desk 里，界面在 ui/keys。
+use crate::core::tongue::tr;
+use crate::tf;
 use super::desk::Act;
 use std::collections::BTreeMap;
 
@@ -41,7 +43,7 @@ impl Chord {
             "alt" => "Alt".into(),
             "shift" => "Shift".into(),
             "win" => "Win".into(),
-            "space" => "空格".into(),
+            "space" => tr("空格").into(),
             "left" => "←".into(),
             "right" => "→".into(),
             "up" => "↑".into(),
@@ -149,16 +151,16 @@ impl Binds {
     pub fn set(&mut self, i: usize, all: bool, k: Option<Chord>) -> Result<(), String> {
         if let Some(k) = &k {
             if k.vk().is_none() {
-                return Err("这个键不能用作快捷键".into());
+                return Err(tr("这个键不能用作快捷键").into());
             }
             if all && k.bare() && !k.is_f() {
-                return Err("全局快捷键要带上 Ctrl、Alt 或 Win，或者用 F1 到 F12，不然会影响别的程序打字".into());
+                return Err(tr("全局快捷键要带上 Ctrl、Alt 或 Win，或者用 F1 到 F12，不然会影响别的程序打字").into());
             }
             if k.ctrl && !k.alt && !k.win && matches!(k.key.as_str(), "a" | "c" | "v" | "x" | "z" | "y" | "=" | "-" | "0") {
-                return Err(format!("{} 已经用来编辑文字或缩放了", k.show()));
+                return Err(tf!("{} 已经用来编辑文字或缩放了", k.show()));
             }
             if let Some(j) = (0..JOBS.len()).find(|j| *j != i && (self.get(*j, true).as_ref() == Some(k) || self.get(*j, false).as_ref() == Some(k))) {
-                return Err(format!("{} 已经用在“{}”上了", k.show(), JOBS[j].name));
+                return Err(tf!("{} 已经用在“{}”上了", k.show(), tr(JOBS[j].name)));
             }
         }
         self.0.insert(Self::slot(i, all), k.map_or(String::new(), |k| k.save()));

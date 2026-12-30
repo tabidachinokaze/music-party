@@ -1,4 +1,5 @@
 //! 右键复制：聊天、歌词、歌曲、评论、简介。用和歌曲右键菜单同一个菜单。
+use crate::core::tongue::tr;
 use super::{handy::Menu, shell::*};
 use crate::core::{letter::{Slip, To}, model::{Kind, Song}};
 use gpui_kit::{prelude::*, *};
@@ -29,18 +30,18 @@ pub fn said(text: &str) -> Vec<Bit> {
     let text = text.trim();
     let mut out = vec![];
     if !text.is_empty() {
-        out.push(("copy", "复制", text.to_string()))
+        out.push(("copy", tr("复制"), text.to_string()))
     }
     if let Some(u) = url_in(text).filter(|u| *u != text) {
-        out.push(("link", "只复制网址", u.to_string()))
+        out.push(("link", tr("只复制网址"), u.to_string()))
     }
     out
 }
 /// 卡片：随卡片写的话和链接
 pub fn card(words: &str, url: Option<String>) -> Vec<Bit> {
     let mut out = said(words);
-    if let Some(b) = out.first_mut() { b.1 = "复制文字" }
-    out.extend(url.map(|u| ("link", "复制卡片链接", u)));
+    if let Some(b) = out.first_mut() { b.1 = tr("复制文字") }
+    out.extend(url.map(|u| ("link", tr("复制卡片链接"), u)));
     out
 }
 pub fn slip_url(s: &Slip) -> Option<String> {
@@ -51,9 +52,9 @@ pub fn slip_url(s: &Slip) -> Option<String> {
 }
 pub fn song(s: &Song) -> Vec<Bit> {
     let name = if s.artist.is_empty() { s.name.clone() } else { format!("{} - {}", s.name, s.artist) };
-    let mut out = vec![("copy", "歌名和歌手", name)];
+    let mut out = vec![("copy", tr("歌名和歌手"), name)];
     if s.id > 0 {
-        out.push(("link", "歌曲链接", page_url(None, s.id)))
+        out.push(("link", tr("歌曲链接"), page_url(None, s.id)))
     }
     out
 }
@@ -78,17 +79,17 @@ impl Shell {
             if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("mp-copy.txt")) {
                 writeln!(f, "[{text}]").ok();
             }
-            return self.tell("已复制", cx);
+            return self.tell(tr("已复制"), cx);
         }
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.tell("已复制", cx)
+        self.tell(tr("已复制"), cx)
     }
     /// 第几句歌词：这一句，或整首。正显示着译文、罗马音时一起带上
     pub(super) fn line_bits(&self, i: usize) -> Vec<Bit> {
         let whole = |i: usize| self.lines.get(i).map(|l| std::iter::once(l.text.as_str()).chain(self.under(l)).filter(|x| !x.trim().is_empty()).collect::<Vec<_>>().join("\n")).unwrap_or_default();
         let one = whole(i);
         let all = (0..self.lines.len()).map(whole).filter(|x| !x.is_empty()).collect::<Vec<_>>().join("\n");
-        [("copy", "复制这句", one), ("words", "复制整首歌词", all)].into_iter().filter(|b| !b.2.is_empty()).collect()
+        [("copy", tr("复制这句"), one), ("words", tr("复制整首歌词"), all)].into_iter().filter(|b| !b.2.is_empty()).collect()
     }
 }
 

@@ -1,4 +1,6 @@
 //! 悬浮坞：全程序唯一的“玻璃”。左边导航，右边正在播放。
+use crate::core::tongue::tr;
+use crate::tf;
 use super::{handy::Origin, shell::*, widgets::*};
 use super::widgets::px;
 use crate::core::{api::Op, model::clock};
@@ -11,7 +13,7 @@ impl Shell {
         let blue = if dark { c(0xD3E4EB) } else { c(RIVER) };
         let over = if dark { wt(0.14) } else { wt(0.7) };
         let unread: u64 = self.chats.iter().filter(|c| c.official.is_none()).map(|c| c.unread).sum();
-        let items = [(Page::Room, "room", "围坐"), (Page::Home, "home", "发现"), (Page::Search, "search", "搜索"), (Page::Library, "user", "我的"), (Page::Messages, "talk", "私信"), (Page::Settings, "gear", "设置与账号")];
+        let items = [(Page::Room, "room", tr("围坐")), (Page::Home, "home", tr("发现")), (Page::Search, "search", tr("搜索")), (Page::Library, "user", tr("我的")), (Page::Messages, "talk", tr("私信")), (Page::Settings, "gear", tr("设置与账号"))];
         let here = match self.page {
             Page::Lyrics if self.mode == Mode::Room => Page::Room,
             Page::Player | Page::Lyrics => Page::Library,
@@ -35,23 +37,23 @@ impl Shell {
         let solo = self.mode == Mode::Solo;
         let song = self.now().cloned();
         let (pos, total) = (self.position(), song.as_ref().map_or(0, |s| s.ms));
-        let title = song.as_ref().map_or(if self.room.is_some() { "房间里还没有歌" } else { "还没有在放的歌" }.to_string(), |s| s.name.clone());
+        let title = song.as_ref().map_or(if self.room.is_some() { tr("房间里还没有歌") } else { tr("还没有在放的歌") }.to_string(), |s| s.name.clone());
         let note = match &song {
-            None => "挑一首，或开一间房".to_string(),
-            Some(_) if self.loading => "正在取歌…".into(),
+            None => tr("挑一首，或开一间房").to_string(),
+            Some(_) if self.loading => tr("正在取歌…").into(),
             Some(s) if solo => format!("{} / {}", clock(pos), clock(s.ms)),
-            Some(_) if !self.playing => "静音中，房间还在继续".into(),
-            Some(_) => format!("{} / {}，已同步", clock(pos), clock(total)),
+            Some(_) if !self.playing => tr("静音中，房间还在继续").into(),
+            Some(_) => tf!("{} / {}，已同步", clock(pos), clock(total)),
         };
         let mut play = div().flex().items_center().gap(px(10.)).min_w_0();
         if solo && fit.w >= 800. {
-            play = play.child(ic("prev", "prev", "上一首", fg).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(|t, _, _, cx| t.step(-1, cx))));
+            play = play.child(ic("prev", "prev", tr("上一首"), fg).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(|t, _, _, cx| t.step(-1, cx))));
         }
         let say = match (solo, self.playing) {
-            (true, true) => "暂停",
-            (true, false) => "播放",
-            (false, true) => "只暂停我的声音",
-            (false, false) => "听房间的声音",
+            (true, true) => tr("暂停"),
+            (true, false) => tr("播放"),
+            (false, true) => tr("只暂停我的声音"),
+            (false, false) => tr("听房间的声音"),
         };
         let mut main = ic("play", if self.playing && song.is_some() { "pause" } else { "play" }, say, if dark { raw(INK) } else { wt(1.) }).size(px(46.)).bg(if dark { wt(1.) } else { solid() }).hover(move |s| s.bg(if dark { wt(0.9) } else { solid_over() }));
         if dark && total > 0 {
@@ -59,12 +61,12 @@ impl Shell {
         }
         play = play.child(main.on_click(cx.listener(|t, _, _, cx| t.toggle(cx))));
         if solo {
-            play = play.child(ic("next", "next", "下一首", fg).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(|t, _, _, cx| t.step(1, cx))));
+            play = play.child(ic("next", "next", tr("下一首"), fg).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(|t, _, _, cx| t.step(1, cx))));
         }
         let name = div()
                 .id("now")
                 .role(Role::Button)
-                .aria_label("正在播放")
+                .aria_label(tr("正在播放"))
                 .when_else(fit.phone(), |d| d.flex_1(), |d| d.w(px(if fit.w < 720. { (fit.w - 525.).clamp(100., 156.) } else { 156. })))
                 .min_w_0()
                 .cursor_pointer()
@@ -79,19 +81,19 @@ impl Shell {
         });
         if solo {
             if self.room.is_some() {
-                let b = if !fit.phone() && fit.w < 720. { ic("live", "room", "回到现场", c(LAMP_INK)).size(px(46.)).bg(c(LAMP)).hover(|s| s.bg(c(0xF4B880))) } else { btn("live", "回到现场", Tone::Lamp) };
+                let b = if !fit.phone() && fit.w < 720. { ic("live", "room", tr("回到现场"), c(LAMP_INK)).size(px(46.)).bg(c(LAMP)).hover(|s| s.bg(c(0xF4B880))) } else { btn("live", tr("回到现场"), Tone::Lamp) };
                 play = play.child(b.on_click(cx.listener(|t, _, _, cx| t.to_room(cx))));
             }
         } else if let Some(s) = &song {
             let one = s.clone();
             let on = self.likes.contains(&s.id);
             let love = if dark { c(0xF2917A) } else { c(LOVE) };
-            play = play.child(ic("like", if on { "heart*" } else { "heart" }, if on { "取消喜欢" } else { "喜欢" }, if on { love } else { fg }).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(move |t, _, _, cx| t.like(&one, cx))));
+            play = play.child(ic("like", if on { "heart*" } else { "heart" }, if on { tr("取消喜欢") } else { tr("喜欢") }, if on { love } else { fg }).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(move |t, _, _, cx| t.like(&one, cx))));
             let (lit, mine) = self.room.as_ref().and_then(|r| r.now.as_ref()).map_or((0, false), |n| (n.lit, self.lit.contains(&n.biz_id)));
             // 点亮过是实心暖色；没点亮只有一层淡淡的底
             let (face, over, mark) = if mine { (c(LAMP), c(0xF4B880), c(LAMP_INK)) } else if dark { (wt(0.13), wt(0.24), c(LAMP)) } else { (ca(LAMP, 0.26), ca(LAMP, 0.44), raw(0x8A4A12)) };
             play = play.child(
-                ic("lamp", "lamp", if mine { format!("你点亮过，共 {lit} 次") } else { format!("点亮这首歌，已有 {lit} 次") }, mark)
+                ic("lamp", "lamp", if mine { tf!("你点亮过，共 {} 次", lit) } else { tf!("点亮这首歌，已有 {} 次", lit) }, mark)
                     .size(px(46.))
                     .bg(face)
                     .hover(move |s| s.bg(over))
@@ -99,15 +101,15 @@ impl Shell {
                     .on_click(cx.listener(|t, _, _, cx| t.on_current(Op::Light, cx))),
             );
             if fit.w >= 800. {
-                play = play.child(btn("skip", "请求切歌", if dark { Tone::Night } else { Tone::Plain }).on_click(cx.listener(|t, _, _, cx| t.on_current(Op::Skip, cx))));
+                play = play.child(btn("skip", tr("请求切歌"), if dark { Tone::Night } else { Tone::Plain }).on_click(cx.listener(|t, _, _, cx| t.on_current(Op::Skip, cx))));
             }
         }
         if fit.full() {
-            play = play.child(div().flex().items_center().gap(px(8.)).h(px(46.)).pr(px(8.)).on_scroll(Self::vol_wheel(false, cx)).child(icon("vol", 20., blue)).child(div().w(px(76.)).child(Slider::new(&self.vol).accessibility_label("我的音量").when(dark, |s| s.bg(c(LAMP))))));
+            play = play.child(div().flex().items_center().gap(px(8.)).h(px(46.)).pr(px(8.)).on_scroll(Self::vol_wheel(false, cx)).child(icon("vol", 20., blue)).child(div().w(px(76.)).child(Slider::new(&self.vol).accessibility_label(tr("我的音量")).when(dark, |s| s.bg(c(LAMP))))));
         } else if fit.w >= 860. {
             // 放不下滑块时收成按钮，点开调音量
             let open = self.vol_open;
-            let pop = open.then(|| div().absolute().right(px(0.)).bottom(px(66.)).occlude().on_scroll(Self::vol_wheel(true, cx)).px(px(20.)).h(px(46.)).flex().items_center().rounded_full().bg(c(0xF7FBFC)).shadow(shadow(10., 28., 0.28)).child(div().w(px(140.)).child(Slider::new(&self.vol).accessibility_label("我的音量").when(dark, |s| s.bg(c(LAMP))))));
+            let pop = open.then(|| div().absolute().right(px(0.)).bottom(px(66.)).occlude().on_scroll(Self::vol_wheel(true, cx)).px(px(20.)).h(px(46.)).flex().items_center().rounded_full().bg(c(0xF7FBFC)).shadow(shadow(10., 28., 0.28)).child(div().w(px(140.)).child(Slider::new(&self.vol).accessibility_label(tr("我的音量")).when(dark, |s| s.bg(c(LAMP))))));
             play = play.child(
                 div()
                     .id("vol-box")
@@ -118,7 +120,7 @@ impl Shell {
                         t.vol_open = false;
                         cx.notify()
                     })))
-                    .child(ic("vol", "vol", "音量", blue).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(|t, _, _, cx| {
+                    .child(ic("vol", "vol", tr("音量"), blue).size(px(46.)).hover(move |s| s.bg(over)).on_click(cx.listener(|t, _, _, cx| {
                         t.vol_open = !t.vol_open;
                         cx.notify()
                     })))

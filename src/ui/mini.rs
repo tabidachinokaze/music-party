@@ -1,4 +1,6 @@
 //! 小窗模式：主窗口藏起来，换成一张置顶、不进任务栏的小卡；点封面或双击切回去。内容都取自主界面，这里只管怎么摆。
+use crate::core::tongue::tr;
+use crate::tf;
 use super::widgets::px;
 use super::{ease::sung, look, shell::*, widgets::*};
 use crate::core::{api::Op, desk, lyric::Line};
@@ -178,7 +180,7 @@ impl Shell {
             ..Default::default()
         };
         let opened = gpui_kit::open_window(options, cx, move |w, cx| {
-            w.set_window_title("一起听");
+            w.set_window_title(tr("一起听"));
             settle([x, y], zoom, None, w, cx);
             cx.new(|cx| Mini::new(me, zoom, w, cx))
         });
@@ -195,7 +197,7 @@ impl Shell {
                     }
                     Err(_) => {
                         t.mini.on = false;
-                        t.tell("小窗没有打开，请再试一次", cx)
+                        t.tell(tr("小窗没有打开，请再试一次"), cx)
                     }
                 }
             });
@@ -239,7 +241,7 @@ impl Shell {
         let n = if solo { self.queue.len() } else { self.room.as_ref().map_or(0, |r| r.upcoming().count()) };
         let out = div().flex_none().occlude().h(px(LIST)).w_full().px(px(6.)).py(px(7.));
         if n == 0 {
-            return out.child(div().h_full().flex().items_center().justify_center().text_size(px(12.)).text_color(c(SUB)).child(if solo { "队列里还没有歌" } else { "后面还没有歌" }));
+            return out.child(div().h_full().flex().items_center().justify_center().text_size(px(12.)).text_color(c(SUB)).child(if solo { tr("队列里还没有歌") } else { tr("后面还没有歌") }));
         }
         out.child(
             uniform_list("mini-rows", n, cx.processor(move |t: &mut Self, see: std::ops::Range<usize>, _, cx| {
@@ -263,8 +265,8 @@ impl Shell {
                         .child(div().flex_1().min_w_0().truncate().child(name.clone()))
                         .child(div().flex_none().max_w(px(if solo { 120. } else { 96. })).truncate().text_size(px(12.)).font_weight(FontWeight::NORMAL).text_color(c(SUB)).child(by))
                         .children(pick.map(|p| {
-                            let b = num(("mini-up", i), "top", p.ups, 36., format!("顶《{}》，已有 {} 次", p.title, p.ups), c(if p.upped { 0x8A4A12 } else { INK }));
-                            let b = tint(b).on_click(cx.listener(move |t, _, _, cx| if p.upped { t.tell("已经顶过这首了", cx) } else { t.on_pick(Op::Up, &p, cx) }));
+                            let b = num(("mini-up", i), "top", p.ups, 36., tf!("顶《{}》，已有 {} 次", p.title, p.ups), c(if p.upped { 0x8A4A12 } else { INK }));
+                            let b = tint(b).on_click(cx.listener(move |t, _, _, cx| if p.upped { t.tell(tr("已经顶过这首了"), cx) } else { t.on_pick(Op::Up, &p, cx) }));
                             // 有没有数字都占一样宽，歌手那一列才对得齐
                             div().flex().flex_none().justify_end().min_w(px(52.)).child(b)
                         }));
@@ -290,16 +292,16 @@ impl Shell {
             Some(s) => self.cov(&s.cover, &s.name, ART, if solo { 20. } else { ART / 2. }, cx),
             None => div().size(px(ART)).rounded(px(20.)).bg(ca(INK, 0.08)).flex().items_center().justify_center().child(icon("disc", 28., c(SUB))).into_any_element(),
         };
-        let art = div().id("mini-art").occlude().role(Role::Button).aria_label("回到主窗口").flex_none().size(px(ART)).cursor_pointer().child(art).on_click(cx.listener(|t, _, _, cx| t.come_back(cx)));
+        let art = div().id("mini-art").occlude().role(Role::Button).aria_label(tr("回到主窗口")).flex_none().size(px(ART)).cursor_pointer().child(art).on_click(cx.listener(|t, _, _, cx| t.come_back(cx)));
 
         let at = self.line();
         let line: Option<Line> = at.map(|i| self.lines[i].clone()).filter(|l| !l.text.trim().is_empty());
         let next = self.lines.iter().skip(at.map_or(0, |i| i + 1)).find(|l| !l.text.trim().is_empty()).map(|l| l.text.clone());
-        let (name, by) = song.as_ref().map_or((if self.room.is_some() { "房间里还没有歌" } else { "还没有在放的歌" }.to_string(), String::new()), |s| (s.name.clone(), s.artist.clone()));
+        let (name, by) = song.as_ref().map_or((if self.room.is_some() { tr("房间里还没有歌") } else { tr("还没有在放的歌") }.to_string(), String::new()), |s| (s.name.clone(), s.artist.clone()));
         // 没有可唱的句子时，歌名就是主角
         let (head, main, low) = match &line {
             Some(l) => (if by.is_empty() { name } else { format!("{name} · {by}") }, l.text.clone(), if self.translate && !l.tr.is_empty() { l.tr.clone() } else if self.romaji && !l.ro.is_empty() { l.ro.clone() } else { next.unwrap_or_default() }),
-            None => (by, name, next.unwrap_or_else(|| if song.is_some() { "还没有取到歌词".into() } else { String::new() })),
+            None => (by, name, next.unwrap_or_else(|| if song.is_some() { tr("还没有取到歌词").into() } else { String::new() })),
         };
         let (big, two) = sized(&main);
         // 放着按钮时只有一行的位置
@@ -320,21 +322,21 @@ impl Shell {
             // 左边一组占的宽度固定，换成音量滑块时右边几个不动
             let mut keys = div().flex().flex_none().items_center().w(px(120.)).h(px(40.));
             if self.mini.vol {
-                keys = keys.occlude().on_scroll(Self::vol_wheel(false, cx)).pl(px(4.)).pr(px(12.)).child(div().flex_1().child(Slider::new(&self.vol).accessibility_label("我的音量")))
+                keys = keys.occlude().on_scroll(Self::vol_wheel(false, cx)).pl(px(4.)).pr(px(12.)).child(div().flex_1().child(Slider::new(&self.vol).accessibility_label(tr("我的音量"))))
             } else if song.is_some() {
-                if solo { keys = keys.child(key("mini-prev", "prev", "上一首").on_click(cx.listener(|t, _, _, cx| t.step(-1, cx)))) }
+                if solo { keys = keys.child(key("mini-prev", "prev", tr("上一首")).on_click(cx.listener(|t, _, _, cx| t.step(-1, cx)))) }
                 let say = match (solo, self.playing) {
-                    (true, true) => "暂停",
-                    (true, false) => "播放",
-                    (false, true) => "只暂停我的声音",
-                    (false, false) => "听房间的声音",
+                    (true, true) => tr("暂停"),
+                    (true, false) => tr("播放"),
+                    (false, true) => tr("只暂停我的声音"),
+                    (false, false) => tr("听房间的声音"),
                 };
                 keys = keys.child(key("mini-play", if self.playing { "pause" } else { "play" }, say).on_click(cx.listener(|t, _, _, cx| t.toggle(cx))));
-                if solo { keys = keys.child(key("mini-next", "next", "下一首").on_click(cx.listener(|t, _, _, cx| t.step(1, cx)))) }
+                if solo { keys = keys.child(key("mini-next", "next", tr("下一首")).on_click(cx.listener(|t, _, _, cx| t.step(1, cx)))) }
                 // 房间里才有的点亮。和坞里那盏是同一个：点亮过是实心暖色，角标是一共几次
                 if let Some(n) = self.room.as_ref().and_then(|r| r.now.as_ref()).filter(|_| !solo) {
                     let (lit, mine) = (n.lit, self.lit.contains(&n.biz_id));
-                    let (mark, say) = if mine { (c(LAMP_INK), "你点亮过这首歌") } else { (if night { c(LAMP) } else { raw(0x8A4A12) }, "点亮这首歌") };
+                    let (mark, say) = if mine { (c(LAMP_INK), tr("你点亮过这首歌")) } else { (if night { c(LAMP) } else { raw(0x8A4A12) }, tr("点亮这首歌")) };
                     let lamp = quiet("mini-lamp", "lamp", say, mark);
                     let lamp = if mine { lamp.bg(c(LAMP)).hover(|s| s.bg(c(0xF4B880))) } else { tint(lamp) };
                     keys = keys.gap(px(4.)).child(
@@ -348,14 +350,14 @@ impl Shell {
             let mut more = div().flex().flex_none();
             if let Some(s) = song.clone() {
                 let on = self.likes.contains(&s.id);
-                more = more.child(tint(quiet("mini-like", if on { "heart*" } else { "heart" }, if on { "取消喜欢" } else { "喜欢" }, c(if on { LOVE } else { INK }))).on_click(cx.listener(move |t, _, _, cx| t.like(&s, cx))))
+                more = more.child(tint(quiet("mini-like", if on { "heart*" } else { "heart" }, if on { tr("取消喜欢") } else { tr("喜欢") }, c(if on { LOVE } else { INK }))).on_click(cx.listener(move |t, _, _, cx| t.like(&s, cx))))
             }
             more = more
-                .child(tint(quiet("mini-vol", "vol", if self.mini.vol { "收起音量" } else { "音量" }, mark(self.mini.vol))).on_click(cx.listener(|t, _, _, cx| {
+                .child(tint(quiet("mini-vol", "vol", if self.mini.vol { tr("收起音量") } else { tr("音量") }, mark(self.mini.vol))).on_click(cx.listener(|t, _, _, cx| {
                     t.mini.vol = !t.mini.vol;
                     cx.notify()
                 })))
-                .child(tint(quiet("mini-list", "list", if self.mini.list { "收起列表" } else { "展开列表" }, mark(self.mini.list))).on_click(cx.listener(|t, _, w, cx| t.mini_list(w, cx))));
+                .child(tint(quiet("mini-list", "list", if self.mini.list { tr("收起列表") } else { tr("展开列表") }, mark(self.mini.list))).on_click(cx.listener(|t, _, w, cx| t.mini_list(w, cx))));
             side = side.child(div().flex().w_full().justify_between().child(keys).child(more))
         } else {
             let total = song.as_ref().map_or(0, |s| s.ms);
@@ -366,7 +368,7 @@ impl Shell {
                 .when(total > 0, |d| d.child(div().flex_none().w_full().h(px(3.)).rounded_full().bg(ca(INK, 0.12)).child(div().h_full().w(relative(part)).rounded_full().bg(c(RIVER)))))
         }
         let shut = over.then(|| {
-            let b = quiet("mini-shut", "", "关闭", ink).absolute().top(px(8.)).right(px(8.)).size(px(24.)).child(icon("x", 14., ink));
+            let b = quiet("mini-shut", "", tr("关闭"), ink).absolute().top(px(8.)).right(px(8.)).size(px(24.)).child(icon("x", 14., ink));
             tint(b).on_click(cx.listener(|t, _, _, cx| t.close_mini(cx)))
         });
         let card = div()
@@ -404,7 +406,7 @@ impl Shell {
             .bg(c(PAPER))
             .border_1()
             .border_color(ca(INK, 0.12))
-            .font_family("Microsoft YaHei UI")
+            .font_family(crate::core::tongue::face())
             .text_color(ink)
             .map(|d| if up { d.children(rows).child(card) } else { d.child(card).children(rows) })
             .into_any_element()

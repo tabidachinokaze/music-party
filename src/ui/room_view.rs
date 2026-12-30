@@ -1,4 +1,6 @@
 //! 围坐：左边圆桌，中间只放歌词，右边互动。没有房间时显示开房页。
+use crate::core::tongue::tr;
+use crate::tf;
 use super::{ease::{LYRIC, Type}, look, past::Book, roam::gap, shell::*, widgets::*};
 use super::widgets::px;
 use crate::core::{api::Op, matching::Phase, model::{Song, clock}, room::Pick};
@@ -9,32 +11,32 @@ use gpui_kit::{prelude::*, *};
 impl Shell {
     fn by(&self, p: &Pick) -> String {
         match p.by_uid {
-            0 => "系统推荐".into(),
-            u if u == self.api.me => "我推的".into(),
-            _ if p.by.is_empty() => "房友推的".into(),
-            _ => format!("{}推的", p.by),
+            0 => tr("系统推荐").into(),
+            u if u == self.api.me => tr("我推的").into(),
+            _ if p.by.is_empty() => tr("房友推的").into(),
+            _ => tf!("{}推的", p.by),
         }
     }
 
     pub fn room_page(&mut self, fit: Fit, cx: &mut Context<Self>) -> AnyElement {
         let Some(room) = self.room.clone() else { return self.lobby(fit, cx) };
         let owner = room.members.iter().find(|m| m.uid == room.owner).map(|m| m.name.clone()).filter(|n| !n.is_empty());
-        let title = if room.owner == self.api.me { "我的房间".to_string() } else { owner.map_or("一起听房间".into(), |n| format!("{n}的房间")) };
+        let title = if room.owner == self.api.me { tr("我的房间").to_string() } else { owner.map_or(tr("一起听房间").into(), |n| tf!("{}的房间", n)) };
         let kind = room.kind_name();
         let change = room.can_rematch(self.matched_with.is_some());
-        let tags = if room.tags.is_empty() || fit.phone() { String::new() } else { format!("，{}", room.tags.join("、")) };
+        let tags = if room.tags.is_empty() || fit.phone() { String::new() } else { tf!("，{}", room.tags.join(tr("、"))) };
         let head = div()
             .flex()
             .flex_none()
             .items_center()
             .gap(px(12.))
             .min_h(px(48.))
-            .child(div().flex_1().min_w_0().child(h1(title)).child(sub(format!("{kind}，{} 人在线{tags}", room.online.max(1))).truncate()))
-            .when(change, |d| d.child(btn("change-room", "换一间", Tone::Soft)
+            .child(div().flex_1().min_w_0().child(h1(title)).child(sub(tf!("{}，{} 人在线{}", kind, room.online.max(1), tags)).truncate()))
+            .when(change, |d| d.child(btn("change-room", tr("换一间"), Tone::Soft)
                 .when(fit.phone(), |d| d.px(px(10.)))
                 .on_click(cx.listener(|t, _, w, cx| t.ask_change(w, cx)))))
-            .child(btn("invite", if fit.phone() { "邀请" } else { "邀请好友" }, Tone::Plain).on_click(cx.listener(|t, _, w, cx| t.ask_guests(w, cx))).when(fit.phone() && change, |d| d.px(px(10.))))
-            .child(btn("leave", "离开", Tone::Soft).on_click(cx.listener(|t, _, _, cx| {
+            .child(btn("invite", if fit.phone() { tr("邀请") } else { tr("邀请好友") }, Tone::Plain).on_click(cx.listener(|t, _, w, cx| t.ask_guests(w, cx))).when(fit.phone() && change, |d| d.px(px(10.))))
+            .child(btn("leave", tr("离开"), Tone::Soft).on_click(cx.listener(|t, _, _, cx| {
                 t.dialog = Some(Dialog::Leave);
                 cx.notify()
             })).when(fit.phone() && change, |d| d.px(px(10.))));
@@ -54,19 +56,19 @@ impl Shell {
             let who = room.members.iter().find(|m| m.uid == n.by_uid).map(|m| m.name.clone()).unwrap_or_default();
             self.by(&Pick { by_uid: n.by_uid, by: who, ..Default::default() })
         });
-        let who = song.as_ref().map(|s| self.singers("room-ar".into(), &s.singers(), &format!("，{}", by.unwrap_or_default()), 13., cx));
-        let name = div().text_size(px(if phone { 19. } else { 22. })).line_height(relative(1.35)).font_weight(FontWeight::BOLD).truncate().child(song.as_ref().map_or("正在等第一首歌".into(), |s| s.name.clone()));
+        let who = song.as_ref().map(|s| self.singers("room-ar".into(), &s.singers(), &tf!("，{}", by.unwrap_or_default()), 13., cx));
+        let name = div().text_size(px(if phone { 19. } else { 22. })).line_height(relative(1.35)).font_weight(FontWeight::BOLD).truncate().child(song.as_ref().map_or(tr("正在等第一首歌").into(), |s| s.name.clone()));
         let name = div().min_w_0().child(name).child(div().flex().children(who));
-        let mut tools = div().flex().flex_none().gap(px(8.)).when(!away, |d| d.child(tint(ic("full", "full", "全屏看歌词", c(INK))).on_click(cx.listener(|t, _, _, cx| t.go(Page::Lyrics, cx)))))
+        let mut tools = div().flex().flex_none().gap(px(8.)).when(!away, |d| d.child(tint(ic("full", "full", tr("全屏看歌词"), c(INK))).on_click(cx.listener(|t, _, _, cx| t.go(Page::Lyrics, cx)))))
             // 窄屏这一行还要放歌名，从托盘和设置里开
-            .when(!phone, |d| d.child(tint(ic("room-mini", "mini", "小窗模式", c(INK))).on_click(cx.listener(|t, _, _, cx| t.open_mini(cx)))).when(!away && !fit.two(), |d| d.child(self.band_btn("room-band", cx))).when(!away, |d| d.child(self.trans_btn("room-trans", cx))).child(self.sleep_btn("room-sleep", cx)));
+            .when(!phone, |d| d.child(tint(ic("room-mini", "mini", tr("小窗模式"), c(INK))).on_click(cx.listener(|t, _, _, cx| t.open_mini(cx)))).when(!away && !fit.two(), |d| d.child(self.band_btn("room-band", cx))).when(!away, |d| d.child(self.trans_btn("room-trans", cx))).child(self.sleep_btn("room-sleep", cx)));
         if let Some(s) = song {
             let one = s.clone();
             tools = tools
-                .child(tint(ic("room-notes", "note", "查看评论", c(INK))).on_click(cx.listener(move |t, _, _, cx| t.open_notes(one.clone(), cx))))
-                .child(tint(ic("room-add", "add", "加到歌单", c(INK))).on_click(cx.listener(move |t, _, w, cx| t.start_add(s.clone(), w, cx))));
+                .child(tint(ic("room-notes", "note", tr("查看评论"), c(INK))).on_click(cx.listener(move |t, _, _, cx| t.open_notes(one.clone(), cx))))
+                .child(tint(ic("room-add", "add", tr("加到歌单"), c(INK))).on_click(cx.listener(move |t, _, w, cx| t.start_add(s.clone(), w, cx))));
         }
-        let mine = away.then(|| self.now().map_or("你现在没有在听房间的声音，点“回到现场”就跟上。".to_string(), |s| format!("你正在自己听《{}》，房间里还在继续放。点“回到现场”就跟上。", s.name)));
+        let mine = away.then(|| self.now().map_or(tr("你现在没有在听房间的声音，点“回到现场”就跟上。").to_string(), |s| tf!("你正在自己听《{}》，房间里还在继续放。点“回到现场”就跟上。", s.name)));
         let page = div().size_full().px(px(fit.pad)).pt(px(top)).pb(px(foot)).flex().flex_col().child(head).child(div().flex_1());
         if phone {
             // 上面一块翻面，下面歌名和按钮不动
@@ -128,7 +130,7 @@ impl Shell {
                 div()
                     .id(("seat", i))
                     .role(Role::Button)
-                    .aria_label(format!("查看{}", m.name))
+                    .aria_label(tf!("查看{}", m.name))
                     .absolute()
                     .left(px(x - 44.))
                     .top(px(y - seat / 2.))
@@ -153,7 +155,7 @@ impl Shell {
             div()
                 .id("seat-add")
                 .role(Role::Button)
-                .aria_label("邀请好友入座")
+                .aria_label(tr("邀请好友入座"))
                 .absolute()
                 .left(px(x - 23.))
                 .top(px(y - 23.))
@@ -187,23 +189,23 @@ impl Shell {
             })
         };
         let (q, talk) = (open(Tab::Queue), open(Tab::Chat));
-        let mut a = div().id("peek").group("row").role(Role::Button).aria_label("展开队列").flex().flex_1().min_w_0().items_center().gap(px(8.)).min_h(px(48.)).cursor_pointer().on_click(q).child(sub("接下来"));
+        let mut a = div().id("peek").group("row").role(Role::Button).aria_label(tr("展开队列")).flex().flex_1().min_w_0().items_center().gap(px(8.)).min_h(px(48.)).cursor_pointer().on_click(q).child(sub(tr("接下来")));
         for p in next.iter().take(3) {
             a = a.child(self.cov(&p.cover, &p.title, 40., 11., cx));
         }
         let rest = match next.len() {
-            0 => "还没有歌".to_string(),
-            n if n > 3 => format!("还有 {} 首", n - 3),
+            0 => tr("还没有歌").to_string(),
+            n if n > 3 => tf!("还有 {} 首", n - 3),
             _ => String::new(),
         };
-        a = a.child(div().flex_1().min_w_0().truncate().text_color(c(LINK)).font_weight(FontWeight::MEDIUM).child(rest)).child(tint(ic("peek-up", "up", "展开", c(INK))));
-        let mut b = div().id("last").role(Role::Button).aria_label("打开聊天").flex().flex_1().min_w_0().items_center().gap(px(8.)).min_h(px(44.)).cursor_pointer().on_click(talk);
+        a = a.child(div().flex_1().min_w_0().truncate().text_color(c(LINK)).font_weight(FontWeight::MEDIUM).child(rest)).child(tint(ic("peek-up", "up", tr("展开"), c(INK))));
+        let mut b = div().id("last").role(Role::Button).aria_label(tr("打开聊天")).flex().flex_1().min_w_0().items_center().gap(px(8.)).min_h(px(44.)).cursor_pointer().on_click(talk);
         match self.talks.iter().rev().find(|t| !t.event).cloned() {
             Some(t) => {
                 let url = self.avatar_of(t.uid);
                 b = b.child(self.face(&url, &t.who, 32., cx)).child(bubble(t.text, false).truncate())
             }
-            None => b = b.child(sub("还没有人说话，来打个招呼")),
+            None => b = b.child(sub(tr("还没有人说话，来打个招呼"))),
         }
         div().flex().flex_none().gap(px(if fit.phone() { 8. } else { 36. })).when(fit.phone(), |d| d.flex_col()).child(a.when(fit.phone(), |d| d.flex_none())).when(!short, |d| d.child(b.when(fit.phone(), |d| d.flex_none())))
     }
@@ -230,14 +232,14 @@ impl Shell {
             .child(if fit.phone() { sheet.left_0().right_0().bottom_0().top(px(fit.h * 0.26 + look::TOP)).rounded_t(px(32.)).px(px(18.)).pt(px(12.)).pb(px(18.)) } else { sheet.right(px(14.)).top(px(look::BAR + 4.)).bottom(px(14.)).w(px(360.)).rounded(px(32.)).px(px(20.)).pt(px(14.)).pb(px(20.)) })
     }
     pub fn close_btn(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        tint(ic("panel-x", "x", "收起面板", c(INK))).on_click(cx.listener(|t, _, _, cx| {
+        tint(ic("panel-x", "x", tr("收起面板"), c(INK))).on_click(cx.listener(|t, _, _, cx| {
             t.drawer = false;
             cx.notify()
         }))
     }
 
     pub fn panel(&mut self, drawer: bool, cx: &mut Context<Self>) -> AnyElement {
-        let tabs = [(Tab::Queue, "接下来"), (Tab::Played, "听过"), (Tab::Chat, "聊天"), (Tab::People, "成员")];
+        let tabs = [(Tab::Queue, tr("接下来")), (Tab::Played, tr("听过")), (Tab::Chat, tr("聊天")), (Tab::People, tr("成员"))];
         let mut bar = div().flex().flex_1().gap(px(24.));
         for (k, label) in tabs {
             bar = bar.child(tab(label, label, self.tab == k, 14.).on_click(cx.listener(move |t, _, _, cx| {
@@ -250,7 +252,7 @@ impl Shell {
         let mut head = div().flex().flex_none().items_center().gap(px(8.)).h(px(44.)).child(bar);
         if self.tab == Tab::Queue {
             let on = self.picking;
-            head = head.child(ic("pick", if on { "x" } else { "plus" }, if on { "收起" } else { "推一首歌" }, wt(1.)).bg(solid()).hover(|s| s.bg(solid_over())).on_click(cx.listener(|t, _, _, cx| {
+            head = head.child(ic("pick", if on { "x" } else { "plus" }, if on { tr("收起") } else { tr("推一首歌") }, wt(1.)).bg(solid()).hover(|s| s.bg(solid_over())).on_click(cx.listener(|t, _, _, cx| {
                 t.picking = !t.picking;
                 cx.notify()
             })));
@@ -270,15 +272,15 @@ impl Shell {
     fn queue_tab(&mut self, drawer: bool, cx: &mut Context<Self>) -> Div {
         let mut out = div().flex().flex_col().flex_1().min_h_0().gap(px(6.));
         if self.picking {
-            out = out.child(field(&self.pick.clone(), "搜索要推的歌").flex_none().w_full());
+            out = out.child(field(&self.pick.clone(), tr("搜索要推的歌")).flex_none().w_full());
             let mut list = div().id("picks").flex_1().min_h_0().overflow_y_scroll().mx(px(-6.)).px(px(6.)).pt(px(8.));
             if self.picks.is_empty() {
-                list = list.child(sub(if self.pick_busy { "正在找…" } else { "输入歌名或歌手，按回车" }));
+                list = list.child(sub(if self.pick_busy { tr("正在找…") } else { tr("输入歌名或歌手，按回车") }));
             }
             for (i, s) in self.picks.clone().into_iter().enumerate() {
                 let art = self.cov(&s.cover, &s.name, 44., 12., cx);
                 let mine = self.in_queue(s.id);
-                list = list.child(row(("pick", i)).cursor_pointer().child(art).child(pair(s.name.clone(), s.artist.clone())).child(div().text_color(c(RIVER)).font_weight(FontWeight::BOLD).child(if mine { "已推" } else { "推" })).on_click(cx.listener(move |t, _, _, cx| t.push(&s, cx))));
+                list = list.child(row(("pick", i)).cursor_pointer().child(art).child(pair(s.name.clone(), s.artist.clone())).child(div().text_color(c(RIVER)).font_weight(FontWeight::BOLD).child(if mine { tr("已推") } else { tr("推") })).on_click(cx.listener(move |t, _, _, cx| t.push(&s, cx))));
             }
             return out.child(list);
         }
@@ -289,20 +291,20 @@ impl Shell {
         for (i, p) in list.iter().enumerate().take(see.end).skip(see.start) {
             let art = self.cov(&p.cover, &p.title, 44., 12., cx);
             let (p1, p2) = (p.clone(), p.clone());
-            let mut r = row(("q", i)).child(art).child(pair(p.title.clone(), format!("{}，{}", p.artist, self.by(p))));
+            let mut r = row(("q", i)).child(art).child(pair(p.title.clone(), tf!("{}，{}", p.artist, self.by(p))));
             let mut acts = div().flex().flex_none().gap(px(8.));
             if p.by_uid == self.api.me {
-                let b = hidden(ic(("undo", i), "x", format!("撤回《{}》", p.title), c(INK)), drawer);
+                let b = hidden(ic(("undo", i), "x", tf!("撤回《{}》", p.title), c(INK)), drawer);
                 acts = acts.child(b.on_click(cx.listener(move |t, _, _, cx| t.on_pick(Op::Remove, &p1, cx))));
             }
-            let b = hint(tint(num(("up", i), "top", p.ups, 40., format!("顶《{}》，已有 {} 次", p.title, p.ups), c(if p.upped { 0x8A4A12 } else { INK }))), format!("顶《{}》，已有 {} 次", p.title, p.ups)).on_click(cx.listener(move |t, _, _, cx| if p2.upped { t.tell("已经顶过这首了", cx) } else { t.on_pick(Op::Up, &p2, cx) }));
+            let b = hint(tint(num(("up", i), "top", p.ups, 40., tf!("顶《{}》，已有 {} 次", p.title, p.ups), c(if p.upped { 0x8A4A12 } else { INK }))), tf!("顶《{}》，已有 {} 次", p.title, p.ups)).on_click(cx.listener(move |t, _, _, cx| if p2.upped { t.tell(tr("已经顶过这首了"), cx) } else { t.on_pick(Op::Up, &p2, cx) }));
             acts = acts.child(b);
             r = r.child(acts);
             rows = rows.child(self.with_pick_menu(r, p, cx));
         }
         rows = rows.child(gap(list.len() - see.end)).children(self.picks_end(Book::Queue, cx));
         if list.is_empty() {
-            rows = rows.child(div().py(px(20.)).child(div().font_weight(FontWeight::BOLD).child("队列空了")).child(sub("推一首，别让房间安静下来")));
+            rows = rows.child(div().py(px(20.)).child(div().font_weight(FontWeight::BOLD).child(tr("队列空了"))).child(sub(tr("推一首，别让房间安静下来"))));
         }
         out = out.child(div().relative().flex_1().min_h_0().mx(px(-6.)).child(rows).children(self.picks_top(Book::Queue, cx)));
         if !drawer {
@@ -311,7 +313,7 @@ impl Shell {
             for (i, t) in last.into_iter().rev().enumerate() {
                 let url = self.avatar_of(t.uid);
                 let face = self.face(&url, &t.who, 32., cx);
-                out = out.child(div().id(("brief", i)).role(Role::Button).aria_label("打开聊天").flex().flex_none().items_center().gap(px(8.)).h(px(44.)).cursor_pointer().child(face).child(bubble(t.text, false).truncate()).on_click(cx.listener(|t, _, _, cx| {
+                out = out.child(div().id(("brief", i)).role(Role::Button).aria_label(tr("打开聊天")).flex().flex_none().items_center().gap(px(8.)).h(px(44.)).cursor_pointer().child(face).child(bubble(t.text, false).truncate()).on_click(cx.listener(|t, _, _, cx| {
                     t.tab = Tab::Chat;
                     cx.notify()
                 })));
@@ -324,16 +326,16 @@ impl Shell {
         let list = self.room.as_ref().map(|r| r.played.clone()).unwrap_or_default();
         let mut rows = div().id("played").size_full().overflow_y_scroll().track_scroll(&self.pick_scroll(Book::Played)).px(px(6.)).pt(px(8.));
         if list.is_empty() {
-            rows = rows.child(sub("放过的歌会留在这里"));
+            rows = rows.child(sub(tr("放过的歌会留在这里")));
         }
         let see = self.pick_rows(Book::Played, list.len());
         rows = rows.child(gap(see.start));
         for (i, p) in list.iter().enumerate().take(see.end).skip(see.start) {
             let art = self.cov(&p.cover, &p.title, 44., 12., cx);
-            let say = format!("点亮 {} 次{}", p.lit, if p.liked { "，你也点亮过" } else { "" });
+            let say = tf!("点亮 {} 次{}", p.lit, if p.liked { tr("，你也点亮过") } else { "" });
             // 放过的不能再点亮，只看，所以悬停也没有底色
             let lit = hint(num(("lit", i), "lamp", p.lit, 40., say.clone(), c(if p.liked { 0x8A4A12 } else { INK })).cursor_default(), say);
-            let r = row(("pl", i)).child(art).child(pair(p.title.clone(), format!("{}，{}", p.artist, self.by(p)))).child(lit);
+            let r = row(("pl", i)).child(art).child(pair(p.title.clone(), tf!("{}，{}", p.artist, self.by(p)))).child(lit);
             rows = rows.child(self.with_pick_menu(r, p, cx));
         }
         rows = rows.child(gap(list.len() - see.end)).children(self.picks_end(Book::Played, cx));
@@ -364,7 +366,7 @@ impl Shell {
             div()
                 .id(("seed", i))
                 .role(Role::Button)
-                .aria_label(format!("{what}《{name}》"))
+                .aria_label(tf!("{}《{}》", what, name))
                 .w(px(w))
                 .flex_none()
                 .cursor_pointer()
@@ -392,8 +394,8 @@ impl Shell {
         let busy = self.entry.busy();
         let chosen = self.rematch_song();
         let line = match &chosen {
-            Some(s) => format!("离开后用《{}》重新匹配，成功后自动加入新房间。如果没匹配到，也不会回到当前房间。", s.name),
-            None => "先选一首歌，离开后用它重新匹配。如果没匹配到，也不会回到当前房间。".into(),
+            Some(s) => tf!("离开后用《{}》重新匹配，成功后自动加入新房间。如果没匹配到，也不会回到当前房间。", s.name),
+            None => tr("先选一首歌，离开后用它重新匹配。如果没匹配到，也不会回到当前房间。").into(),
         };
         // 没搜的时候：上次匹配用的、房间里正在放的、自己正在放的，后面是今天的推荐
         let mut all: Vec<(Song, String)> = vec![];
@@ -405,9 +407,9 @@ impl Shell {
         match &self.seeds {
             Some(l) => l.iter().for_each(|s| add(s, "")),
             None => {
-                self.matched_with.iter().for_each(|s| add(s, "上次用的"));
-                self.room_song.iter().for_each(|s| add(s, "房间在放"));
-                self.now().iter().for_each(|s| add(s, "正在放的"));
+                self.matched_with.iter().for_each(|s| add(s, tr("上次用的")));
+                self.room_song.iter().for_each(|s| add(s, tr("房间在放")));
+                self.now().iter().for_each(|s| add(s, tr("正在放的")));
                 self.daily.iter().for_each(|s| add(s, ""))
             }
         }
@@ -416,12 +418,12 @@ impl Shell {
         let inner = if fit.phone() { fit.w - 36. } else { 388. };
         let w = ((inner - 40.) / 5.).floor();
         let gap = (inner - w * 5.) / 4.;
-        let empty = if self.seed_busy { "正在找…" } else if self.seeds.is_some() { "没有找到，换个词试试" } else { "正在取今天的推荐…" };
+        let empty = if self.seed_busy { tr("正在找…") } else if self.seeds.is_some() { tr("没有找到，换个词试试") } else { tr("正在取今天的推荐…") };
         let songs: Vec<_> = all.into_iter().skip(self.seed_at).take(5).collect();
         let mut picks = div().flex().gap(px(gap)).min_h(px(w + 48.)).when(songs.is_empty(), |d| d.child(sub(empty)));
-        picks = picks.children(self.seed_tiles(songs, chosen.as_ref().map_or(0, |s| s.id), w, 14., "匹配用", |t, s, _| t.rematch = Some(s), cx)).when(busy, |d| d.opacity(0.5));
-        let find = div().flex().items_center().gap(px(16.)).child(field(&self.seed_in, "换一首歌来匹配").bg(ca(RIVER, 0.08))).when(total > 5 && !busy, |d| {
-            d.child(txt("seed-next", "换一批").on_click(cx.listener(move |t, _, _, cx| {
+        picks = picks.children(self.seed_tiles(songs, chosen.as_ref().map_or(0, |s| s.id), w, 14., tr("匹配用"), |t, s, _| t.rematch = Some(s), cx)).when(busy, |d| d.opacity(0.5));
+        let find = div().flex().items_center().gap(px(16.)).child(field(&self.seed_in, tr("换一首歌来匹配")).bg(ca(RIVER, 0.08))).when(total > 5 && !busy, |d| {
+            d.child(txt("seed-next", tr("换一批")).on_click(cx.listener(move |t, _, _, cx| {
                 t.seed_at = if t.seed_at + 5 < total { t.seed_at + 5 } else { 0 };
                 cx.notify()
             })))
@@ -431,8 +433,8 @@ impl Shell {
             div()
                 .flex()
                 .gap(px(12.))
-                .child(btn("change-no", "留在这里", Tone::Soft).flex_1().when(!busy, |d| d.on_click(cx.listener(Self::close_dialog))))
-                .child(btn("change-yes", if busy { "正在换房…" } else { "离开并匹配" }, Tone::Primary).flex_1().when(!ready, |d| d.opacity(0.5)).when(ready, |d| d.on_click(cx.listener(|t, _, _, cx| t.change_room(cx))))),
+                .child(btn("change-no", tr("留在这里"), Tone::Soft).flex_1().when(!busy, |d| d.on_click(cx.listener(Self::close_dialog))))
+                .child(btn("change-yes", if busy { tr("正在换房…") } else { tr("离开并匹配") }, Tone::Primary).flex_1().when(!ready, |d| d.opacity(0.5)).when(ready, |d| d.on_click(cx.listener(|t, _, _, cx| t.change_room(cx))))),
         )
     }
 
@@ -455,15 +457,15 @@ impl Shell {
         let w = ((right - cell * 4.) / 5. - 0.01).min(190.);
         let mut picks = div().flex().gap(px(cell)).min_h(px(w + 48.));
         if songs.is_empty() {
-            picks = picks.child(sub(if self.seed_busy { "正在找…" } else if searched { "没有找到，换个词试试" } else { "正在取今天的推荐…" }));
+            picks = picks.child(sub(if self.seed_busy { tr("正在找…") } else if searched { tr("没有找到，换个词试试") } else { tr("正在取今天的推荐…") }));
         }
-        let songs = songs.into_iter().map(|s| { let note = if s.id == playing { "正在放的".into() } else { s.artist.clone() }; (s, note) }).collect();
-        picks = picks.children(self.seed_tiles(songs, chosen.as_ref().map_or(0, |s| s.id), w, 20., if matching { "匹配用" } else { "第一首放" }, |t, s, _| {
+        let songs = songs.into_iter().map(|s| { let note = if s.id == playing { tr("正在放的").into() } else { s.artist.clone() }; (s, note) }).collect();
+        picks = picks.children(self.seed_tiles(songs, chosen.as_ref().map_or(0, |s| s.id), w, 20., if matching { tr("匹配用") } else { tr("第一首放") }, |t, s, _| {
             t.seed = Some(s);
             t.entry_note.clear()
         }, cx));
         let mut bar = div().flex().gap(px(if fit.phone() { 18. } else { 24. }));
-        for (label, k) in [("开一间", Lobby::Create), ("进朋友的房间", Lobby::Invite), ("匹配同好", Lobby::Match)] {
+        for (label, k) in [(tr("开一间"), Lobby::Create), (tr("进朋友的房间"), Lobby::Invite), (tr("匹配同好"), Lobby::Match)] {
             bar = bar.child(tab(label, label, self.lobby == k, 15.)
                 .when(busy && self.lobby != k, |d| d.opacity(0.45).cursor_default())
                 .when(!busy, |d| d.on_click(cx.listener(move |t, _, _, cx| {
@@ -482,36 +484,36 @@ impl Shell {
             .when(!fit.phone(), |d| d.min_h(px(w + 230.)));
         if joining {
             let note = match &self.invite_in {
-                None => div().child(sub("粘贴后会先看看是谁的房间、在放什么，不会直接加入。")),
+                None => div().child(sub(tr("粘贴后会先看看是谁的房间、在放什么，不会直接加入。"))),
                 Some(Err(e)) => div().child(sub(e.clone())),
                 Some(Ok((_, p))) => {
-                    let who = if p.who.is_empty() { "朋友" } else { &p.who };
-                    let song = if p.song.is_empty() { "房间还开着".to_string() } else { format!("正在放《{}》", p.song) };
+                    let who = if p.who.is_empty() { tr("朋友") } else { &p.who };
+                    let song = if p.song.is_empty() { tr("房间还开着").to_string() } else { tf!("正在放《{}》", p.song) };
                     let label = match self.entry.phase {
-                        Phase::Checking => "正在查看房间…",
-                        Phase::Verifying => "正在核对结果…",
-                        Phase::Joining => "正在加入…",
-                        _ => "加入房间",
+                        Phase::Checking => tr("正在查看房间…"),
+                        Phase::Verifying => tr("正在核对结果…"),
+                        Phase::Joining => tr("正在加入…"),
+                        _ => tr("加入房间"),
                     };
                     div()
                         .flex()
                         .flex_col()
                         .items_start()
                         .gap(px(14.))
-                        .child(div().w_full().child(h2(format!("{who}邀请你一起听"))).child(sub(song).truncate()))
+                        .child(div().w_full().child(h2(tf!("{}邀请你一起听", who))).child(sub(song).truncate()))
                         .child(div().flex().items_center().gap(px(18.))
                             .child(btn("join-room", label, Tone::Primary)
                                 .when(busy, |d| d.opacity(0.55).cursor_default())
                                 .when(!busy, |d| d.on_click(cx.listener(|t, _, _, cx| t.join_invite(cx)))))
-                            .when(fit.phone() && !busy, |d| d.child(txt("scan-link", "手机扫码").on_click(cx.listener(|t, _, _, cx| {
+                            .when(fit.phone() && !busy, |d| d.child(txt("scan-link", tr("手机扫码")).on_click(cx.listener(|t, _, _, cx| {
                                 t.dialog = Some(Dialog::ScanInvite);
                                 cx.notify()
                             })))))
                         .when(!self.entry_note.is_empty(), |d| d.child(sub(self.entry_note.clone())))
-                        .when(!fit.phone(), |d| d.child(sub("也可以用手机网易云音乐扫码，同一账号加入后这里会自动接上。")))
+                        .when(!fit.phone(), |d| d.child(sub(tr("也可以用手机网易云音乐扫码，同一账号加入后这里会自动接上。"))))
                 }
             };
-            body = body.when(!busy, |d| d.child(div().flex().w_full().max_w(px(560.)).child(field(&self.link.clone(), "邀请链接"))))
+            body = body.when(!busy, |d| d.child(div().flex().w_full().max_w(px(560.)).child(field(&self.link.clone(), tr("邀请链接")))))
                 .child(note.w_full().max_w(px(560.)));
         } else if matching && busy {
             body = body.child(self.match_progress(cx));
@@ -520,14 +522,14 @@ impl Shell {
             let allow = div()
                 .id("open-room")
                 .role(Role::CheckBox)
-                .aria_label("允许陌生人匹配进来")
+                .aria_label(tr("允许陌生人匹配进来"))
                 .flex()
                 .items_center()
                 .gap(px(10.))
                 .h(px(44.))
                 .cursor_pointer()
                 .child(check(open))
-                .child("允许陌生人匹配进来")
+                .child(tr("允许陌生人匹配进来"))
                 .on_click(cx.listener(|t, _, _, cx| {
                     t.open_room = !t.open_room;
                     cx.notify()
@@ -537,9 +539,9 @@ impl Shell {
                 .w_full()
                 .items_center()
                 .gap(px(16.))
-                .child(field(&self.seed_in.clone(), if matching { "搜一首歌来匹配" } else { "搜第一首歌" }).max_w(px(420.)))
+                .child(field(&self.seed_in.clone(), if matching { tr("搜一首歌来匹配") } else { tr("搜第一首歌") }).max_w(px(420.)))
                 .when(total > 5, |d| {
-                    d.child(txt("seed-next", "换一批").on_click(cx.listener(move |t, _, _, cx| {
+                    d.child(txt("seed-next", tr("换一批")).on_click(cx.listener(move |t, _, _, cx| {
                         t.seed_at = if t.seed_at + 5 < total { t.seed_at + 5 } else { 0 };
                         cx.notify()
                     })))
@@ -548,17 +550,17 @@ impl Shell {
             if matching {
                 let remaining = self.entry.remaining(Instant::now());
                 let can_start = self.room_checked && self.notice_on && chosen.is_some() && remaining == 0;
-                let label = chosen.as_ref().map(|s| format!("用《{}》匹配", s.name)).unwrap_or_else(|| "请先选一首歌".into());
+                let label = chosen.as_ref().map(|s| tf!("用《{}》匹配", s.name)).unwrap_or_else(|| tr("请先选一首歌").into());
                 body = body.child(div().flex().w_full().items_center().gap(px(16.))
-                    .child(btn("start-match", "开始匹配", Tone::Primary)
+                    .child(btn("start-match", tr("开始匹配"), Tone::Primary)
                         .when(!can_start, |d| d.opacity(0.5).cursor_default())
                         .when(can_start, |d| d.on_click(cx.listener(|t, _, _, cx| t.match_song(cx)))))
                     .child(div().flex_1().min_w_0().child(sub(label).truncate())))
                     .child(sub(if remaining > 0 {
-                        format!("尚未确认上一轮已取消，{remaining} 秒后可以重新匹配。")
+                        tf!("尚未确认上一轮已取消，{} 秒后可以重新匹配。", remaining)
                     } else if !self.notice_on {
-                        "尚未连上通知服务，连接后才能匹配。".into()
-                    } else { "等待时可以继续自己听，匹配成功后会自动加入房间。".into() }))
+                        tr("尚未连上通知服务，连接后才能匹配。").into()
+                    } else { tr("等待时可以继续自己听，匹配成功后会自动加入房间。").into() }))
                     .when(!self.entry_note.is_empty(), |d| d.child(sub(self.entry_note.clone())));
             } else {
                 body = body.child(
@@ -568,26 +570,26 @@ impl Shell {
                         .items_center()
                         .gap_x(px(20.))
                         .gap_y(px(8.))
-                        .child(btn("create", if busy { "正在开房…" } else if open { "开一间公开房" } else { "开一间私密房" }, Tone::Primary).when(busy || !self.room_checked, |d| d.opacity(0.45)).on_click(cx.listener(|t, _, _, cx| if t.room_checked { t.create_room(cx) })))
+                        .child(btn("create", if busy { tr("正在开房…") } else if open { tr("开一间公开房") } else { tr("开一间私密房") }, Tone::Primary).when(busy || !self.room_checked, |d| d.opacity(0.45)).on_click(cx.listener(|t, _, _, cx| if t.room_checked { t.create_room(cx) })))
                         .child(allow),
                 )
-                .child(sub(if open { "好友可以用邀请进来，喜欢同类歌的陌生人也可能被匹配进来。" } else { "只有拿到邀请的好友能进来。" }));
+                .child(sub(if open { tr("好友可以用邀请进来，喜欢同类歌的陌生人也可能被匹配进来。") } else { tr("只有拿到邀请的好友能进来。") }));
             }
         }
-        let hint = if joining { "把朋友发来的多人一起听邀请贴在这里。" } else if matching { "选一首喜欢的歌，和口味相近的人一起听。" } else if playing > 0 { "就用正在放的歌开场，也可以换一首或搜一首。开好之前，你的歌会接着放。" } else { "先挑一首歌，它会是房间里的第一首。没有合适的就搜一首。" };
+        let hint = if joining { tr("把朋友发来的多人一起听邀请贴在这里。") } else if matching { tr("选一首喜欢的歌，和口味相近的人一起听。") } else if playing > 0 { tr("就用正在放的歌开场，也可以换一首或搜一首。开好之前，你的歌会接着放。") } else { tr("先挑一首歌，它会是房间里的第一首。没有合适的就搜一首。") };
         let col = div()
             .flex_1()
             .min_w_0()
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child(div().child(h1(if self.room_checked { "想和谁一起听？" } else { "正在看你在不在房间里" })).child(sub(hint)))
+            .child(div().child(h1(if self.room_checked { tr("想和谁一起听？") } else { tr("正在看你在不在房间里") })).child(sub(hint)))
             .child(bar)
             .child(body)
             .when(!busy, |d| d.child(
-                div().flex().flex_wrap().items_center().gap_x(px(16.)).child(sub("已在其他设备加入房间？")).child(txt("recheck", "现在接上").on_click(cx.listener(|t, _, _, cx| {
+                div().flex().flex_wrap().items_center().gap_x(px(16.)).child(sub(tr("已在其他设备加入房间？"))).child(txt("recheck", tr("现在接上")).on_click(cx.listener(|t, _, _, cx| {
                     t.find_room(cx);
-                    t.tell("正在查看", cx)
+                    t.tell(tr("正在查看"), cx)
                 }))),
             ));
         let mut line = div().flex().items_center().gap(px(gap));
@@ -606,17 +608,17 @@ impl Shell {
 
     fn match_progress(&self, cx: &mut Context<Self>) -> Div {
         let label = match self.entry.phase {
-            Phase::Checking => "正在查看房间状态…",
-            Phase::Submitting(_) => "正在提交匹配…",
-            Phase::Waiting(_) => "正在寻找同好…",
-            Phase::Joining => "匹配成功，正在加入…",
-            Phase::Stopping => "正在取消匹配…",
-            _ => "正在核对房间状态…",
+            Phase::Checking => tr("正在查看房间状态…"),
+            Phase::Submitting(_) => tr("正在提交匹配…"),
+            Phase::Waiting(_) => tr("正在寻找同好…"),
+            Phase::Joining => tr("匹配成功，正在加入…"),
+            Phase::Stopping => tr("正在取消匹配…"),
+            _ => tr("正在核对房间状态…"),
         };
         let mut card = div().w_full().max_w(px(440.)).flex().flex_col().items_start().gap(px(16.)).pt(px(12.))
             .child(h2(label));
         if let Some(s) = &self.seed {
-            card = card.child(sub(format!("《{}》 · {}", s.name, s.artist)).w_full().truncate())
+            card = card.child(sub(tf!("《{}》 · {}", s.name, s.artist)).w_full().truncate())
         }
         if let Phase::Waiting(w) = self.entry.phase {
             let now = Instant::now();
@@ -625,10 +627,10 @@ impl Shell {
             let ratio = (elapsed.as_secs_f32() / (w.deadline - w.sent).as_secs_f32().max(0.001)).clamp(0., 1.);
             card = card.child(div().w_full().rounded_full().h(px(5.)).bg(ca(RIVER, 0.15))
                 .child(div().w(relative(ratio)).h_full().rounded_full().bg(solid())))
-                .child(sub(format!("已等待 {} 秒，剩余 {left} 秒", elapsed.as_secs())));
+                .child(sub(tf!("已等待 {} 秒，剩余 {} 秒", elapsed.as_secs(), left)));
         }
         if matches!(self.entry.phase, Phase::Checking | Phase::Submitting(_) | Phase::Waiting(_)) {
-            card = card.child(btn("cancel-match", "取消匹配", Tone::Soft).on_click(cx.listener(|t, _, _, cx| t.stop_match("已取消匹配", cx))));
+            card = card.child(btn("cancel-match", tr("取消匹配"), Tone::Soft).on_click(cx.listener(|t, _, _, cx| t.stop_match(tr("已取消匹配"), cx))));
         }
         card
     }
@@ -653,7 +655,7 @@ impl Shell {
                     .flex_none()
                     .items_center()
                     .gap(px(16.))
-                    .child(btn("back", if self.mode == Mode::Room { "回到房间" } else { "返回" }, Tone::Night).on_click(cx.listener(|t, _, _, cx| t.back(cx))))
+                    .child(btn("back", if self.mode == Mode::Room { tr("回到房间") } else { tr("返回") }, Tone::Night).on_click(cx.listener(|t, _, _, cx| t.back(cx))))
                     .child(div().flex_1())
                     .child(div().min_w_0().text_right().child(div().font_weight(FontWeight::BOLD).truncate().child(name)).child(div().text_size(px(12.)).text_color(wt(0.76)).truncate().child(artist))),
             )
@@ -675,29 +677,29 @@ impl Shell {
         let box_ = match kind {
             Dialog::ScanInvite => {
                 let url = self.invite_in.as_ref().and_then(|r| r.as_ref().ok()).map(|(i, _)| i.url()).unwrap_or_default();
-                box_.child(div().flex().items_center().child(title("手机扫码加入"))
-                    .child(tint(ic("scan-close", "x", "关闭", c(INK))).on_click(cx.listener(Self::close_dialog))))
+                box_.child(div().flex().items_center().child(title(tr("手机扫码加入")))
+                    .child(tint(ic("scan-close", "x", tr("关闭"), c(INK))).on_click(cx.listener(Self::close_dialog))))
                     .child(div().flex().justify_center().child(qr(&url, 220.)))
-                    .child(sub("用手机网易云音乐扫码。同一账号加入房间后，这里会自动接上。"))
+                    .child(sub(tr("用手机网易云音乐扫码。同一账号加入房间后，这里会自动接上。")))
             }
-            Dialog::Invite => self.guests_body(box_, title("邀请好友"), fit, cx),
+            Dialog::Invite => self.guests_body(box_, title(tr("邀请好友")), fit, cx),
             Dialog::Risk => box_
-                .child(title("网易云提示网络环境有风险"))
-                .child(sub("继续使用可能让账号被进一步限制，例如要求验证或暂时不能放歌。这次打开程序期间不会再问。"))
-                .child(sub("选“先暂停”会停止所有请求 30 分钟。"))
+                .child(title(tr("网易云提示网络环境有风险")))
+                .child(sub(tr("继续使用可能让账号被进一步限制，例如要求验证或暂时不能放歌。这次打开程序期间不会再问。")))
+                .child(sub(tr("选“先暂停”会停止所有请求 30 分钟。")))
                 .child(
                     div().flex().child(
                         div()
                             .id("risk-tick")
                             .role(Role::CheckBox)
-                            .aria_label("以后不再提示")
+                            .aria_label(tr("以后不再提示"))
                             .flex()
                             .items_center()
                             .gap(px(10.))
                             .h(px(32.))
                             .cursor_pointer()
                             .child(check(self.risk_tick))
-                            .child("以后不再提示，直接继续")
+                            .child(tr("以后不再提示，直接继续"))
                             .on_click(cx.listener(|t, _, _, cx| {
                                 t.risk_tick = !t.risk_tick;
                                 cx.notify()
@@ -708,18 +710,18 @@ impl Shell {
                     div()
                         .flex()
                         .gap(px(12.))
-                        .child(btn("risk-no", "先暂停", Tone::Soft).flex_1().on_click(cx.listener(Self::close_dialog)))
-                        .child(btn("risk-yes", "同意并继续", Tone::Primary).flex_1().on_click(cx.listener(|t, _, _, cx| t.agree_risk(cx)))),
+                        .child(btn("risk-no", tr("先暂停"), Tone::Soft).flex_1().on_click(cx.listener(Self::close_dialog)))
+                        .child(btn("risk-yes", tr("同意并继续"), Tone::Primary).flex_1().on_click(cx.listener(|t, _, _, cx| t.agree_risk(cx)))),
                 ),
-            Dialog::Add => self.add_body(box_, title("加到歌单"), cx),
-            Dialog::NewList => self.making_body(box_, title("新建歌单"), cx),
-            Dialog::EditList => self.editing_body(box_, title("改歌单"), cx),
-            Dialog::DropList => self.dropping_body(box_, title("删除这个歌单？"), cx),
+            Dialog::Add => self.add_body(box_, title(tr("加到歌单")), cx),
+            Dialog::NewList => self.making_body(box_, title(tr("新建歌单")), cx),
+            Dialog::EditList => self.editing_body(box_, title(tr("改歌单")), cx),
+            Dialog::DropList => self.dropping_body(box_, title(tr("删除这个歌单？")), cx),
             Dialog::Pic => self.pic_body(box_, fit, cx),
             Dialog::Unlike => {
                 let name = self.unlike.as_ref().map(|s| s.name.clone()).unwrap_or_default();
-                box_.child(title("取消喜欢？")).child(sub(format!("《{name}》会从“我喜欢的”里移除。"))).child(
-                    div().flex().gap(px(12.)).child(btn("unlike-no", "留着", Tone::Soft).flex_1().on_click(cx.listener(Self::close_dialog))).child(btn("unlike-yes", "取消喜欢", Tone::Primary).flex_1().on_click(cx.listener(|t, _, _, cx| {
+                box_.child(title(tr("取消喜欢？"))).child(sub(tf!("《{}》会从“我喜欢的”里移除。", name))).child(
+                    div().flex().gap(px(12.)).child(btn("unlike-no", tr("留着"), Tone::Soft).flex_1().on_click(cx.listener(Self::close_dialog))).child(btn("unlike-yes", tr("取消喜欢"), Tone::Primary).flex_1().on_click(cx.listener(|t, _, _, cx| {
                         t.dialog = None;
                         if let Some(s) = t.unlike.take() {
                             t.set_like(s, cx)
@@ -733,32 +735,32 @@ impl Shell {
             Dialog::Unstar => self.unstar_body(box_, title, cx),
             Dialog::Unfollow => self.unfollow_body(box_, title, cx),
             Dialog::Logout => {
-                let who = format!("退出“{}”？", self.my_name());
+                let who = tf!("退出“{}”？", self.my_name());
                 self.logout_body(box_, title(&who), cx)
             }
-            Dialog::ChangeRoom => self.change_body(box_, title("换一间房？"), fit, cx),
+            Dialog::ChangeRoom => self.change_body(box_, title(tr("换一间房？")), fit, cx),
             Dialog::Switch => {
                 let busy = self.entry.busy();
                 match self.switching.as_ref().and_then(|s| s.1.clone()) {
-                    Some(Err(e)) => box_.child(title("去不了这间房")).child(sub(format!("{e}。你还在现在的房间里。")))
-                        .child(btn("switch-ok", "知道了", Tone::Primary).on_click(cx.listener(Self::close_dialog))),
+                    Some(Err(e)) => box_.child(title(tr("去不了这间房"))).child(sub(tf!("{}。你还在现在的房间里。", e)))
+                        .child(btn("switch-ok", tr("知道了"), Tone::Primary).on_click(cx.listener(Self::close_dialog))),
                     seen => {
                         let ready = seen.is_some() && !busy;
                         let mine = self.room.as_ref().map_or(0, |r| r.upcoming().filter(|p| p.by_uid == self.api.me).count());
-                        let line = if mine > 0 { format!("你推的 {mine} 首歌还在排队。") } else { String::new() };
+                        let line = if mine > 0 { tf!("你推的 {} 首歌还在排队。", mine) } else { String::new() };
                         let p = seen.and_then(|s| s.ok());
                         let there = match &p {
-                            None => "正在看那边的房间…".into(),
-                            Some(p) if p.song.is_empty() => "那边的房间还开着。".to_string(),
-                            Some(p) => format!("那边正在放《{}》。", p.song),
+                            None => tr("正在看那边的房间…").into(),
+                            Some(p) if p.song.is_empty() => tr("那边的房间还开着。").to_string(),
+                            Some(p) => tf!("那边正在放《{}》。", p.song),
                         };
-                        let name = p.map(|p| p.who).filter(|w| !w.is_empty()).map_or("切换到这间房？".into(), |w| format!("切换到{w}的房间？"));
+                        let name = p.map(|p| p.who).filter(|w| !w.is_empty()).map_or(tr("切换到这间房？").into(), |w| tf!("切换到{}的房间？", w));
                         box_.child(title(&name))
                             .child(sub(there))
-                            .child(sub(format!("{line}会先离开现在的房间；如果没能加入，也不会自动回来。")))
+                            .child(sub(tf!("{}会先离开现在的房间；如果没能加入，也不会自动回来。", line)))
                             .child(div().flex().gap(px(12.))
-                                .child(btn("switch-no", "留在这里", Tone::Soft).flex_1().when(busy, |d| d.opacity(0.5)).when(!busy, |d| d.on_click(cx.listener(Self::close_dialog))))
-                                .child(btn("switch-yes", if busy { "正在切换…" } else { "离开并加入" }, Tone::Primary).flex_1().when(!ready, |d| d.opacity(0.5))
+                                .child(btn("switch-no", tr("留在这里"), Tone::Soft).flex_1().when(busy, |d| d.opacity(0.5)).when(!busy, |d| d.on_click(cx.listener(Self::close_dialog))))
+                                .child(btn("switch-yes", if busy { tr("正在切换…") } else { tr("离开并加入") }, Tone::Primary).flex_1().when(!ready, |d| d.opacity(0.5))
                                     .when(ready, |d| d.on_click(cx.listener(|t, _, w, cx| t.switch_room(w, cx))))))
                     }
                 }
@@ -766,36 +768,36 @@ impl Shell {
             Dialog::LeaveToDrift => {
                 let busy = self.busy.contains("leave");
                 let mine = self.room.as_ref().map_or(0, |r| r.upcoming().filter(|p| p.by_uid == self.api.me).count());
-                let line = if mine > 0 { format!("你推的 {mine} 首歌还在排队。") } else { String::new() };
-                let what = if self.drift.asked { "心动模式" } else { "漫游" };
-                box_.child(title(&format!("退出一起听，开始{what}？")))
-                    .child(sub(format!("{what}是一个人听的，不能和一起听同时开着。{line}退出后，房间里的其他人照常听。")))
+                let line = if mine > 0 { tf!("你推的 {} 首歌还在排队。", mine) } else { String::new() };
+                let what = if self.drift.asked { tr("心动模式") } else { tr("漫游") };
+                box_.child(title(&tf!("退出一起听，开始{}？", what)))
+                    .child(sub(tf!("{}是一个人听的，不能和一起听同时开着。{}退出后，房间里的其他人照常听。", what, line)))
                     .child(div().flex().gap(px(12.))
-                        .child(btn("drift-no", "留在房间", Tone::Soft).flex_1().when(!busy, |d| d.on_click(cx.listener(Self::close_dialog))))
-                        .child(btn("drift-yes", if busy { "正在退出…" } else { if self.drift.asked { "退出并开始" } else { "退出并漫游" } }, Tone::Primary).flex_1()
+                        .child(btn("drift-no", tr("留在房间"), Tone::Soft).flex_1().when(!busy, |d| d.on_click(cx.listener(Self::close_dialog))))
+                        .child(btn("drift-yes", if busy { tr("正在退出…") } else { if self.drift.asked { tr("退出并开始") } else { tr("退出并漫游") } }, Tone::Primary).flex_1()
                             .when(!busy, |d| d.on_click(cx.listener(|t, _, _, cx| t.leave_room(cx))))))
             }
             Dialog::Leave => {
                 let mine = self.room.as_ref().map_or(0, |r| r.upcoming().filter(|p| p.by_uid == self.api.me).count());
                 let away = self.mode == Mode::Solo;
-                let line = if mine > 0 { format!("你推的 {mine} 首歌还在排队。") } else { String::new() };
-                let note = if away { format!("{line}离开后，你现在听的不受影响。") } else { format!("也可以先收起来，边逛边听。{line}离开后，房间里的歌会转成你自己的队列接着放。") };
-                box_.child(title("要离开这间房吗？"))
+                let line = if mine > 0 { tf!("你推的 {} 首歌还在排队。", mine) } else { String::new() };
+                let note = if away { tf!("{}离开后，你现在听的不受影响。", line) } else { tf!("也可以先收起来，边逛边听。{}离开后，房间里的歌会转成你自己的队列接着放。", line) };
+                box_.child(title(tr("要离开这间房吗？")))
                     .child(sub(note))
                     .child(
                         div()
                             .flex()
                             .gap(px(12.))
-                            .child(btn("stay", if away { "先留着" } else { "收起，继续听" }, Tone::Primary).flex_1().on_click(cx.listener(move |t, _, _, cx| {
+                            .child(btn("stay", if away { tr("先留着") } else { tr("收起，继续听") }, Tone::Primary).flex_1().on_click(cx.listener(move |t, _, _, cx| {
                                 t.dialog = None;
                                 cx.notify();
                                 if !away {
                                     t.go(Page::Home, cx)
                                 }
                             })))
-                            .child(btn("quit", if self.busy.contains("leave") { "正在离开…" } else { "离开房间" }, Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| t.leave_room(cx)))),
+                            .child(btn("quit", if self.busy.contains("leave") { tr("正在离开…") } else { tr("离开房间") }, Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| t.leave_room(cx)))),
                     )
-                    .when(!away, |d| d.child(btn("cancel", "取消", Tone::Plain).on_click(cx.listener(Self::close_dialog))))
+                    .when(!away, |d| d.child(btn("cancel", tr("取消"), Tone::Plain).on_click(cx.listener(Self::close_dialog))))
             }
         };
         let veil = div().id("dialog").absolute().inset_0().occlude().bg(ca(0x123243, 0.34)).flex().justify_center();
@@ -829,9 +831,9 @@ impl Shell {
             .bg(sf(0.5))
             .hover(|s| s.bg(sf(0.76)))
             .child(icon("search", 20., c(SUB)))
-            .child(div().flex_1().min_w_0().text_size(px(16.)).child(Input::new(&self.kw).appearance(false).text_size(px(16.)).aria_label("搜索")))
+            .child(div().flex_1().min_w_0().text_size(px(16.)).child(Input::new(&self.kw).appearance(false).text_size(px(16.)).aria_label(tr("搜索"))))
             .when(full, |d| {
-                d.child(tint(ic("wipe", "x", "清空搜索词", c(INK))).on_click(cx.listener(|t, _, w, cx| {
+                d.child(tint(ic("wipe", "x", tr("清空搜索词"), c(INK))).on_click(cx.listener(|t, _, w, cx| {
                     t.kw.update(cx, |s, cx| {
                         s.set_value("", w, cx);
                         s.focus(w, cx)

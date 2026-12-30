@@ -1,4 +1,6 @@
 //! 应用状态与动作。界面渲染在同目录其他文件。
+use crate::core::tongue::tr;
+use crate::tf;
 use crate::core::{
     account::{self, Account},
     desk::{self, Act, Desk, Look},
@@ -273,6 +275,9 @@ pub struct Shell {
     pub(super) report_ok: Option<(String, u64)>,
     pub(super) tally: super::tally::Tally,
     pub theme: u8,
+    pub(super) renew: super::renew::Renew,
+    pub(super) renew_auto: bool,
+    pub lang: String,
     pub zoom: u32,
     pub wall: Wall,
     pub wall_blur: u8,
@@ -365,7 +370,7 @@ pub struct Shell {
     /// 主窗口句柄
     home: isize,
     pub(super) desk: Option<Desk>,
-    shown_look: Look,
+    pub(super) shown_look: Look,
     /// 上次写入的偏好与队列特征，变了才写
     pub(super) prefs: Prefs,
     kept: u64,
@@ -408,6 +413,10 @@ pub(super) fn hwnd(window: &Window) -> Option<isize> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
+        // 0 是没有编号可用（Wayland），托盘和媒体控制照样能开
+        RawWindowHandle::Xcb(h) => Some(h.window.get() as isize),
+        RawWindowHandle::Xlib(h) => Some(h.window as isize),
+        RawWindowHandle::Wayland(_) => Some(0),
         _ => None,
     }
 }
@@ -417,17 +426,22 @@ impl Shell {
         let demo = cfg!(feature = "shot") && std::env::var_os("MP_DEMO").is_some();
         let accounts = if demo { vec![("a".into(), Account::new("1101".into(), "北岸".into(), Default::default())), ("b".into(), Account::new("1102".into(), "南桥".into(), Default::default()))] } else { account::list() };
         let want = std::env::var("MP_ACCOUNT").ok();
-        let prefs = if demo { Prefs::default() } else { memo::prefs() };
+        let mut prefs = if demo { Prefs::default() } else { memo::prefs() };
+        // 界面核对可以指定语言，平时的在打开窗口前就定好了
+        if let Some(l) = std::env::var("MP_PAGE").ok().filter(|_| demo).and_then(|p| p.split_whitespace().find(|w| crate::core::tongue::ALL.iter().any(|l| l.1 == *w)).map(String::from)) {
+            crate::core::tongue::settle(&l);
+            prefs.lang = l
+        }
         let acc = accounts.iter().find(|(s, a)| want.as_ref().map_or(a.uid == prefs.uid, |w| s == w)).or(accounts.first()).map(|(_, a)| a.clone());
         let input = |hint: &'static str, window: &mut Window, cx: &mut Context<Self>| cx.new(|cx| InputState::new(window, cx).placeholder(hint));
-        let (kw, say, dm, pick) = (input("歌名、歌手，或一句歌词", window, cx), input("说点什么", window, cx), input("写点什么", window, cx), input("搜歌名或歌手", window, cx));
-        let link = input("粘贴朋友发来的邀请链接", window, cx);
-        let seed_in = input("搜歌名或歌手", window, cx);
-        let add_in = input("找歌单", window, cx);
-        let guest_in = input("找朋友", window, cx);
-        let name_in = input("给歌单起个名字", window, cx);
-        let about_in = cx.new(|cx| TextareaState::new(window, cx).auto_grow(4, 8).placeholder("写几句简介，可以留空"));
-        let note_in = input("写评论，大家都能看到", window, cx);
+        let (kw, say, dm, pick) = (input(tr("歌名、歌手，或一句歌词"), window, cx), input(tr("说点什么"), window, cx), input(tr("写点什么"), window, cx), input(tr("搜歌名或歌手"), window, cx));
+        let link = input(tr("粘贴朋友发来的邀请链接"), window, cx);
+        let seed_in = input(tr("搜歌名或歌手"), window, cx);
+        let add_in = input(tr("找歌单"), window, cx);
+        let guest_in = input(tr("找朋友"), window, cx);
+        let name_in = input(tr("给歌单起个名字"), window, cx);
+        let about_in = cx.new(|cx| TextareaState::new(window, cx).auto_grow(4, 8).placeholder(tr("写几句简介，可以留空")));
+        let note_in = input(tr("写评论，大家都能看到"), window, cx);
         let vol = cx.new(|_| SliderState::new().min(0.).max(100.).step(1.).default_value(prefs.volume));
         let seek = cx.new(|_| SliderState::new().min(0.).max(1000.).step(1.).default_value(0.));
         let subs = vec![
@@ -617,6 +631,9 @@ impl Shell {
             report_ok: None,
             tally: Default::default(),
             theme: prefs.theme,
+            renew: Default::default(),
+            renew_auto: prefs.renew,
+            lang: prefs.lang.clone(),
             zoom: prefs.zoom,
             wall: Wall::default(),
             wall_blur: prefs.blur,
@@ -723,7 +740,7 @@ impl Shell {
         }
         t.check_links();
         // 托盘没建成就没有别的入口，照常打开窗口
-        if t.unseen && t.desk.is_none() {
+        if t.unseen && !t.desk.as_ref().is_some_and(|d| d.tray()) {
             t.unseen = false;
             window.activate_window()
         }
@@ -740,6 +757,7 @@ impl Shell {
             (false, true) => {}
         }
         t.ticker(window, cx);
+        if !demo { t.watch_updates(cx) }
         if t.band.set.on { t.open_band(cx) }
         if demo {
             t.preview(window, cx)
@@ -860,7 +878,7 @@ impl Shell {
                         "login" => {
                             t.go(Page::Login, cx);
                             t.login.qr = Some("https://music.163.com/login?codekey=demo".into());
-                            t.login.note = "等待扫码".into()
+                            t.login.note = tr("等待扫码").into()
                         }
                         "ask" => t.want(t.daily.clone(), 2, cx),
                         "leave-drift" => t.dialog = Some(Dialog::LeaveToDrift),
@@ -1047,10 +1065,10 @@ impl Shell {
     /// 设置里恢复风险提示，立即生效
     pub fn restore_risk(&mut self, cx: &mut Context<Self>) {
         if !self.api.offline && api::forget_agreed().is_err() {
-            return self.tell("没能恢复提示，请再试一次", cx);
+            return self.tell(tr("没能恢复提示，请再试一次"), cx);
         }
         (self.risk_never, self.risk_tick, self.risk_asked) = (false, false, false);
-        self.tell("已恢复，遇到风险会先问你", cx)
+        self.tell(tr("已恢复，遇到风险会先问你"), cx)
     }
 
     pub fn tell(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {
@@ -1131,7 +1149,7 @@ impl Shell {
         }
     }
 
-    fn boot(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn boot(&mut self, cx: &mut Context<Self>) {
         let a = self.api.clone();
         self.load(cx, async move { a.account().await }, |t, (_, name, avatar), _| {
             t.avatar = avatar;
@@ -1180,7 +1198,7 @@ impl Shell {
                         }
                         Notice::Off(_) => {
                             t.notice_on = false;
-                            t.stop_match("通知连接已断开，匹配已停止", cx);
+                            t.stop_match(tr("通知连接已断开，匹配已停止"), cx);
                             cx.notify()
                         }
                         Notice::Match(event) => t.match_signal(event, cx),
@@ -1261,7 +1279,7 @@ impl Shell {
             Some(a) if std::env::var_os("MP_ACCOUNT").is_none() => a.uid.clone(),
             _ => self.prefs.uid.clone(),
         };
-        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, romaji: self.romaji, tray: self.tray, links: self.prefs.links, told: self.prefs.told, notify: self.notify, report: self.report.clone(), keys: self.keys, binds: self.binds.0.clone(), band: self.band.set.clone(), mini_at: self.mini.at, theme: self.theme, zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
+        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, romaji: self.romaji, tray: self.tray, links: self.prefs.links, told: self.prefs.told, notify: self.notify, report: self.report.clone(), keys: self.keys, binds: self.binds.0.clone(), band: self.band.set.clone(), mini_at: self.mini.at, theme: self.theme, renew: self.renew_auto, lang: self.lang.clone(), zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
         if p != self.prefs {
             memo::save_prefs(&p);
             self.prefs = p
@@ -1307,9 +1325,13 @@ impl Shell {
             cx.quit()
         }
     }
+    /// 自己画的关闭按钮
+    pub(super) fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.closing(cx) { window.remove_window() }
+    }
     /// 返回是否真的关闭
     fn closing(&mut self, cx: &mut Context<Self>) -> bool {
-        let stay = self.tray && self.desk.is_some();
+        let stay = self.tray && self.desk.as_ref().is_some_and(|d| d.tray());
         if !stay {
             self.abandon_entry()
         }
@@ -1318,7 +1340,7 @@ impl Shell {
         if let (true, Some(d)) = (stay, &self.desk) {
             d.hide_main();
             if !self.prefs.told {
-                d.tell("还在这里继续放歌。点图标打开窗口，右键可以退出。");
+                d.tell(tr("还在这里继续放歌。点图标打开窗口，右键可以退出。"));
                 self.prefs.told = true;
                 memo::save_prefs(&self.prefs)
             }
@@ -1356,14 +1378,15 @@ impl Shell {
                 self.shut_mini(cx)
             }
             Act::Asked => self.answer(window, cx),
-            Act::Quit => {
-                self.abandon_entry();
-                self.save(cx);
-                self.desk = None;
-                cx.quit()
-            }
+            Act::Quit => self.quit(cx),
             _ => {}
         }
+    }
+    pub(super) fn quit(&mut self, cx: &mut Context<Self>) {
+        self.abandon_entry();
+        self.save(cx);
+        self.desk = None;
+        cx.quit()
     }
     fn show_look(&mut self) {
         let Some(d) = &self.desk else { return };
@@ -1450,12 +1473,12 @@ impl Shell {
         if self.audio.failed() && self.playing {
             self.playing = false;
             self.hush();
-            self.tell("没能播放这首歌，请检查声音设备", cx);
+            self.tell(tr("没能播放这首歌，请检查声音设备"), cx);
         }
         let deaf = self.audio.deaf();
         if deaf != self.deaf {
             self.deaf = deaf;
-            self.tell(if deaf { "声音设备断开了，接上后会接着放" } else { "声音设备接上了" }, cx)
+            self.tell(if deaf { tr("声音设备断开了，接上后会接着放") } else { tr("声音设备接上了") }, cx)
         }
         // 与房间差得明显才纠正，避免频繁跳动
         if self.mode == Mode::Room && self.playing && !self.loading && n % 8 == 0 && !quiet() {
@@ -1631,7 +1654,7 @@ impl Shell {
     }
 
     pub fn toggle(&mut self, cx: &mut Context<Self>) {
-        let Some(song) = self.now().cloned() else { return self.tell("先选一首歌", cx) };
+        let Some(song) = self.now().cloned() else { return self.tell(tr("先选一首歌"), cx) };
         self.playing = !self.playing;
         if self.mode == Mode::Room {
             // 房间一直在走，恢复时重新对准进度
@@ -1675,7 +1698,7 @@ impl Shell {
         self.drift.reset(false);
         self.queue = songs.into_iter().filter(|s| !s.dead).collect();
         let Some(i) = self.queue.iter().position(|s| Some(s.id) == want).or((!self.queue.is_empty()).then_some(0)) else {
-            return self.tell("这些歌暂时没有音源", cx);
+            return self.tell(tr("这些歌暂时没有音源"), cx);
         };
         self.play_at(i, cx)
     }
@@ -1782,7 +1805,7 @@ impl Shell {
                     if let Some(c) = t.own.first_mut() {
                         c.note = super::browse::bump(&c.note, if on { 1 } else { -1 })
                     }
-                    t.tell(if on { "已加入喜欢" } else { "已取消喜欢" }, cx)
+                    t.tell(if on { tr("已加入喜欢") } else { tr("已取消喜欢") }, cx)
                 }
                 Err(e) => t.fail(e, cx),
             }
@@ -1903,7 +1926,7 @@ impl Shell {
                         }
                         Ok(None) => {
                             t.drop_room(cx);
-                            t.tell("这间房已经结束了", cx);
+                            t.tell(tr("这间房已经结束了"), cx);
                             false
                         }
                         // 断网时保留画面，放慢重试
@@ -1962,7 +1985,7 @@ impl Shell {
     pub(super) fn drop_room(&mut self, cx: &mut Context<Self>) {
         self.epoch += 1;
         self.matched_with = None;
-        self.toast.take_if(|(s, _)| s == "已加入房间");
+        self.toast.take_if(|(s, _)| s == tr("已加入房间"));
         (self.live, self.look) = (None, None);
         self.room = None;
         self.room_song = None;
@@ -2064,7 +2087,7 @@ impl Shell {
         let (last, me) = (c.last().map_or(0, |t| t.time), self.api.me);
         if let Some(from) = self.talked.replace(last) {
             if let Some(t) = c.iter().rev().find(|t| t.time > from && !t.event && t.uid != me && mentions(&t.text, self.my_name())) {
-                self.alert(format!("{}：{}", t.who, Self::brief(t)), Go::Room, cx)
+                self.alert(tf!("{}：{}", t.who, Self::brief(t)), Go::Room, cx)
             }
         }
         if c.last() != self.talks.last() {
@@ -2101,7 +2124,7 @@ impl Shell {
                     t.join_until = Instant::now() + Duration::from_secs(180);
                     Ok((i, p))
                 }
-                Ok(_) => Err(super::entry::GONE.into()),
+                Ok(_) => Err(tr(super::entry::GONE).into()),
                 Err(e) => Err(e.to_string()),
             })
         });
@@ -2109,7 +2132,7 @@ impl Shell {
 
     pub fn create_room(&mut self, cx: &mut Context<Self>) {
         if self.entry.busy() || self.room.is_some() { return; }
-        let Some(song) = self.opening() else { return self.tell("先选第一首歌", cx) };
+        let Some(song) = self.opening() else { return self.tell(tr("先选第一首歌"), cx) };
         if !self.busy.insert("create".into()) {
             return;
         }
@@ -2129,10 +2152,10 @@ impl Shell {
                     t.seed = None;
                     // 已经在别的房间里时只是接上，不打断自己放的歌
                     if old { t.enter(r, cx) } else { t.listen_in(r, cx) }
-                    t.tell(if old { "你已经在一间房里，已为你接上" } else { "房间开好了，邀请朋友来听吧" }, cx)
+                    t.tell(if old { tr("你已经在一间房里，已为你接上") } else { tr("房间开好了，邀请朋友来听吧") }, cx)
                 }
                 Err(e @ Error::Unknown(_)) => {
-                    t.tell(format!("{e}，正在核对是否已开房"), cx);
+                    t.tell(tf!("{}，正在核对是否已开房", e), cx);
                     t.find_room(cx)
                 }
                 Err(e) => t.fail(e, cx),
@@ -2171,10 +2194,10 @@ impl Shell {
                     }
                     t.drop_room(cx);
                     if then_drift {
-                        t.tell("已离开房间，正在取歌", cx);
+                        t.tell(tr("已离开房间，正在取歌"), cx);
                         return if t.drift.asked { t.start_heart(cx) } else { t.start_drift(cx) };
                     }
-                    t.tell(if kept { "已离开房间，接着放你自己的队列" } else { "已离开房间" }, cx)
+                    t.tell(if kept { tr("已离开房间，接着放你自己的队列") } else { tr("已离开房间") }, cx)
                 }
                 Err(e) => t.fail(e, cx),
             }
@@ -2184,7 +2207,7 @@ impl Shell {
 
     /// 房内歌曲操作。结果不明时先核对再告诉用户，不自动重发。
     pub fn operate(&mut self, op: Op, song: u64, biz: u64, cx: &mut Context<Self>) {
-        let Some(id) = self.room.as_ref().map(|r| r.id.clone()) else { return self.tell("先开一间房，再把歌推给大家", cx) };
+        let Some(id) = self.room.as_ref().map(|r| r.id.clone()) else { return self.tell(tr("先开一间房，再把歌推给大家"), cx) };
         let key = format!("op{}-{song}-{biz}", op as u8);
         if !self.busy.insert(key.clone()) {
             return;
@@ -2193,7 +2216,7 @@ impl Shell {
         let fut = async move {
             match a.operate(&id, op, song, biz).await {
                 Err(Error::Unknown(m)) if op == Op::Push => match a.queue(&id, want).await {
-                    Ok((q, _)) if q.iter().any(|p| p.song_id == song && p.by_uid == me) => Ok("已在队列里".to_string()),
+                    Ok((q, _)) if q.iter().any(|p| p.song_id == song && p.by_uid == me) => Ok(tr("已在队列里").to_string()),
                     _ => Err(Error::Unknown(m)),
                 },
                 r => r,
@@ -2204,11 +2227,11 @@ impl Shell {
             match r {
                 Ok(m) => {
                     let m = match op {
-                        Op::Push => "已推进房间",
-                        Op::Up => "顶了一下",
-                        Op::Light => "点亮了这首歌",
-                        Op::Remove => "已撤回",
-                        Op::Skip if m.is_empty() => "已请求切歌",
+                        Op::Push => tr("已推进房间"),
+                        Op::Up => tr("顶了一下"),
+                        Op::Light => tr("点亮了这首歌"),
+                        Op::Remove => tr("已撤回"),
+                        Op::Skip if m.is_empty() => tr("已请求切歌"),
                         Op::Skip => &m,
                     };
                     if op == Op::Light {
@@ -2285,7 +2308,7 @@ impl Shell {
         let Some(sel) = &mut self.sel else { return };
         if !sel.remove(&id) {
             if sel.len() >= 5 {
-                return self.tell("一次最多推 5 首", cx);
+                return self.tell(tr("一次最多推 5 首"), cx);
             }
             sel.insert(id);
         }
@@ -2320,9 +2343,9 @@ impl Shell {
             match err {
                 None => {
                     t.sel = None;
-                    t.tell(format!("{} 首都推进房间了", done.len()), cx)
+                    t.tell(tf!("{} 首都推进房间了", done.len()), cx)
                 }
-                Some(e) => t.tell(format!("推进了 {} 首，其余没有成功：{e}", done.len()), cx),
+                Some(e) => t.tell(tf!("推进了 {} 首，其余没有成功：{}", done.len(), e), cx),
             }
             t.refresh_room(cx)
         });
@@ -2332,7 +2355,7 @@ impl Shell {
     pub fn on_current(&mut self, op: Op, cx: &mut Context<Self>) {
         match self.room.as_ref().and_then(|r| r.now.as_ref()).map(|n| (n.song_id, n.biz_id)) {
             Some((s, b)) => self.operate(op, s, b, cx),
-            None => self.tell("房间里还没有歌在放", cx),
+            None => self.tell(tr("房间里还没有歌在放"), cx),
         }
     }
     pub fn on_pick(&mut self, op: Op, p: &Pick, cx: &mut Context<Self>) {
@@ -2361,7 +2384,7 @@ impl Shell {
             self.send_draft(true, cx);
             if self.say.read(cx).value().trim().is_empty() { return }
         }
-        let Some(msg) = Self::take(&self.say, window, cx, 100) else { return self.tell("消息要在 1 到 100 字之间", cx) };
+        let Some(msg) = Self::take(&self.say, window, cx, 100) else { return self.tell(tr("消息要在 1 到 100 字之间"), cx) };
         let (a, back, win) = (self.api.clone(), msg.clone(), window.window_handle());
         self.run(cx, async move { a.say(&id, &chat, &msg, None).await }, move |t, r, cx| {
             if let Err(e) = r {
@@ -2381,7 +2404,7 @@ impl Shell {
             self.send_draft(false, cx);
             if self.dm.read(cx).value().trim().is_empty() { return }
         }
-        let Some(msg) = Self::take(&self.dm, window, cx, 500) else { return self.tell("消息要在 1 到 500 字之间", cx) };
+        let Some(msg) = Self::take(&self.dm, window, cx, 500) else { return self.tell(tr("消息要在 1 到 500 字之间"), cx) };
         let (a, back, win) = (self.api.clone(), msg.clone(), window.window_handle());
         self.run(cx, async move { a.send_private(uid, &msg).await }, move |t, r, cx| {
             if let Err(e) = r {
@@ -2400,8 +2423,8 @@ impl Shell {
         let (a, uid, who) = (self.api.clone(), c.uid, c.who.clone());
         self.run(cx, async move { a.invite(&room, uid).await }, move |t, r, cx| {
             match r {
-                Ok(true) => t.tell(format!("邀请已发给{who}"), cx),
-                Ok(false) => t.tell(format!("邀请卡片没能发出，已把链接发给{who}"), cx),
+                Ok(true) => t.tell(tf!("邀请已发给{}", who), cx),
+                Ok(false) => t.tell(tf!("邀请卡片没能发出，已把链接发给{}", who), cx),
                 Err(e) => {
                     t.busy.remove(&key);
                     t.fail(e, cx)
@@ -2497,7 +2520,7 @@ impl Shell {
         self.login.seq += 1;
         let seq = self.login.seq;
         self.login.qr = None;
-        self.login.note = "正在取二维码".into();
+        self.login.note = tr("正在取二维码").into();
         cx.spawn(async move |this, cx| {
             let alive = |t: &Self| t.login.seq == seq && t.page == Page::Login;
             loop {
@@ -2510,7 +2533,7 @@ impl Shell {
                 };
                 let ok = this.update(cx, |t, cx| {
                     t.login.qr = Some(qr.url.clone());
-                    t.login.note = "等待扫码".into();
+                    t.login.note = tr("等待扫码").into();
                     cx.notify();
                     alive(t)
                 });
@@ -2523,8 +2546,8 @@ impl Shell {
                         return;
                     }
                     let note = match qr.poll().await {
-                        Ok(QrState::Waiting) | Err(Error::Unknown(_)) => "等待扫码".to_string(),
-                        Ok(QrState::Scanned) => "已扫码，请在手机上确认".to_string(),
+                        Ok(QrState::Waiting) | Err(Error::Unknown(_)) => tr("等待扫码").to_string(),
+                        Ok(QrState::Scanned) => tr("已扫码，请在手机上确认").to_string(),
                         Ok(QrState::Expired) => break,
                         Ok(QrState::Done(acc)) => {
                             this.update(cx, |t, cx| match account::save(&acc) {
@@ -2533,7 +2556,7 @@ impl Shell {
                                     t.acc = None;
                                     t.switch(&slot, cx)
                                 }
-                                Err(e) => { t.login.note = format!("登录成功，但没能保存：{e}"); cx.notify() }
+                                Err(e) => { t.login.note = tf!("登录成功，但没能保存：{}", e); cx.notify() }
                             })
                             .ok();
                             return;

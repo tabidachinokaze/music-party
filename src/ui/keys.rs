@@ -1,8 +1,10 @@
 //! 快捷键：窗口里的和全局的，都能自己改。全局的默认关，注册在托盘那个线程上，窗口不在前面也能用。
+use crate::core::tongue::tr;
+use crate::tf;
 use super::widgets::px;
 use super::{shell::*, widgets::*};
 use crate::core::{
-    desk::Act,
+    desk::{Act, HOTKEYS},
     keys::{Binds, Chord, JOBS},
 };
 use gpui_kit::{prelude::*, *};
@@ -34,7 +36,7 @@ impl Shell {
         self.send_keys();
         if on && self.desk.is_none() {
             self.keys = false;
-            self.tell("托盘没有启动，全局快捷键用不了", cx)
+            self.tell(tr("托盘没有启动，全局快捷键用不了"), cx)
         }
         cx.notify()
     }
@@ -83,7 +85,7 @@ impl Shell {
         self.catching = None;
         self.send_keys();
         self.save(cx);
-        self.tell("快捷键都恢复成默认的了", cx)
+        self.tell(tr("快捷键都恢复成默认的了"), cx)
     }
 
     fn key_cell(&self, i: usize, all: bool, w: f32, cx: &mut Context<Self>) -> AnyElement {
@@ -94,11 +96,11 @@ impl Shell {
         }
         let (k, wait) = (self.binds.get(i, all), self.catching == Some((i, all)));
         let bad = all && self.keys && k.is_some() && self.keys_bad & (1 << i) != 0;
-        let label = if wait { "按下新的组合键".to_string() } else { k.as_ref().map_or("未设置".into(), |k| k.show()) };
-        let place = if all { "全局" } else { "窗口里" };
+        let label = if wait { tr("按下新的组合键").to_string() } else { k.as_ref().map_or(tr("未设置").into(), |k| k.show()) };
+        let place = if all { tr("全局") } else { tr("窗口里") };
         cell.id((if all { "key-all" } else { "key-here" }, i))
             .role(Role::Button)
-            .aria_label(format!("{}，{place}：{label}{}", job.name, if bad { "，被别的程序占用" } else { "" }))
+            .aria_label(tf!("{}，{}：{}{}", tr(job.name), place, label, if bad { tr("，被别的程序占用") } else { "" }))
             .flex()
             .items_center()
             .justify_center()
@@ -129,7 +131,7 @@ impl Shell {
         let one = if wide { (fit.inner - 72.) / 2. } else { fit.inner.min(560.) };
         let name = if fit.phone() { 84. } else { 120. };
         let cell = ((one - name - gap * 2.) / 2.).min(168.);
-        let head = || div().flex().items_center().gap(px(gap)).h(px(32.)).child(sub("").w(px(name)).flex_none()).child(sub("窗口里").w(px(cell)).flex_none().text_center()).child(sub("全局").w(px(cell)).flex_none().text_center());
+        let head = || div().flex().items_center().gap(px(gap)).h(px(32.)).child(sub("").w(px(name)).flex_none()).child(sub(tr("窗口里")).w(px(cell)).flex_none().text_center()).when(HOTKEYS, |d| d.child(sub(tr("全局")).w(px(cell)).flex_none().text_center()));
         // 左边是播放和进度，右边是其余的
         let half = if wide { 5 } else { JOBS.len() };
         let mut cols = div().flex().gap(px(72.));
@@ -139,17 +141,17 @@ impl Shell {
             }
             let mut col = div().w(px(one)).flex_none().child(head());
             for i in rows {
-                col = col.child(div().flex().items_center().gap(px(gap)).h(px(42.)).child(div().w(px(name)).flex_none().child(JOBS[i].name)).child(self.key_cell(i, false, cell, cx)).child(self.key_cell(i, true, cell, cx)));
+                col = col.child(div().flex().items_center().gap(px(gap)).h(px(42.)).child(div().w(px(name)).flex_none().child(tr(JOBS[i].name))).child(self.key_cell(i, false, cell, cx)).when(HOTKEYS, |d| d.child(self.key_cell(i, true, cell, cx))));
             }
             cols = cols.child(col)
         }
         let bad: Vec<_> = self.binds.global().into_iter().filter(|(i, _)| self.keys_bad & (1 << i) != 0).map(|(_, k)| k.show()).collect();
-        let label = "打开全局快捷键，窗口不在前面也能用";
+        let label = tr("打开全局快捷键，窗口不在前面也能用");
         div()
             .flex_none()
-            .child(div().flex().items_center().min_h(px(44.)).child(h2("快捷键")))
-            .child(sub("点一下格子，再按新的组合键。按 Backspace 清空，按 Esc 不改。").max_w(px(720.)))
-            .child(
+            .child(div().flex().items_center().min_h(px(44.)).child(h2(tr("快捷键"))))
+            .child(sub(tr("点一下格子，再按新的组合键。按 Backspace 清空，按 Esc 不改。")).max_w(px(720.)))
+            .when(HOTKEYS, |d| d.child(
                 div()
                     .id("set-keys")
                     .role(Role::CheckBox)
@@ -162,10 +164,10 @@ impl Shell {
                     .child(check(self.keys))
                     .child(label)
                     .on_click(cx.listener(|t, _, _, cx| t.set_keys(!t.keys, cx))),
-            )
-            .when(self.keys && !bad.is_empty(), |d| d.child(sub(format!("被别的程序占用，用不了：{}。换一个键就行。", bad.join("、"))).max_w(px(720.)).text_color(c(LOVE))))
+            ))
+            .when(self.keys && !bad.is_empty(), |d| d.child(sub(tf!("被别的程序占用，用不了：{}。换一个键就行。", bad.join(tr("、")))).max_w(px(720.)).text_color(c(LOVE))))
             .child(cols)
-            .when(!self.binds.0.is_empty(), |d| d.child(div().flex().child(txt("keys-reset", "都恢复成默认的").on_click(cx.listener(|t, _, _, cx| t.reset_keys(cx))))))
+            .when(!self.binds.0.is_empty(), |d| d.child(div().flex().child(txt("keys-reset", tr("都恢复成默认的")).on_click(cx.listener(|t, _, _, cx| t.reset_keys(cx))))))
     }
 
     // —— 按下以后 ——
@@ -178,7 +180,7 @@ impl Shell {
         if !done {
             self.set_like(s.clone(), cx)
         } else if let Some(d) = &self.desk {
-            d.tell(&format!("《{}》已经在喜欢里了", s.name))
+            d.tell(&tf!("《{}》已经在喜欢里了", s.name))
         }
     }
     /// 前后跳 5 秒
@@ -187,7 +189,7 @@ impl Shell {
             return;
         }
         if self.mode == Mode::Room {
-            return self.tell("房间的进度大家共用，不能快进或后退", cx);
+            return self.tell(tr("房间的进度大家共用，不能快进或后退"), cx);
         }
         let at = self.position();
         let end = self.now().map_or(0, |s| s.ms).saturating_sub(1000);
@@ -206,7 +208,7 @@ impl Shell {
                 let fresh = bad & !self.keys_bad != 0;
                 self.keys_bad = bad;
                 if self.keys && fresh {
-                    self.tell("有的快捷键被别的程序占用了，设置里标红的就是", cx)
+                    self.tell(tr("有的快捷键被别的程序占用了，设置里标红的就是"), cx)
                 }
                 cx.notify()
             }
@@ -244,7 +246,7 @@ impl Shell {
             Act::Louder | Act::Softer => {
                 self.key_act(act, window, cx);
                 let v = self.vol.read(cx).value().start();
-                return self.tell(format!("音量 {v:.0}%"), cx);
+                return self.tell(tf!("音量 {}%", format!("{:.0}", v)), cx);
             }
             Act::Back | Act::Ahead => return self.hop(act == Act::Ahead, cx),
             _ => {}
@@ -267,7 +269,7 @@ impl Shell {
         }
         match act {
             Act::Love => if let Some(s) = self.now().cloned() { self.like(&s, cx) },
-            Act::Prev | Act::Next if self.mode == Mode::Room => self.tell("在一起听里不能直接切歌，可以请求切歌", cx),
+            Act::Prev | Act::Next if self.mode == Mode::Room => self.tell(tr("在一起听里不能直接切歌，可以请求切歌"), cx),
             _ => self.on_act(act, window, cx),
         }
     }

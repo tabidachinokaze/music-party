@@ -1,4 +1,6 @@
 //! 从接口 JSON 取出界面需要的字段。缺字段时给空值，不猜测。
+use crate::core::tongue::tr;
+use crate::tf;
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -221,9 +223,9 @@ impl Friend {
     }
     pub fn bond(&self) -> &'static str {
         match (self.followed, self.fan) {
-            (true, true) => "互相关注",
-            (true, false) => "已关注",
-            (false, true) => "关注了你",
+            (true, true) => tr("互相关注"),
+            (true, false) => tr("已关注"),
+            (false, true) => tr("关注了你"),
             _ => "",
         }
     }
@@ -254,7 +256,7 @@ impl Shelf {
     pub fn parse(v: &Value, uid: u64) -> Self {
         let mut out = Self::default();
         for p in list(v) {
-            let Some(card) = Card::many(&Value::Array(vec![p.clone()]), |c| format!("{} 首", num(&c["trackCount"]))).pop() else { continue };
+            let Some(card) = Card::many(&Value::Array(vec![p.clone()]), |c| tf!("{} 首", num(&c["trackCount"]))).pop() else { continue };
             if num(&p["userId"]) != uid {
                 out.saved.push(card)
             } else if num(&p["specialType"]) == 5 {
@@ -313,7 +315,7 @@ impl Comment {
             uid: num(&c["user"]["userId"]),
             who: text(&c["user"]["nickname"]),
             avatar: text(&c["user"]["avatarUrl"]),
-            when: [text(&c["timeStr"]), text(&c["ipLocation"]["location"])].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("，"),
+            when: [text(&c["timeStr"]), text(&c["ipLocation"]["location"])].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(tr("，")),
             quote: Some((text(&q["user"]["nickname"]), text(&q["content"]))).filter(|q| !q.1.is_empty()),
             quote_id: num(&q["beRepliedCommentId"]),
             text: text(&c["content"]),
@@ -343,7 +345,7 @@ impl Chat {
         let (nick, remark) = (text(&p["nickname"]), text(&p["remarkName"]).trim().to_string());
         // 接口里的“已关注”总是假的，只有“互相关注”可信
         let known = p["mutual"].as_bool() == Some(true) || num(&p["authStatus"]) == 0;
-        let official = (!known).then(|| if text(&p["artistName"]).is_empty() { "官方账号" } else { "歌手" });
+        let official = (!known).then(|| if text(&p["artistName"]).is_empty() { tr("官方账号") } else { tr("歌手") });
         Self { uid: num(&p["userId"]), who: if remark.is_empty() { nick.clone() } else { remark }, nick, avatar: text(&p["avatarUrl"]), last: super::letter::brief(&m["lastMsg"]), time: num(&m["lastMsgTime"]), unread: num(&m["newMsgCount"]), official }
     }
 }
@@ -497,7 +499,7 @@ pub fn message_text(raw: &Value) -> String {
         v => v,
     };
     let t = text(&v["msg"]);
-    for (key, label) in [("song", "歌曲"), ("album", "专辑"), ("playlist", "歌单"), ("artist", "歌手")] {
+    for (key, label) in [("song", tr("歌曲")), ("album", tr("专辑")), ("playlist", tr("歌单")), ("artist", tr("歌手"))] {
         let name = text(&v[key]["name"]);
         if !name.is_empty() {
             return format!("[{label}] {name}");
@@ -505,16 +507,16 @@ pub fn message_text(raw: &Value) -> String {
     }
     if t.is_empty() {
         match Media::parse(raw) {
-            Some(Media::Pic(_)) => return "[图片]".into(),
-            Some(Media::Voice { .. }) => return "[语音]".into(),
+            Some(Media::Pic(_)) => return tr("[图片]").into(),
+            Some(Media::Voice { .. }) => return tr("[语音]").into(),
             None => {
                 // 活动、邀请之类的卡片，至少说清是什么
                 let title = ["title", "noticeMsg"].iter().map(|k| text(&v["generalMsg"][*k])).find(|s| !s.is_empty());
-                if let Some(t) = title { return format!("[卡片] {t}") }
+                if let Some(t) = title { return tf!("[卡片] {}", t) }
             }
         }
     }
-    if !t.is_empty() { t } else if let Value::String(s) = v { s.clone() } else { "[暂不支持显示的消息]".into() }
+    if !t.is_empty() { t } else if let Value::String(s) = v { s.clone() } else { tr("[暂不支持显示的消息]").into() }
 }
 
 pub fn clock(ms: u64) -> String {

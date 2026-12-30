@@ -1,4 +1,6 @@
 //! 主动入房。预览与检查不改变播放，只有目标房间确认成功才切到现场。
+use crate::core::tongue::tr;
+use crate::tf;
 use super::shell::{Dialog, Lobby, Page, Shell};
 use crate::core::{
     api::{self, Error, Res},
@@ -89,9 +91,9 @@ impl Shell {
             return;
         }
         if !self.notice_on {
-            return self.tell("匹配需要通知连接，请连接后再试", cx);
+            return self.tell(tr("匹配需要通知连接，请连接后再试"), cx);
         }
-        let Some(song) = self.opening().filter(|s| s.id != 0 && !s.dead) else { return self.tell("先选一首歌", cx) };
+        let Some(song) = self.opening().filter(|s| s.id != 0 && !s.dead) else { return self.tell(tr("先选一首歌"), cx) };
         self.seed = Some(song);
         self.check_entry(None, cx)
     }
@@ -124,7 +126,7 @@ impl Shell {
             self.joined(room, cx)
         } else {
             self.enter(room, cx);
-            self.tell("你已经在另一间房里，已接上。离开后才能加入新房间", cx)
+            self.tell(tr("你已经在另一间房里，已接上。离开后才能加入新房间"), cx)
         }
     }
 
@@ -133,7 +135,7 @@ impl Shell {
         self.open_room = false;
         self.listen_in(room, cx);
         self.matched_with = matched_with;
-        self.tell("已加入房间", cx)
+        self.tell(tr("已加入房间"), cx)
     }
 
     fn entry_error(&mut self, error: Error, cx: &mut Context<Self>) {
@@ -161,7 +163,7 @@ impl Shell {
             match result {
                 Ok(r) => t.existing(r, Some(&target), cx),
                 Err(Error::Unknown(_)) if t.entry.permit.sent().is_some() => {
-                    t.reconcile(Some(target), false, "未能确认加入，请查看房间状态".into(), cx)
+                    t.reconcile(Some(target), false, tr("未能确认加入，请查看房间状态").into(), cx)
                 }
                 Err(e) => t.entry_error(e, cx),
             }
@@ -171,10 +173,10 @@ impl Shell {
 
     fn submit_match(&mut self, cx: &mut Context<Self>) {
         if !self.notice_on {
-            return self.entry_error(Error::Denied("通知连接已断开，请稍后再试".into()), cx);
+            return self.entry_error(Error::Denied(tr("通知连接已断开，请稍后再试").into()), cx);
         }
         let Some(song) = self.seed.as_ref().map(|s| s.id) else {
-            return self.entry_error(Error::Denied("请重新选一首歌".into()), cx);
+            return self.entry_error(Error::Denied(tr("请重新选一首歌").into()), cx);
         };
         let seq = self.entry.next(Phase::Submitting(vec![]));
         let (a, permit) = (self.api.clone(), self.entry.permit.clone());
@@ -197,12 +199,12 @@ impl Shell {
                 Ok(w) => {
                     let early = t.entry.submitted(w);
                     if Instant::now() >= w.deadline {
-                        t.stop_match("匹配超时，可以换首歌再试", cx)
+                        t.stop_match(tr("匹配超时，可以换首歌再试"), cx)
                     } else if let Some(outcome) = early {
                         t.match_outcome(outcome, cx)
                     }
                 }
-                Err(Error::Unknown(_)) if t.entry.permit.sent().is_some() => t.reconcile(None, true, "没有收到匹配回执，已停止等待".into(), cx),
+                Err(Error::Unknown(_)) if t.entry.permit.sent().is_some() => t.reconcile(None, true, tr("没有收到匹配回执，已停止等待").into(), cx),
                 Err(e) => t.entry_error(e, cx),
             }
         });
@@ -212,7 +214,7 @@ impl Shell {
         if let Phase::Waiting(w) = self.entry.phase
             && Instant::now() >= w.deadline
         {
-            return self.stop_match("匹配超时，可以换首歌再试", cx);
+            return self.stop_match(tr("匹配超时，可以换首歌再试"), cx);
         }
         if let Some(outcome) = self.entry.receive(signal) {
             self.match_outcome(outcome, cx)
@@ -223,9 +225,9 @@ impl Shell {
         match outcome {
             Outcome::Ready(id) => self.confirm_entry(id, None, cx),
             Outcome::Failed(why) => {
-                let mut msg = "这次没匹配到同好，换首歌试试".to_string();
+                let mut msg = tr("这次没匹配到同好，换首歌试试").to_string();
                 if !why.is_empty() {
-                    msg.push_str(&format!("（{why}）"))
+                    msg.push_str(&tf!("（{}）", why))
                 }
                 self.entry_error(Error::Denied(msg), cx)
             }
@@ -239,7 +241,7 @@ impl Shell {
         }
         let Phase::Waiting(w) = self.entry.phase else { return };
         if now >= w.deadline {
-            self.stop_match("匹配超时，可以换首歌再试", cx)
+            self.stop_match(tr("匹配超时，可以换首歌再试"), cx)
         } else if self.api.offline && now.duration_since(w.sent) >= Duration::from_secs(4) {
             self.match_signal(Signal { outcome: Outcome::Ready("room_demo".into()), received: now, start_ms: None, sent_ms: None }, cx)
         } else if self.page == Page::Room {
@@ -283,7 +285,7 @@ impl Shell {
         let (seq, a) = (self.entry.seq, self.api.clone());
         let check = async move {
             let cancelled = match cancellation {
-                Some(rx) => rx.await.unwrap_or_else(|_| Err(Error::Unknown("未收到取消回执".into()))),
+                Some(rx) => rx.await.unwrap_or_else(|_| Err(Error::Unknown(tr("未收到取消回执").into()))),
                 None => Ok(()),
             };
             (cancelled, a.room().await)
@@ -298,7 +300,7 @@ impl Shell {
                 Err(e) => t.entry_error(e, cx),
                 Ok(None) => {
                     if let Err(e) = cancelled {
-                        t.entry_note = format!("已停止等待，未确认服务端取消。{e}");
+                        t.entry_note = tf!("已停止等待，未确认服务端取消。{}", e);
                         t.fail(e, cx)
                     } else {
                         if cancel {
@@ -325,7 +327,7 @@ impl Shell {
             if let Some((_, seen)) = t.switching.as_mut().filter(|s| s.0 == i) {
                 *seen = Some(match r {
                     Ok(p) if p.open => Ok(p),
-                    Ok(_) => Err(GONE.into()),
+                    Ok(_) => Err(tr(GONE).into()),
                     Err(e) => Err(e.to_string()),
                 });
                 cx.notify()
@@ -348,7 +350,7 @@ impl Shell {
             // 弹窗可能开了一会儿，退出前再看一次，免得两头落空
             let p = a.peek(&ask).await?;
             if !p.open {
-                return Err(Error::Denied(GONE.into()));
+                return Err(Error::Denied(tr(GONE).into()));
             }
             match a.room().await? {
                 Some(r) if r.id == id => {}
@@ -384,7 +386,7 @@ impl Shell {
                     if t.room.as_ref().is_none_or(|now| now.id != r.id) {
                         t.enter(r, cx)
                     }
-                    t.tell("账号还在原来的房间里，没有切换", cx)
+                    t.tell(tr("账号还在原来的房间里，没有切换"), cx)
                 }
                 Err(e) => t.fail(e, cx),
             }
@@ -403,15 +405,15 @@ impl Shell {
             return;
         }
         if self.entry.remaining(Instant::now()) > 0 {
-            return self.tell("上一轮还没确认取消，稍后再试", cx);
+            return self.tell(tr("上一轮还没确认取消，稍后再试"), cx);
         }
         if !self.notice_on {
-            return self.tell("通知连接已断开，暂时无法换房", cx);
+            return self.tell(tr("通知连接已断开，暂时无法换房"), cx);
         }
         let matched = self.matched_with.is_some();
         let Some(id) = self.room.as_ref().filter(|r| r.can_rematch(matched)).map(|r| r.id.clone()) else { return };
         let Some(song) = self.rematch_song() else {
-            return self.tell("先选一首歌", cx);
+            return self.tell(tr("先选一首歌"), cx);
         };
         let seq = self.entry.next(Phase::Changing);
         let (a, permit) = (self.api.clone(), self.entry.permit.clone());
@@ -443,7 +445,7 @@ impl Shell {
                     if t.room.as_ref().is_none_or(|current| current.id != r.id) {
                         t.enter(r, cx)
                     }
-                    t.tell("账号仍在房间里，没有重新匹配", cx)
+                    t.tell(tr("账号仍在房间里，没有重新匹配"), cx)
                 }
                 Err(e) => t.fail(e, cx),
             }

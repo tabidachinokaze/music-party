@@ -1,4 +1,6 @@
 //! 把真正听了多久报给网易云。默认不报，每个账号在设置里自己打开；只算声音真的在走的时间。
+use crate::core::tongue::tr;
+use crate::tf;
 use super::widgets::px;
 use super::{shell::*, widgets::*};
 use gpui_kit::{prelude::*, *};
@@ -75,11 +77,11 @@ impl Shell {
     pub(super) fn report_setting(&mut self, cx: &mut Context<Self>) -> Div {
         let on = self.reporting();
         let note = match &self.report_bad {
-            Some(why) if on => format!("最近一次没有报上去：{why}"),
-            _ => "只对当前账号有效，听满 10 秒才报。听过的歌会进网易云的最近播放和听歌排行，也会影响推荐。".into(),
+            Some(why) if on => tf!("最近一次没有报上去：{}", why),
+            _ => tr("只对当前账号有效，听满 10 秒才报。听过的歌会进网易云的最近播放和听歌排行，也会影响推荐。").into(),
         };
-        let last = self.report_ok.as_ref().filter(|_| on).map(|(name, secs)| sub(format!("最近一次报了 {secs} 秒：《{name}》")).max_w(px(320.)).truncate());
-        let label = "把听歌时长报给网易云";
+        let last = self.report_ok.as_ref().filter(|_| on).map(|(name, secs)| sub(tf!("最近一次报了 {} 秒：《{}》", secs, name)).max_w(px(320.)).truncate());
+        let label = tr("把听歌时长报给网易云");
         div()
             .child(
                 div()

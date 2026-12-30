@@ -1,4 +1,5 @@
 //! 长列表里走动：只画看得见的行、回到顶部、定位正在放的歌；以及能逐个点开的歌手名。
+use crate::core::tongue::tr;
 use super::widgets::px;
 use super::{look::zoom, profile::View, shell::*, widgets::*};
 use crate::core::model::{Kind, Song};
@@ -90,7 +91,7 @@ impl Shell {
                 None => {
                     self.finding = true;
                     self.more_songs(cx);
-                    self.tell("正在取后面的歌", cx)
+                    self.tell(tr("正在取后面的歌"), cx)
                 }
             },
             Page::Search => if let Some(i) = self.found.hits[0].got.songs.iter().position(|s| s.id == id) { to(&self.search_scroll, row * i as f32) },
@@ -213,7 +214,7 @@ impl Shell {
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .when(find, |d| d.child(float("locate", "aim", "找到正在放的歌").on_click(cx.listener(|t, _, w, cx| t.locate(w, cx)))))
+                .when(find, |d| d.child(float("locate", "aim", tr("找到正在放的歌")).on_click(cx.listener(|t, _, w, cx| t.locate(w, cx)))))
                 .when(far, |d| d.child(up_btn(scroll, cx))),
         )
     }
@@ -278,14 +279,14 @@ fn float(id: &'static str, mark: &str, label: &'static str) -> Stateful<Div> {
 }
 /// 回到顶部
 pub fn up_btn(scroll: ScrollHandle, cx: &mut Context<Shell>) -> Stateful<Div> {
-    float("to-top", "up", "回到顶部").on_click(cx.listener(move |_, _, _, cx| {
+    float("to-top", "up", tr("回到顶部")).on_click(cx.listener(move |_, _, _, cx| {
         scroll.set_offset(point(gpui_kit::px(0.), gpui_kit::px(0.)));
         cx.notify()
     }))
 }
 /// 回到最新一条，用在新的在下面的聊天里；`dot` 表示下面有还没看到的
 pub fn down_btn(scroll: ScrollHandle, dot: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
-    float("to-end", "down", if dot { "有新消息，回到最新" } else { "回到最新" }).relative().when(dot, |d| d.child(div().absolute().top(px(1.)).right(px(1.)).size(px(10.)).rounded_full().bg(c(LAMP)))).on_click(cx.listener(move |_, _, _, cx| {
+    float("to-end", "down", if dot { tr("有新消息，回到最新") } else { tr("回到最新") }).relative().when(dot, |d| d.child(div().absolute().top(px(1.)).right(px(1.)).size(px(10.)).rounded_full().bg(c(LAMP)))).on_click(cx.listener(move |_, _, _, cx| {
         scroll.scroll_to_bottom();
         cx.notify()
     }))

@@ -1,4 +1,5 @@
 //! 邀请好友：先列最近私信过的，再列关注的人。翻到底接着取，搜索时一直取到搜得到或者没有了。
+use crate::core::tongue::tr;
 use super::widgets::px;
 use super::{ease::{End, rolls}, shell::*, widgets::*};
 use crate::core::{
@@ -33,10 +34,10 @@ impl Guests {
 fn guests(chats: &[Chat], follows: &[Friend], word: &str) -> Vec<(Chat, &'static str)> {
     let word = word.trim().to_lowercase();
     let mut seen: BTreeSet<u64> = chats.iter().map(|c| c.uid).collect();
-    let mut out: Vec<_> = chats.iter().filter(|c| c.official.is_none()).map(|c| (c.clone(), "最近私信")).collect();
+    let mut out: Vec<_> = chats.iter().filter(|c| c.official.is_none()).map(|c| (c.clone(), tr("最近私信"))).collect();
     for f in follows {
         if seen.insert(f.uid) && !f.official {
-            out.push((Chat { uid: f.uid, who: f.name.clone(), nick: f.name.clone(), avatar: f.avatar.clone(), ..Default::default() }, if f.fan { "互相关注" } else { "已关注" }))
+            out.push((Chat { uid: f.uid, who: f.name.clone(), nick: f.name.clone(), avatar: f.avatar.clone(), ..Default::default() }, if f.fan { tr("互相关注") } else { tr("已关注") }))
         }
     }
     out.retain(|(c, _)| word.is_empty() || c.who.to_lowercase().contains(&word) || c.nick.to_lowercase().contains(&word));
@@ -90,42 +91,42 @@ impl Shell {
         let tall = (fit.h - 290.).clamp(150., 432.);
         let mut list = div().id("friends").size_full().overflow_y_scroll().track_scroll(&self.guests.list).px(px(8.));
         if all.is_empty() && end == End::Done {
-            list = list.child(sub(if word.trim().is_empty() { "还没有可以邀请的朋友，可以复制链接发给他们。" } else { "没有找到这个人" }))
+            list = list.child(sub(if word.trim().is_empty() { tr("还没有可以邀请的朋友，可以复制链接发给他们。") } else { tr("没有找到这个人") }))
         }
         for (f, note) in all {
             let face = self.face(&f.avatar, &f.who, 40., cx);
             let (sent, inside) = (self.busy.contains(&format!("inv{}", f.uid)), here.contains(&f.uid));
             let side = if inside {
-                tiny("已在房间").flex_none().into_any_element()
+                tiny(tr("已在房间")).flex_none().into_any_element()
             } else {
                 let to = f.clone();
-                btn(("inv", f.uid), if sent { "已发送" } else { "邀请" }, Tone::Soft).when(sent, |d| d.opacity(0.5).cursor_default()).when(!sent, |d| d.on_click(cx.listener(move |t, _, _, cx| t.invite(&to, cx)))).into_any_element()
+                btn(("inv", f.uid), if sent { tr("已发送") } else { tr("邀请") }, Tone::Soft).when(sent, |d| d.opacity(0.5).cursor_default()).when(!sent, |d| d.on_click(cx.listener(move |t, _, _, cx| t.invite(&to, cx)))).into_any_element()
             };
             list = list.child(div().flex().flex_none().items_center().gap(px(12.)).h(px(56.)).child(face).child(pair(f.who.clone(), note)).child(side));
         }
         list = list.children(self.end("guests-more", end, rolls(&self.guests.list), |t, cx| t.more_guests(cx), cx));
-        box_.child(div().flex().items_center().child(title).child(tint(ic("dlg-x", "x", "关闭", c(INK))).on_click(cx.listener(|t, _, _, cx| {
+        box_.child(div().flex().items_center().child(title).child(tint(ic("dlg-x", "x", tr("关闭"), c(INK))).on_click(cx.listener(|t, _, _, cx| {
             t.dialog = None;
             cx.notify()
         }))))
-        .child(div().flex().child(field(&find, "找朋友").bg(ca(RIVER, 0.08))))
+        .child(div().flex().child(field(&find, tr("找朋友")).bg(ca(RIVER, 0.08))))
         .child(div().h(px(tall)).mx(px(-8.)).child(list))
         .child(
             div()
                 .flex()
                 .gap(px(10.))
-                .child(btn("copy", "复制邀请链接", Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| {
+                .child(btn("copy", tr("复制邀请链接"), Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| {
                     let Some(u) = t.invite_link(cx) else { return };
                     cx.write_to_clipboard(ClipboardItem::new_string(u));
-                    t.tell("链接已复制", cx)
+                    t.tell(tr("链接已复制"), cx)
                 })))
-                .child(btn("qq", "分享到 QQ", Tone::Primary).flex_1().on_click(cx.listener(|t, _, _, cx| t.share_qq(cx)))),
+                .when(share::QQ, |d| d.child(btn("qq", tr("分享到 QQ"), Tone::Primary).flex_1().on_click(cx.listener(|t, _, _, cx| t.share_qq(cx))))),
         )
     }
     fn invite_link(&mut self, cx: &mut Context<Self>) -> Option<String> {
         let u = self.room.as_ref().map(|r| r.invite_url(self.api.me));
         if u.is_none() {
-            self.tell("当前不在房间中", cx)
+            self.tell(tr("当前不在房间中"), cx)
         }
         u
     }
@@ -134,7 +135,7 @@ impl Shell {
         const KEY: &str = "qq";
         let Some(u) = self.invite_link(cx) else { return };
         if self.api.offline {
-            return self.tell("演示数据不会打开 QQ", cx);
+            return self.tell(tr("演示数据不会打开 QQ"), cx);
         }
         // 连点只叫一次
         if !self.busy.insert(KEY.into()) {
@@ -146,7 +147,7 @@ impl Shell {
         self.run(cx, job, |t, ok, cx| {
             t.busy.remove(KEY);
             if !ok {
-                t.tell("无法打开 QQ，请复制邀请链接", cx)
+                t.tell(tr("无法打开 QQ，请复制邀请链接"), cx)
             }
         })
     }

@@ -1,5 +1,7 @@
 //! 歌手页：歌曲、专辑、相似歌手三个标签，以及左栏的粉丝数和介绍。
 //! 歌曲始终放在 `Shell::list` 里，长列表、定位、挑歌和歌单页共用。
+use crate::core::tongue::tr;
+use crate::tf;
 use super::widgets::px;
 use super::{ease::End, browse::Hits, profile::small, shell::*, widgets::*};
 use crate::core::{
@@ -79,7 +81,7 @@ impl Shell {
         if self.singer.story.is_empty() { brief.into() } else { self.singer.story.clone() }
     }
     pub(super) fn fans_line(&self) -> Option<String> {
-        self.singer.fans.as_ref().map(|f| format!("粉丝 {}", short(f.0)))
+        self.singer.fans.as_ref().map(|f| tf!("粉丝 {}", short(f.0)))
     }
 
     // —— 歌曲 ——
@@ -204,7 +206,7 @@ impl Shell {
     pub(super) fn singer_tabs(&mut self, fit: Fit, cx: &mut Context<Self>) -> Div {
         let tight = !fit.phone() && fit.w < 1080.;
         let mut tabs = div().flex().flex_none().items_center().gap(px(if tight { 14. } else { 22. })).h(px(44.));
-        for (p, id, label) in [(Part::Songs, "sg-songs", "歌曲"), (Part::Albums, "sg-albums", "专辑"), (Part::Alike, "sg-alike", "相似歌手")] {
+        for (p, id, label) in [(Part::Songs, "sg-songs", tr("歌曲")), (Part::Albums, "sg-albums", tr("专辑")), (Part::Alike, "sg-alike", tr("相似歌手"))] {
             tabs = tabs.child(tab(id, label, self.singer.part == p, if fit.phone() { 15. } else if tight { 14. } else { 16. }).on_click(cx.listener(move |t, _, _, cx| t.see_part(p, cx))))
         }
         tabs
@@ -215,7 +217,7 @@ impl Shell {
         match self.singer.part {
             Part::Songs => {
                 let new = self.singer.new;
-                let sorts = small(vec![("sg-hot", "热门".into(), !new), ("sg-new", "最新".into(), new)], |i, t: &mut Self, cx| t.see_new(i == 1, cx), cx);
+                let sorts = small(vec![("sg-hot", tr("热门").into(), !new), ("sg-new", tr("最新").into(), new)], |i, t: &mut Self, cx| t.see_new(i == 1, cx), cx);
                 out.child(self.sort_bar(sorts, fit, cx)).child(self.song_rows(l, fit, cx))
             }
             Part::Albums => {
@@ -223,16 +225,16 @@ impl Shell {
                 let (cards, ready) = (h.got.cards.clone(), h.ready);
                 let end = End::of(h.busy, h.bad || !ready, h.more());
                 if ready && cards.is_empty() {
-                    return out.child(sub("还没有专辑"));
+                    return out.child(sub(tr("还没有专辑")));
                 }
                 let grid = self.grid("sg-al", &cards, side, Kind::Album, cx);
                 out.pt(px(8.)).when(ready, |d| d.child(grid)).children(self.end("sg-more", end, if cards.is_empty() { None } else { super::ease::rolls(&self.list_scroll) }, |t, cx| t.more_albums(cx), cx))
             }
             Part::Alike => match self.singer.alike.clone() {
-                Some(l) if l.is_empty() => out.child(sub("没有找到相似的歌手")),
+                Some(l) if l.is_empty() => out.child(sub(tr("没有找到相似的歌手"))),
                 Some(l) => out.pt(px(8.)).child(self.grid("sg-ar", &l, side, Kind::Artist, cx)),
-                None if self.singer.alike_busy => out.child(sub("正在取…")),
-                None => out.child(div().flex().child(txt("sg-retry", "没有取到，再试一次").on_click(cx.listener(|t, _, _, cx| t.load_alike(cx))))),
+                None if self.singer.alike_busy => out.child(sub(tr("正在取…"))),
+                None => out.child(div().flex().child(txt("sg-retry", tr("没有取到，再试一次")).on_click(cx.listener(|t, _, _, cx| t.load_alike(cx))))),
             },
         }
     }

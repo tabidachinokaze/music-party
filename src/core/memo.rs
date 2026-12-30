@@ -34,6 +34,10 @@ pub struct Prefs {
     pub mini_at: Option<[i32; 2]>,
     /// 0 浅色，1 深色，2 跟随系统
     pub theme: u8,
+    /// 自动检查更新
+    pub renew: bool,
+    /// 界面语言，空的就是跟随系统
+    pub lang: String,
     /// 界面缩放，百分比
     pub zoom: u32,
     /// 背景图的模糊与淡化程度，各三档
@@ -45,7 +49,7 @@ pub struct Prefs {
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, romaji: false, tray: true, links: false, told: false, notify: true, report: vec![], keys: false, binds: Default::default(), band: Band::default(), mini_at: None, theme: 0, zoom: 100, blur: 1, veil: 1, recent: vec![], uid: String::new() }
+        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, romaji: false, tray: true, links: false, told: false, notify: true, report: vec![], keys: false, binds: Default::default(), band: Band::default(), mini_at: None, theme: 0, renew: true, lang: String::new(), zoom: 100, blur: 1, veil: 1, recent: vec![], uid: String::new() }
     }
 }
 

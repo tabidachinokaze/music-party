@@ -1,4 +1,6 @@
 //! “我的”里的云盘：看、放、上传、删除。一次只传一首，其余排队。
+use crate::core::tongue::tr;
+use crate::tf;
 use super::widgets::px;
 use super::{ease::End, profile::View, shell::*, widgets::*};
 use crate::core::{
@@ -117,7 +119,7 @@ impl Shell {
     // —— 上传 ——
 
     fn choose_tunes(&mut self, cx: &mut Context<Self>) {
-        let ask = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("传到云盘".into()) });
+        let ask = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some(tr("传到云盘").into()) });
         self.run(cx, async move { ask.await.ok()?.ok()? }, |t, l: Option<Vec<PathBuf>>, cx| t.add_tunes(l.unwrap_or_default(), cx))
     }
     fn add_tunes(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
@@ -156,7 +158,7 @@ impl Shell {
         }) else {
             let n = std::mem::take(&mut k.done);
             if n > 0 {
-                self.tell(format!("传好了 {n} 首"), cx);
+                self.tell(tf!("传好了 {} 首", n), cx);
                 self.load_cloud(true, cx)
             }
             return;
@@ -192,7 +194,7 @@ impl Shell {
                 let old = k.files.iter().find(|f| f.1.0 == key).map(|f| *f.0);
                 k.gone.remove(&old.unwrap_or(key));
                 if old.is_some_and(|s| k.songs.iter().any(|x| x.id == s)) {
-                    self.tell(format!("云盘里已经有《{}》了", job.name), cx)
+                    self.tell(tf!("云盘里已经有《{}》了", job.name), cx)
                 } else {
                     k.done += 1
                 }
@@ -205,7 +207,7 @@ impl Shell {
                 // 登录失效或遇到风险提示时，后面的也不接着传
                 if matches!(e, Error::Login | Error::Risk(_)) {
                     for j in k.jobs.iter_mut().filter(|j| j.state == Step::Wait) {
-                        j.state = Step::Bad("还没有传".into())
+                        j.state = Step::Bad(tr("还没有传").into())
                     }
                     self.fail(e, cx)
                 }
@@ -249,7 +251,7 @@ impl Shell {
                 Step::Going => {
                     let f = k.flow.as_ref();
                     let (sent, sealed, halt) = f.map_or((0, false, false), |f| (f.sent(), f.sealed(), f.stopped()));
-                    let note = if halt && !sealed { "正在停下…".into() } else if sealed { "正在登记…".into() } else if sent == 0 { format!("正在上传，共 {}", bytes(size)) } else { format!("正在上传 {}%，共 {}", part(sent, size), bytes(size)) };
+                    let note = if halt && !sealed { tr("正在停下…").into() } else if sealed { tr("正在登记…").into() } else if sent == 0 { tf!("正在上传，共 {}", bytes(size)) } else { tf!("正在上传 {}%，共 {}", part(sent, size), bytes(size)) };
                     (note, !sealed && !halt, false)
                 }
                 Step::Wait => {
@@ -257,7 +259,7 @@ impl Shell {
                         continue;
                     }
                     left -= 1;
-                    (format!("排队中，{}", bytes(size)), true, false)
+                    (tf!("排队中，{}", bytes(size)), true, false)
                 }
                 Step::Bad(e) => (e.clone(), true, j.tune.is_some()),
             };
@@ -274,12 +276,12 @@ impl Shell {
                             .gap(px(8.))
                             // 和下面各行的图标对齐，右边那一列是时长
                             .when(!fit.phone(), |d| d.pr(px(52.)))
-                            .when(again, |d| d.child(tint(ic(("job-again", id), "again", format!("再传一次《{}》", j.name), c(INK))).on_click(cx.listener(move |t, _, _, cx| t.retry_job(id, cx)))))
-                            .when(stop, |d| d.child(tint(ic(("job-x", id), "x", if bad { "知道了".to_string() } else { format!("不传《{}》", j.name) }, c(INK))).on_click(cx.listener(move |t, _, _, cx| t.drop_job(id, cx))))),
+                            .when(again, |d| d.child(tint(ic(("job-again", id), "again", tf!("再传一次《{}》", j.name), c(INK))).on_click(cx.listener(move |t, _, _, cx| t.retry_job(id, cx)))))
+                            .when(stop, |d| d.child(tint(ic(("job-x", id), "x", if bad { tr("知道了").to_string() } else { tf!("不传《{}》", j.name) }, c(INK))).on_click(cx.listener(move |t, _, _, cx| t.drop_job(id, cx))))),
                     ),
             )
         }
-        Some(out.when(wait > SHOW, |d| d.child(sub(format!("还有 {} 首在排队", wait - SHOW)).mt(px(6.)))))
+        Some(out.when(wait > SHOW, |d| d.child(sub(tf!("还有 {} 首在排队", wait - SHOW)).mt(px(6.)))))
     }
 
     // —— 删除 ——
@@ -320,7 +322,7 @@ impl Shell {
                     Arc::make_mut(&mut k.songs).retain(|x| x.id != s.id);
                     k.count = k.count.saturating_sub(1);
                     k.tidy &= !k.songs.is_empty();
-                    t.tell(format!("从云盘删掉了《{}》", s.name), cx);
+                    t.tell(tf!("从云盘删掉了《{}》", s.name), cx);
                     // 网易云给的占用不等于各首相加，自己减不准，再问一次
                     let a = t.api.clone();
                     t.run(cx, async move { a.cloud(0).await }, |t, r, _| if let Ok(p) = r { t.cloud.size = p.size })
@@ -333,23 +335,23 @@ impl Shell {
     pub(super) fn shred_body(&mut self, box_: Div, title: impl Fn(&str) -> Div, cx: &mut Context<Self>) -> Div {
         let busy = self.busy.contains("shred");
         let name = self.cloud.shred.as_ref().map(|s| s.name.clone()).unwrap_or_default();
-        box_.child(title("从云盘删除？")).child(sub(format!("《{name}》的文件会从云盘里删掉，找不回来。电脑上的原文件不受影响。"))).child(
+        box_.child(title(tr("从云盘删除？"))).child(sub(tf!("《{}》的文件会从云盘里删掉，找不回来。电脑上的原文件不受影响。", name))).child(
             div()
                 .flex()
                 .gap(px(12.))
-                .child(btn("shred-no", "留着", Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| {
+                .child(btn("shred-no", tr("留着"), Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| {
                     t.dialog = None;
                     cx.notify()
                 })))
-                .child(btn("shred-yes", if busy { "正在删…" } else { "删除" }, Tone::Primary).flex_1().when(busy, |d| d.opacity(0.5)).on_click(cx.listener(|t, _, _, cx| t.shred(cx)))),
+                .child(btn("shred-yes", if busy { tr("正在删…") } else { tr("删除") }, Tone::Primary).flex_1().when(busy, |d| d.opacity(0.5)).on_click(cx.listener(|t, _, _, cx| t.shred(cx)))),
         )
     }
     fn shred_row(&mut self, i: usize, s: &Song, fit: Fit, cx: &mut Context<Self>) -> Stateful<Div> {
         let art = self.cov(&s.cover, &s.name, 44., 12., cx);
         let id = s.id;
         let size = self.cloud.files.get(&id).map_or(0, |f| f.1);
-        let note = [s.artist.clone(), if size > 0 { bytes(size) } else { String::new() }].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join("，");
-        row(("shred", i)).child(art).child(pair(s.name.clone(), note)).child(tint(ic(("shred-x", i), "trash", format!("从云盘删除《{}》", s.name), c(LOVE))).on_click(cx.listener(move |t, _, _, cx| t.ask_shred(id, cx)))).when(!fit.phone(), |d| d.child(sub(clock(s.ms)).w(px(40.)).flex_none().text_right()))
+        let note = [s.artist.clone(), if size > 0 { bytes(size) } else { String::new() }].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(tr("，"));
+        row(("shred", i)).child(art).child(pair(s.name.clone(), note)).child(tint(ic(("shred-x", i), "trash", tf!("从云盘删除《{}》", s.name), c(LOVE))).on_click(cx.listener(move |t, _, _, cx| t.ask_shred(id, cx)))).when(!fit.phone(), |d| d.child(sub(clock(s.ms)).w(px(40.)).flex_none().text_right()))
     }
 
     // —— 版面 ——
@@ -361,15 +363,15 @@ impl Shell {
         let k = &self.cloud;
         let (songs, end, tidy) = (k.songs.clone(), End::of(k.busy, k.bad, k.more), k.tidy);
         if songs.is_empty() {
-            let up = div().flex().mt(px(12.)).child(btn("cloud-first", "选几首上传", Tone::Primary).on_click(cx.listener(|t, _, _, cx| t.choose_tunes(cx))));
+            let up = div().flex().mt(px(12.)).child(btn("cloud-first", tr("选几首上传"), Tone::Primary).on_click(cx.listener(|t, _, _, cx| t.choose_tunes(cx))));
             return match end {
-                End::Busy => out.children(jobs).child(sub("正在取…")),
-                End::Done => out.children(jobs).child(sub("云盘里还没有歌。可以把电脑上的歌传上来，也可以直接拖到这里。")).child(up),
+                End::Busy => out.children(jobs).child(sub(tr("正在取…"))),
+                End::Done => out.children(jobs).child(sub(tr("云盘里还没有歌。可以把电脑上的歌传上来，也可以直接拖到这里。"))).child(up),
                 _ => out.children(jobs).children(self.end("cloud-more", End::Bad, None, |t, cx| t.load_cloud(true, cx), cx)),
             };
         }
         let (all, more) = (songs.clone(), k.more);
-        let room = if k.max > 0 { format!("，共 {}", bytes(k.max)) } else { String::new() };
+        let room = if k.max > 0 { tf!("，共 {}", bytes(k.max)) } else { String::new() };
         let bar = div()
             .flex()
             .flex_none()
@@ -377,12 +379,12 @@ impl Shell {
             .gap(px(8.))
             .h(px(44.))
             .pr(px(if fit.phone() { 0. } else { 52. }))
-            .child(sub(format!("{} 首，占用 {}{room}", k.count, bytes(k.size))).flex_1().min_w_0().truncate())
+            .child(sub(tf!("{} 首，占用 {}{}", k.count, bytes(k.size), room)).flex_1().min_w_0().truncate())
             .when(!tidy, |d| {
-                d.child(tint(ic("cloud-up", "upload", "上传歌曲", c(INK))).on_click(cx.listener(|t, _, _, cx| t.choose_tunes(cx))))
-                    .child(tint(ic("play-all", "play", if more { "播放已列出的" } else { "播放全部" }, c(INK))).on_click(cx.listener(move |t, _, _, cx| t.want((*all).clone(), 0, cx))))
+                d.child(tint(ic("cloud-up", "upload", tr("上传歌曲"), c(INK))).on_click(cx.listener(|t, _, _, cx| t.choose_tunes(cx))))
+                    .child(tint(ic("play-all", "play", if more { tr("播放已列出的") } else { tr("播放全部") }, c(INK))).on_click(cx.listener(move |t, _, _, cx| t.want((*all).clone(), 0, cx))))
             })
-            .child(tint(ic("cloud-tidy", if tidy { "ok" } else { "trash" }, if tidy { "整理好了" } else { "删除歌曲" }, c(INK))).on_click(cx.listener(|t, _, _, cx| {
+            .child(tint(ic("cloud-tidy", if tidy { "ok" } else { "trash" }, if tidy { tr("整理好了") } else { tr("删除歌曲") }, c(INK))).on_click(cx.listener(|t, _, _, cx| {
                 t.cloud.tidy ^= true;
                 cx.notify()
             })));
@@ -416,8 +418,8 @@ impl Shell {
         k.flow = Some(flow);
         k.jobs = vec![
             Job { id: 1, name: "河边录音 04".into(), tune: tune("河边录音 04", 11_900_000), state: Step::Going },
-            Job { id: 2, name: "夜航.ncm".into(), tune: None, state: Step::Bad("这是加密的下载文件，传上去也放不了".into()) },
-            Job { id: 3, name: "夏天的尾巴".into(), tune: tune("夏天的尾巴", 9_000_000), state: Step::Bad("没有传完，云盘里没有变化".into()) },
+            Job { id: 2, name: "夜航.ncm".into(), tune: None, state: Step::Bad(tr("这是加密的下载文件，传上去也放不了").into()) },
+            Job { id: 3, name: "夏天的尾巴".into(), tune: tune("夏天的尾巴", 9_000_000), state: Step::Bad(tr("没有传完，云盘里没有变化").into()) },
         ];
         k.jobs.extend((4..11).map(|i| Job { id: i, name: format!("旧磁带 {i:02}"), tune: tune("旧磁带", 8_000_000), state: Step::Wait }));
         cx.notify()

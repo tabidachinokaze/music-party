@@ -11,4 +11,4 @@ if (-not $Skip) {
 }
 & $iscc /Qp "/DPartyVer=$ver" "$PSScriptRoot\setup.iss"
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-Get-Item "$root\dist\music-party-$ver-setup.exe" | Select-Object Name, Length, LastWriteTime | Format-Table
+Get-Item "$root\dist\music-party-$ver-win-x64.exe" | Select-Object Name, Length, LastWriteTime | Format-Table
