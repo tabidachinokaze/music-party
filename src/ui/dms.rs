@@ -230,7 +230,7 @@ impl Shell {
         div().w(px(w)).flex_none().h_full().flex().flex_col().gap(px(6.)).child(top().child(h1("私信"))).child(tabs).child(div().relative().flex_1().min_h_0().mx(px(-10.)).child(list).children(up))
     }
 
-    fn slip_card(&mut self, i: usize, s: &Slip, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn slip_card(&mut self, i: usize, s: &Slip, words: &str, cx: &mut Context<Self>) -> Stateful<Div> {
         let art = self.cov(&s.cover, &s.title, 44., 12., cx);
         let hint = match &s.to {
             None => "只能在手机上打开",
@@ -241,7 +241,7 @@ impl Shell {
             Some(To::Web(_)) => "在浏览器里打开",
         };
         let note = if s.note.is_empty() { hint.to_string() } else { s.note.clone() };
-        let card = Self::tile(("slip", i), art, s.title.clone(), note);
+        let card = Self::tile(("slip", i), art, s.title.clone(), note, words);
         let Some(to) = s.to.clone() else { return card };
         let s = s.clone();
         card.role(Role::Button).aria_label(format!("{}，{hint}", s.title)).cursor_pointer().hover(|d| d.bg(sf(1.))).on_click(cx.listener(move |t, _, w, cx| match &to {
@@ -268,16 +268,20 @@ impl Shell {
             let stop = pause(before, m.time);
             let time = stop.then(|| div().flex().justify_center().pt(px(6.)).child(tiny(moment(m.time, now, true))));
             before = Some((m.time, if stop { m.time } else { before.map_or(0, |b| b.1) }));
-            let card = m.shared.as_ref().map(|s| self.shared_card(i, s, cx));
-            let slip = m.slip.as_ref().map(|s| self.slip_card(i, s, cx));
-            let room = if m.mine { None } else { self.invite_line(i, &m.text, cx) };
+            let card = m.shared.as_ref().map(|s| self.shared_card(i, s, &m.text, cx));
+            let slip = m.slip.as_ref().map(|s| self.slip_card(i, s, &m.text, cx));
+            // 随卡片写的话已经在卡片里了
+            let alone = card.is_none() && slip.is_none();
+            // 卡片本身就能点进那间房，不用再放一个
+            let there = m.slip.as_ref().is_some_and(|s| matches!(s.to, Some(To::Room(_))));
+            let room = if m.mine || there { None } else { self.invite_line(i, &m.text, cx) };
             let media = match &m.media {
                 Some(Media::Pic(s)) => Some(self.chat_pic(("dm-pic", i), s, seen, cx)),
                 Some(Media::Voice { url, secs }) => Some(self.voice_bubble(i, m.id, url, *secs, m.mine, seen, cx)),
                 None => None,
             };
             let by = (!m.by.is_empty()).then(|| tiny(format!("来自 {}", m.by)));
-            let item = div().flex().flex_col().gap(px(4.)).map(|d| if m.mine { d.items_end() } else { d.items_start() }).children(by).children(card).children(slip).children(media).when(!m.text.is_empty(), |d| d.child(bubble(m.text.clone(), m.mine))).children(room);
+            let item = div().flex().flex_col().gap(px(4.)).map(|d| if m.mine { d.items_end() } else { d.items_start() }).children(by).children(card).children(slip).children(media).when(alone && !m.text.is_empty(), |d| d.child(bubble(m.text.clone(), m.mine))).children(room);
             list = list.child(div().flex().flex_none().flex_col().gap(px(10.)).children(time).child(item));
         }
         if self.at_dm_end() {

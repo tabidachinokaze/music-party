@@ -1624,7 +1624,7 @@
      "userId": 1102
     },
     "time": 1699906760000,
-    "msg": "{\"msg\": \"快一点，最后剩我和小满\"}"
+    "msg": "{\"msg\": \"我们一起听歌吧！分享你喜欢的歌给大家，一起玩转多人一起听～\", \"generalMsg\": {\"title\": \"加入多人一起听\", \"subTitle\": \"\", \"cover\": \"\", \"nativeUrl\": \"\", \"webUrl\": \"https://st.music.163.com/listen-together/multishare/index.html?roomId=room_demo&inviterUid=1101&isFLT=false\"}}"
    },
    {
     "id": 3,

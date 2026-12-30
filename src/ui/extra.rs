@@ -446,7 +446,7 @@ impl Shell {
         };
         self.open_list(id, kind, cx)
     }
-    pub(super) fn shared_card(&mut self, key: usize, s: &Shared, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn shared_card(&mut self, key: usize, s: &Shared, words: &str, cx: &mut Context<Self>) -> Stateful<Div> {
         let r = if s.kind == Some(Kind::Artist) { 22. } else { 12. };
         let art = self.cov(&s.card.cover, &s.card.name, 44., r, cx);
         let what = match s.kind {
@@ -458,11 +458,13 @@ impl Shell {
         let note = if s.card.note.is_empty() { what.into() } else { format!("{what}，{}", s.card.note) };
         let hint = format!("{}{what}《{}》", if s.kind.is_none() { "播放" } else { "打开" }, s.card.name);
         let s = s.clone();
-        Self::tile(("shared", key), art, s.card.name.clone(), note).role(Role::Button).aria_label(hint).cursor_pointer().hover(|d| d.bg(sf(1.))).on_click(cx.listener(move |t, _, _, cx| t.open_shared(&s, cx)))
+        Self::tile(("shared", key), art, s.card.name.clone(), note, words).role(Role::Button).aria_label(hint).cursor_pointer().hover(|d| d.bg(sf(1.))).on_click(cx.listener(move |t, _, _, cx| t.open_shared(&s, cx)))
     }
-    /// 消息里的一张小卡：封面、标题、说明
-    pub(super) fn tile(id: impl Into<ElementId>, art: AnyElement, title: String, note: String) -> Stateful<Div> {
-        div().id(id).flex().flex_none().items_center().gap(px(12.)).w(px(280.)).max_w_full().p(px(8.)).rounded(px(18.)).bg(sf(0.84)).child(art).child(pair(title, note))
+    /// 消息里的一张小卡：封面、标题、说明，下面接着随卡片写的话。话的左边对着封面
+    pub(super) fn tile(id: impl Into<ElementId>, art: AnyElement, title: String, note: String, words: &str) -> Stateful<Div> {
+        let head = div().flex().items_center().gap(px(12.)).child(art).child(pair(title, note));
+        let words = (!words.is_empty()).then(|| div().w_full().min_w_0().pb(px(2.)).text_color(c(INK)).child(words.to_string()));
+        div().id(id).flex().flex_none().flex_col().gap(px(8.)).w(px(300.)).max_w_full().p(px(10.)).rounded(px(18.)).bg(sf(0.84)).child(head).children(words)
     }
     /// 带多人一起听邀请的消息，可以直接去看看
     pub(super) fn invite_line(&self, key: usize, text: &str, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
