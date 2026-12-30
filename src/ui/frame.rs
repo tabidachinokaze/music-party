@@ -1,5 +1,5 @@
 //! 主窗口上次在哪、多大、是不是最大化
-use super::{look, shell::Shell, widgets::check};
+use super::{look, shell::Shell, widgets::switch};
 use crate::core::{memo::{self, Frame}, tongue::tr};
 use gpui_kit::{prelude::*, *};
 use std::time::{Duration, Instant};
@@ -107,18 +107,7 @@ impl Shell {
         .detach()
     }
     pub(super) fn frame_setting(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let label = tr("记住窗口的位置和大小");
-        div()
-            .id("set-place")
-            .role(Role::CheckBox)
-            .aria_label(label)
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .h(px(44.))
-            .cursor_pointer()
-            .child(check(self.frame.on))
-            .child(label)
+        switch("set-place", tr("记住窗口的位置和大小"), None, self.frame.on)
             .on_click(cx.listener(|t, _, _, cx| {
                 t.frame.on = !t.frame.on;
                 // 关着的时候没有写过，打开就把现在的写下

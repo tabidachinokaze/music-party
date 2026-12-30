@@ -81,20 +81,9 @@ impl Shell {
             _ => tr("只对当前账号有效，听满 10 秒才报。听过的歌会进网易云的最近播放和听歌排行，也会影响推荐。").into(),
         };
         let last = self.report_ok.as_ref().filter(|_| on).map(|(name, secs)| sub(tf!("最近一次报了 {} 秒：《{}》", secs, name)).max_w(px(320.)).truncate());
-        let label = tr("把听歌时长报给网易云");
         div()
             .child(
-                div()
-                    .id("set-report")
-                    .role(Role::CheckBox)
-                    .aria_label(label)
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .h(px(44.))
-                    .cursor_pointer()
-                    .child(check(on))
-                    .child(label)
+                switch("set-report", tr("把听歌时长报给网易云"), Some(note.into()), on)
                     .on_click(cx.listener(|t, _, _, cx| {
                         let me = t.api.me;
                         if t.reporting() { t.report.retain(|u| *u != me) } else { t.report.push(me) }
@@ -103,7 +92,6 @@ impl Shell {
                         cx.notify()
                     })),
             )
-            .child(sub(note).max_w(px(320.)))
             .children(last)
     }
 }

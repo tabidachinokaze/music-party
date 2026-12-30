@@ -550,49 +550,17 @@ impl Shell {
         }
         cx.notify()
     }
-    pub(super) fn auto_setting(&mut self, cx: &mut Context<Self>) -> Div {
-        let label = tr("开机自动启动");
+    pub(super) fn auto_setting(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
         let note = match self.auto {
-            Auto::Elsewhere => tr("现在启动的是另一个位置的本程序，勾上就换成这个。"),
-            Auto::Blocked => tr("在系统的“启动应用”里被关掉了，勾上会重新打开。"),
+            Auto::Elsewhere => tr("现在启动的是另一个位置的本程序，打开就换成这个。"),
+            Auto::Blocked => tr("在系统的“启动应用”里被关掉了，打开会重新启用。"),
             _ => tr("登录系统后直接收在托盘，不弹出窗口。"),
         };
-        div()
-            .child(
-                div()
-                    .id("set-auto")
-                    .role(Role::CheckBox)
-                    .aria_label(label)
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .h(px(44.))
-                    .cursor_pointer()
-                    .child(check(self.auto == Auto::On))
-                    .child(label)
-                    .on_click(cx.listener(|t, _, _, cx| t.flip_auto(cx))),
-            )
-            .child(sub(note).max_w(px(320.)))
+        switch("set-auto", tr("开机自动启动"), Some(note.into()), self.auto == Auto::On).on_click(cx.listener(|t, _, _, cx| t.flip_auto(cx)))
     }
-    pub(super) fn links_setting(&mut self, cx: &mut Context<Self>) -> Div {
-        let label = tr("用本程序打开一起听邀请");
+    pub(super) fn links_setting(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
         let note = if self.links == Owner::Other { tr("现在由别的程序打开。换成本程序后，在这里关掉就会还给它。") } else { tr("在浏览器里打开朋友的邀请链接，点加入就会到这里。会先给你看是谁的房间，不会直接加入。") };
-        div()
-            .child(
-                div()
-                    .id("set-links")
-                    .role(Role::CheckBox)
-                    .aria_label(label)
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .h(px(44.))
-                    .cursor_pointer()
-                    .child(check(self.links == Owner::Us))
-                    .child(label)
-                    .on_click(cx.listener(|t, _, _, cx| t.flip_links(cx))),
-            )
-            .child(sub(note).max_w(px(320.)))
+        switch("set-links", tr("用本程序打开一起听邀请"), Some(note.into()), self.links == Owner::Us).on_click(cx.listener(|t, _, _, cx| t.flip_links(cx)))
     }
 
     // —— 退出登录 ——

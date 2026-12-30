@@ -438,13 +438,15 @@ impl Shell {
     /// 设置里的“桌面歌词”
     pub(super) fn band_setting(&self, cx: &mut Context<Self>) -> Div {
         let set = &self.band.set;
-        div().child(div().flex().flex_wrap().gap_x(px(24.)).child(txt("set-band", if set.on { tr("关闭桌面歌词") } else { tr("打开桌面歌词") }).on_click(cx.listener(|t, _, _, cx| t.flip_band(cx)))).when(set.on, |d| {
-            d.child(txt("set-band-lock", if set.lock { tr("解锁桌面歌词") } else { tr("锁定桌面歌词") }).on_click(cx.listener(|t, _, _, cx| t.lock_band(cx))))
-        }))
-        .child(div().flex().child(txt("set-band-guess", if set.guess { tr("桌面歌词没有逐字时：按句子长短估算") } else { tr("桌面歌词没有逐字时：整句变色") }).on_click(cx.listener(|t, _, _, cx| {
-            t.band.set.guess = !t.band.set.guess;
-            cx.notify()
-        }))))
+        div()
+            .child(switch("set-band", tr("桌面歌词"), None, set.on).on_click(cx.listener(|t, _, _, cx| t.flip_band(cx))))
+            .when(set.on, |d| {
+                d.child(switch("set-band-lock", tr("锁定桌面歌词"), None, set.lock).on_click(cx.listener(|t, _, _, cx| t.lock_band(cx))))
+                    .child(switch("set-band-guess", tr("没有逐字歌词时估算"), Some(tr("按句子长短估算，关掉就整句变色。").into()), set.guess).on_click(cx.listener(|t, _, _, cx| {
+                        t.band.set.guess = !t.band.set.guess;
+                        cx.notify()
+                    })))
+            })
     }
     pub(super) fn band_btn(&self, id: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
         let on = self.band.set.on;

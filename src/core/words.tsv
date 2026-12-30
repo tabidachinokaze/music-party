@@ -22,8 +22,8 @@
 解锁桌面歌词	Unlock desktop lyrics	デスクトップ歌詞のロックを解除	解鎖桌面歌詞
 打开桌面歌词	Open desktop lyrics	デスクトップ歌詞を開く	開啟桌面歌詞
 锁定桌面歌词	Lock desktop lyrics	デスクトップ歌詞をロック	鎖定桌面歌詞
-桌面歌词没有逐字时：按句子长短估算	Untimed desktop lyrics: estimate words	時間情報のない歌詞：長さで推定	桌面歌詞沒有逐字時：按句子長短估算
-桌面歌词没有逐字时：整句变色	Untimed desktop lyrics: whole lines	時間情報のない歌詞：行ごと	桌面歌詞沒有逐字時：整句變色
+没有逐字歌词时估算	Estimate untimed lyrics	時間情報のない歌詞を推定	沒有逐字歌詞時估算
+按句子长短估算，关掉就整句变色。	Estimates the current word from line length. When off, whole lines change color.	行の長さから今の文字を推定します。オフにすると行全体の色が変わります。	按句子長短估算，關掉就整句變色。
 单曲	Songs	曲	單曲
 歌手	Artists	アーティスト	歌手
 专辑	Albums	アルバム	專輯
@@ -197,8 +197,8 @@
 没能打开，系统没有允许	Couldn't turn it on. The system refused	オンにできませんでした。システムに拒否されました	沒能開啟，系統沒有允許
 没能关掉，请再试一次	Couldn't turn it off. Try again	オフにできませんでした。もう一度お試しください	沒能關掉，請再試一次
 开机自动启动	Start at sign-in	ログイン時に自動で起動	開機自動啟動
-现在启动的是另一个位置的本程序，勾上就换成这个。	Another copy of this app starts now. Tick to use this one.	今は別の場所にあるこのアプリが起動します。オンにするとこちらに替わります。	現在啟動的是另一個位置的本程式，勾上就換成這個。
-在系统的“启动应用”里被关掉了，勾上会重新打开。	Turned off in the system's startup apps. Tick to turn it back on.	システムの「スタートアップ アプリ」でオフになっています。オンにすると再び有効になります。	在系統的「啟動應用」裡被關掉了，勾上會重新開啟。
+现在启动的是另一个位置的本程序，打开就换成这个。	Another copy of this app starts now. Turn on to use this one.	今は別の場所にあるこのアプリが起動します。オンにするとこちらに替わります。	現在啟動的是另一個位置的本程式，開啟就換成這個。
+在系统的“启动应用”里被关掉了，打开会重新启用。	Turned off in the system's startup apps. Turn on to enable it again.	システムの「スタートアップ アプリ」でオフになっています。オンにすると再び有効になります。	在系統的「啟動應用」裡被關掉了，開啟會重新啟用。
 登录系统后直接收在托盘，不弹出窗口。	Starts in the tray without opening a window.	ウィンドウを開かず、トレイで起動します。	登入系統後直接收在系統匣，不彈出視窗。
 用本程序打开一起听邀请	Open Listen Together invites with this app	一緒に聴く招待をこのアプリで開く	用本程式開啟一起聽邀請
 现在由别的程序打开。换成本程序后，在这里关掉就会还给它。	Another app opens them now. If you switch to this one, turning it off here hands them back.	今は別のアプリで開きます。こちらに替えたあとでオフにすると、元のアプリに戻ります。	現在由別的程式開啟。換成本程式後，在這裡關掉就會還給它。
@@ -250,7 +250,7 @@
 ，被别的程序占用	, taken by another app	、ほかのアプリが使用中	，被別的程式佔用
 打开全局快捷键，窗口不在前面也能用	Turn on global shortcuts, which work in the background	グローバルショートカットをオンにする（ほかのアプリの使用中も有効）	開啟全域快捷鍵，視窗不在前面也能用
 快捷键	Shortcuts	ショートカット	快捷鍵
-点一下格子，再按新的组合键。按 Backspace 清空，按 Esc 不改。	Click a box, then press new keys. Backspace clears it, Esc keeps it.	枠をクリックして新しいキーを押します。Backspace で消去、Esc で変更しません。	點一下格子，再按新的組合鍵。按 Backspace 清空，按 Esc 不改。
+点一下格子，再按新的组合键，按 Esc 不改。不想要的，点格子右边的 × 清空，也可以按 Backspace。	Click a box, then press new keys. Esc keeps it. To remove one, click the × in its box or press Backspace.	枠をクリックして新しいキーを押します。Esc で変更しません。不要なものは枠の右の × か Backspace で消去します。	點一下格子，再按新的組合鍵，按 Esc 不改。不想要的，點格子右邊的 × 清空，也可以按 Backspace。
 被别的程序占用，用不了：{}。换一个键就行。	Taken by another app: {}. Pick another key.	ほかのアプリが使用中です：{}。別のキーにしてください。	被別的程式佔用，用不了：{}。換一個鍵就行。
 、	, 	、	、
 都恢复成默认的	Reset all	すべて初期設定に戻す	都恢復成預設的
@@ -461,11 +461,10 @@ PNG、JPEG 或 WebP，20 MB 以内。	PNG, JPEG or WebP, up to 20 MB.	PNG、JPEG
 音质从下一首开始生效	The new quality starts with the next song	音質は次の曲から変わります	音質從下一首開始生效
 音质	Audio quality	音質	音質
 高音质需要账号有相应权限。	Higher quality needs an eligible account.	高音質にはアカウントの権限が必要です。	高音質需要帳號有相應權限。
-歌词译文：显示	Lyrics translation: on	歌詞の翻訳：表示	歌詞譯文：顯示
-歌词译文：不显示	Lyrics translation: off	歌詞の翻訳：非表示	歌詞譯文：不顯示
-歌词罗马音：显示	Lyrics romanization: on	歌詞のローマ字：表示	歌詞羅馬音：顯示
-歌词罗马音：不显示	Lyrics romanization: off	歌詞のローマ字：非表示	歌詞羅馬音：不顯示
-切换到小窗模式	Switch to mini player	ミニプレーヤーに切り替え	切換到迷你模式
+听歌	Listening	再生	聽歌
+清空	Clear	消去	清空
+切换	Switch	切り替え	切換
+窗口和提醒	Window and alerts	ウィンドウと通知	視窗和提醒
 定时关闭	Sleep timer	スリープタイマー	定時關閉
 定时关闭：{}	Sleep timer: {}	スリープタイマー：{}	定時關閉：{}
 记住窗口的位置和大小	Remember window position and size	ウィンドウの位置とサイズを記憶	記住視窗的位置和大小

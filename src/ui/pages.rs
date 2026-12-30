@@ -689,48 +689,38 @@ impl Shell {
         }
         // 窄窗口的悬浮坞放不下音量
         let vol = (fit.w < 860.).then(|| div().mt(px(16.)).child(div().text_size(px(14.)).font_weight(FontWeight::MEDIUM).child(tr("音量"))).child(div().flex().items_center().gap(px(12.)).h(px(44.)).max_w(px(280.)).on_scroll(Self::vol_wheel(false, cx)).child(icon("vol", 20., c(RIVER))).child(div().flex_1().child(Slider::new(&self.vol).accessibility_label(tr("我的音量"))))));
-        let play = div().flex_1().min_w(px(280.)).child(hd(tr("播放##设置"))).child(div().text_size(px(14.)).font_weight(FontWeight::MEDIUM).child(tr("音质"))).child(q).child(sub(tr("高音质需要账号有相应权限。"))).children(vol).child(div().mt(px(16.)).flex().child(txt("set-tr", if self.translate { tr("歌词译文：显示") } else { tr("歌词译文：不显示") }).on_click(cx.listener(|t, _, _, cx| {
-            t.translate = !t.translate;
-            cx.notify()
-        })))).child(div().flex().child(txt("set-ro", if self.romaji { tr("歌词罗马音：显示") } else { tr("歌词罗马音：不显示") }).on_click(cx.listener(|t, _, _, cx| {
-            t.romaji = !t.romaji;
-            cx.notify()
-        })))).child(div().flex().child(txt("set-mini", tr("切换到小窗模式")).on_click(cx.listener(|t, _, _, cx| t.open_mini(cx))))).child(self.band_setting(cx)).child(div().flex().child(txt("set-sleep", self.sleep_left().map_or(tr("定时关闭").into(), |l| tf!("定时关闭：{}", l))).on_click(cx.listener(|t, _, _, cx| {
-            t.dialog = Some(Dialog::Sleep);
-            cx.notify()
-        })))).child(
-            div()
-                .id("set-tray")
-                .role(Role::CheckBox)
-                .aria_label(tr("关窗后留在托盘继续放"))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .h(px(44.))
-                .cursor_pointer()
-                .child(check(self.tray))
-                .child(tr("关窗后留在托盘继续放"))
-                .on_click(cx.listener(|t, _, _, cx| {
-                    t.tray = !t.tray;
-                    cx.notify()
-                })),
-        ).child(self.frame_setting(cx)).child(
-            div()
-                .id("set-notify")
-                .role(Role::CheckBox)
-                .aria_label(tr("有新私信或有人 @ 我时提醒"))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .h(px(44.))
-                .cursor_pointer()
-                .child(check(self.notify))
-                .child(tr("有新私信或有人 @ 我时提醒"))
-                .on_click(cx.listener(|t, _, _, cx| {
-                    t.notify = !t.notify;
-                    cx.notify()
-                })),
-        ).child(self.auto_setting(cx)).child(self.links_setting(cx)).child(self.report_setting(cx));
+        let name = |s: &'static str| div().mt(px(16.)).text_size(px(14.)).font_weight(FontWeight::MEDIUM).child(s);
+        let play = div().flex_1().min_w(px(280.)).child(hd(tr("播放##设置"))).child(div().text_size(px(14.)).font_weight(FontWeight::MEDIUM).child(tr("音质"))).child(q).child(sub(tr("高音质需要账号有相应权限。"))).children(vol)
+            .child(name(tr("歌词")))
+            .child(switch("set-tr", tr("显示译文"), None, self.translate).on_click(cx.listener(|t, _, _, cx| {
+                t.translate = !t.translate;
+                cx.notify()
+            })))
+            .child(switch("set-ro", tr("显示罗马音"), None, self.romaji).on_click(cx.listener(|t, _, _, cx| {
+                t.romaji = !t.romaji;
+                cx.notify()
+            })))
+            .child(self.band_setting(cx))
+            .child(name(tr("听歌")))
+            .child(opener("set-sleep", tr("定时关闭"), self.sleep_left().unwrap_or_else(|| tr("未设置").into())).on_click(cx.listener(|t, _, _, cx| {
+                t.dialog = Some(Dialog::Sleep);
+                cx.notify()
+            })))
+            .child(self.report_setting(cx));
+        acc = acc
+            .child(div().mt(px(20.)).child(hd(tr("窗口和提醒"))))
+            .child(opener("set-mini", tr("小窗模式"), tr("切换")).on_click(cx.listener(|t, _, _, cx| t.open_mini(cx))))
+            .child(switch("set-tray", tr("关窗后留在托盘继续放"), None, self.tray).on_click(cx.listener(|t, _, _, cx| {
+                t.tray = !t.tray;
+                cx.notify()
+            })))
+            .child(self.frame_setting(cx))
+            .child(self.auto_setting(cx))
+            .child(switch("set-notify", tr("有新私信或有人 @ 我时提醒"), None, self.notify).on_click(cx.listener(|t, _, _, cx| {
+                t.notify = !t.notify;
+                cx.notify()
+            })))
+            .child(self.links_setting(cx));
         let look = self.look_settings(cx);
         let keys = self.keys_setting(fit, cx);
         body("settings", fit, 20.)

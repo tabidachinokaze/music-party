@@ -123,12 +123,10 @@ impl Shell {
                 }))))
             }
         };
-        let label = tr("自动检查更新");
-        d.child(div().id("set-renew").role(Role::CheckBox).aria_label(label).flex().items_center().gap(px(10.)).h(px(44.)).cursor_pointer().child(check(self.renew_auto)).child(label).on_click(cx.listener(|t, _, _, cx| {
+        d.child(switch("set-renew", tr("自动检查更新"), Some(tr("只在有新版本时说一声，要不要更新由你定。").into()), self.renew_auto).on_click(cx.listener(|t, _, _, cx| {
             t.renew_auto = !t.renew_auto;
             t.save(cx);
             cx.notify()
         })))
-        .child(note(tr("只在有新版本时说一声，要不要更新由你定。").into()))
     }
 }

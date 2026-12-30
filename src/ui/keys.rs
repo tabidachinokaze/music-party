@@ -80,6 +80,14 @@ impl Shell {
             Err(e) => self.tell(e, cx),
         }
     }
+    fn wipe_key(&mut self, i: usize, all: bool, cx: &mut Context<Self>) {
+        // 清空不会和别的键冲突
+        _ = self.binds.set(i, all, None);
+        self.catching = None;
+        self.send_keys();
+        self.save(cx);
+        cx.notify()
+    }
     fn reset_keys(&mut self, cx: &mut Context<Self>) {
         self.binds = Binds::default();
         self.catching = None;
@@ -99,6 +107,8 @@ impl Shell {
         let label = if wait { tr("按下新的组合键").to_string() } else { k.as_ref().map_or(tr("未设置").into(), |k| k.show()) };
         let place = if all { tr("全局") } else { tr("窗口里") };
         cell.id((if all { "key-all" } else { "key-here" }, i))
+            .group("key")
+            .relative()
             .role(Role::Button)
             .aria_label(tf!("{}，{}：{}{}", tr(job.name), place, label, if bad { tr("，被别的程序占用") } else { "" }))
             .flex()
@@ -114,6 +124,22 @@ impl Shell {
             // 全局的没打开时淡一些，仍然可以先改好
             .when(all && !self.keys && !wait, |d| d.opacity(0.6))
             .child(label)
+            // 清空：指着这一格或正在改的时候才出现
+            .when(k.is_some(), |d| {
+                d.child(
+                    ic_of(if all { ("wipe-all", i) } else { ("wipe-here", i) }, "x", 12., tr("清空"), c(SUB))
+                        .absolute()
+                        .right(px(5.))
+                        .top(px(4.))
+                        .size(px(24.))
+                        .when(!wait, |d| d.invisible().group_hover("key", |s| s.visible()))
+                        .hover(|s| s.bg(ca(RIVER, 0.16)))
+                        .on_click(cx.listener(move |t, _, _, cx| {
+                            cx.stop_propagation();
+                            t.wipe_key(i, all, cx)
+                        })),
+                )
+            })
             .on_click(cx.listener(move |t, _, _, cx| t.catch(if wait { None } else { Some((i, all)) }, cx)))
             .when(wait, |d| {
                 d.on_mouse_down_out(cx.listener(move |t, _, _, cx| {
@@ -150,21 +176,8 @@ impl Shell {
         div()
             .flex_none()
             .child(div().flex().items_center().min_h(px(44.)).child(h2(tr("快捷键"))))
-            .child(sub(tr("点一下格子，再按新的组合键。按 Backspace 清空，按 Esc 不改。")).max_w(px(720.)))
-            .when(HOTKEYS, |d| d.child(
-                div()
-                    .id("set-keys")
-                    .role(Role::CheckBox)
-                    .aria_label(label)
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .h(px(44.))
-                    .cursor_pointer()
-                    .child(check(self.keys))
-                    .child(label)
-                    .on_click(cx.listener(|t, _, _, cx| t.set_keys(!t.keys, cx))),
-            ))
+            .child(sub(tr("点一下格子，再按新的组合键，按 Esc 不改。不想要的，点格子右边的 × 清空，也可以按 Backspace。")).max_w(px(720.)))
+            .when(HOTKEYS, |d| d.child(switch("set-keys", label, None, self.keys).on_click(cx.listener(|t, _, _, cx| t.set_keys(!t.keys, cx)))))
             .when(self.keys && !bad.is_empty(), |d| d.child(sub(tf!("被别的程序占用，用不了：{}。换一个键就行。", bad.join(tr("、")))).max_w(px(720.)).text_color(c(LOVE))))
             .child(cols)
             .when(!self.binds.0.is_empty(), |d| d.child(div().flex().child(txt("keys-reset", tr("都恢复成默认的")).on_click(cx.listener(|t, _, _, cx| t.reset_keys(cx))))))

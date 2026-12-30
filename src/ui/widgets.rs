@@ -228,6 +228,24 @@ pub fn btn(id: impl Into<ElementId>, label: impl Into<SharedString>, tone: Tone)
 pub fn check(on: bool) -> Div {
     div().size(px(22.)).flex_none().rounded(px(7.)).flex().items_center().justify_center().when_else(on, |d| d.bg(solid()).child(icon("ok", 16., wt(1.))), |d| d.border_2().border_color(ca(RIVER, 0.5)).bg(sf(0.6)))
 }
+/// 设置里的一行：左边名字和说明，右边是 `side`
+fn setting(id: impl Into<ElementId>, label: SharedString, note: Option<SharedString>, side: impl IntoElement) -> Stateful<Div> {
+    div().id(id).flex().flex_none().items_start().gap(px(16.)).max_w(px(420.)).py(px(10.)).cursor_pointer()
+        .child(div().flex_1().min_w_0().child(div().line_height(px(24.)).child(label)).children(note.map(|n| sub(n).mt(px(2.)))))
+        .child(div().flex().flex_none().items_center().h(px(24.)).child(side))
+}
+/// 开或关的设置，整行都能点
+pub fn switch(id: impl Into<ElementId>, label: impl Into<SharedString>, note: Option<SharedString>, on: bool) -> Stateful<Div> {
+    let label = label.into();
+    let knob = div().size(px(16.)).rounded_full().bg(if on { wt(1.) } else { c(SUB) });
+    let track = div().w(px(38.)).h(px(22.)).px(px(3.)).flex().items_center().rounded_full().when_else(on, |d| d.justify_end().bg(solid()), |d| d.bg(ca(RIVER, 0.16))).child(knob);
+    setting(id, label.clone(), note, track).role(Role::Switch).aria_label(label)
+}
+/// 点了会打开别的东西的设置，右边写现在是什么或要做什么
+pub fn opener(id: impl Into<ElementId>, label: impl Into<SharedString>, value: impl Into<SharedString>) -> Stateful<Div> {
+    let (label, value) = (label.into(), value.into());
+    setting(id, label.clone(), None, div().text_color(c(LINK)).font_weight(FontWeight::MEDIUM).child(value.clone())).role(Role::Button).aria_label(format!("{label}: {value}"))
+}
 pub fn txt(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     let label = label.into();
     div().id(id).role(Role::Button).aria_label(label.clone()).flex().flex_none().items_center().gap(px(4.)).h(px(44.)).text_color(c(LINK)).font_weight(FontWeight::MEDIUM).whitespace_nowrap().cursor_pointer().hover(|s| s.underline()).child(label)
