@@ -458,7 +458,8 @@ impl Shell {
         let note = if s.card.note.is_empty() { what.into() } else { format!("{what}，{}", s.card.note) };
         let hint = format!("{}{what}《{}》", if s.kind.is_none() { "播放" } else { "打开" }, s.card.name);
         let s = s.clone();
-        Self::tile(("shared", key), art, s.card.name.clone(), note, words).role(Role::Button).aria_label(hint).cursor_pointer().hover(|d| d.bg(sf(1.))).on_click(cx.listener(move |t, _, _, cx| t.open_shared(&s, cx)))
+        let (said, url) = (words.to_string(), super::copy::page_url(s.kind, s.card.id));
+        self.with_copy(Self::tile(("shared", key), art, s.card.name.clone(), note, words), move |_| super::copy::card(&said, Some(url.clone())), cx).role(Role::Button).aria_label(hint).cursor_pointer().hover(|d| d.bg(sf(1.))).on_click(cx.listener(move |t, _, _, cx| t.open_shared(&s, cx)))
     }
     /// 消息里的一张小卡：封面、标题、说明，下面接着随卡片写的话。话的左边对着封面
     pub(super) fn tile(id: impl Into<ElementId>, art: AnyElement, title: String, note: String, words: &str) -> Stateful<Div> {

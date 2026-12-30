@@ -89,7 +89,7 @@ impl Shell {
     // —— 歌词 ——
 
     /// 一句下面跟着的小字：罗马音，再是译文
-    fn under<'a>(&self, l: &'a Line) -> impl Iterator<Item = &'a str> {
+    pub(super) fn under<'a>(&self, l: &'a Line) -> impl Iterator<Item = &'a str> {
         [(self.romaji, &l.ro), (self.translate, &l.tr)].into_iter().filter(|x| x.0 && !x.1.is_empty()).map(|x| x.1.as_str())
     }
     /// 译文按钮：没有罗马音的歌点一下开或关，有的依次是译文、罗马音、都显示、都不显示
@@ -156,7 +156,7 @@ impl Shell {
         for (i, l) in self.lines.iter().enumerate().skip(see.start).take(see.len()) {
             let (on, at) = (Some(i) == cur, l.at);
             let over = if t.night { wt(1.) } else { c(LINK) };
-            out = out.child(
+            let one = self.with_copy(
                 div()
                     .id(("line", i))
                     .flex_none()
@@ -168,7 +168,10 @@ impl Shell {
                     .text_color(if on && !l.words.is_empty() { dim } else if on { ink } else { soft })
                     .child(if on && !l.words.is_empty() { sung(l, now, ink).into_any_element() } else { l.text.clone().into_any_element() })
                     .children(self.under(l).map(|x| div().text_size(px(t.tr)).font_weight(FontWeight::NORMAL).text_color(soft).child(x.to_string()))),
+                move |t| t.line_bits(i),
+                cx,
             );
+            out = out.child(one);
         }
         out
     }

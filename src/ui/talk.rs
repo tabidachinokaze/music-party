@@ -292,6 +292,8 @@ impl Shell {
                 None if !mine && mentions(&t.text, &name) => bubble(t.text.clone(), false).bg(c(LAMP)).text_color(c(LAMP_INK)),
                 None => bubble(t.text.clone(), mine),
             };
+            let words = if t.sticker.is_none() { t.text.clone() } else { String::new() };
+            let said = self.with_copy(said, move |_| super::copy::said(&words), cx);
             list = list.child(if mine {
                 item.items_end().child(said)
             } else {

@@ -1,5 +1,6 @@
 mod band;
 mod browse;
+mod copy;
 mod dms;
 mod dock;
 mod drift;

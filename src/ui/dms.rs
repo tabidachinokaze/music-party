@@ -250,7 +250,8 @@ impl Shell {
             Some(To::Web(_)) => "在浏览器里打开",
         };
         let note = if s.note.is_empty() { hint.to_string() } else { s.note.clone() };
-        let card = Self::tile(("slip", i), art, s.title.clone(), note, words);
+        let (said, url) = (words.to_string(), super::copy::slip_url(s));
+        let card = self.with_copy(Self::tile(("slip", i), art, s.title.clone(), note, words), move |_| super::copy::card(&said, url.clone()), cx);
         let Some(to) = s.to.clone() else { return card };
         let s = s.clone();
         card.role(Role::Button).aria_label(format!("{}，{hint}", s.title)).cursor_pointer().hover(|d| d.bg(sf(1.))).on_click(cx.listener(move |t, _, w, cx| match &to {
@@ -291,7 +292,10 @@ impl Shell {
                 None => None,
             };
             let by = (!m.by.is_empty()).then(|| tiny(format!("来自 {}", m.by)));
-            let item = div().flex().flex_col().gap(px(4.)).map(|d| if m.mine { d.items_end() } else { d.items_start() }).children(by).children(card).children(slip).children(media).when(alone && !m.text.is_empty(), |d| d.child(bubble(m.text.clone(), m.mine))).children(room);
+            let item = div().flex().flex_col().gap(px(4.)).map(|d| if m.mine { d.items_end() } else { d.items_start() }).children(by).children(card).children(slip).children(media).when(alone && !m.text.is_empty(), |d| d.child({
+                let words = m.text.clone();
+                self.with_copy(bubble(m.text.clone(), m.mine), move |_| super::copy::said(&words), cx)
+            })).children(room);
             list = list.child(div().flex().flex_none().flex_col().gap(px(10.)).children(time).child(item));
         }
         if self.at_dm_end() {

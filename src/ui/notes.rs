@@ -285,9 +285,11 @@ impl Shell {
         }
         // 直接回复这一层的，不必再引一遍
         let quote = m.quote.clone().filter(|_| floor == 0 || m.quote_id != floor).map(|(who, said)| div().mt(px(4.)).pl(px(10.)).border_l_2().border_color(ca(RIVER, 0.3)).text_size(px(13.)).text_color(c(SUB)).line_clamp(3).text_ellipsis().child(format!("{who}：{said}")));
-        div().flex().flex_none().items_start().gap(px(12.)).child(face).child(
+        let words = m.text.clone();
+        let row = div().flex().flex_none().items_start().gap(px(12.)).child(face).child(
             div().flex_1().min_w_0().child(div().flex().child(name)).child(div().mt(px(1.)).child(m.text.clone())).children(quote).child(foot.child(div().flex_1()).child(heart)).when(floor == 0, |d| d.children(self.floor(m, cx))),
-        )
+        );
+        self.with_copy(row, move |_| super::copy::said(&words), cx)
     }
 
     /// 展开回复的按钮和展开后的回复

@@ -452,6 +452,10 @@ impl Shell {
                     }))
                 })
                 .child(if open { story.clone() } else { brief })
+        }).map(|d| {
+            // 收着时也复制全文
+            let all = story.clone();
+            self.with_copy(d, move |_| super::copy::said(&all), cx)
         });
         if fit.phone() {
             return body("list", fit, 16.).pb(px(room_below(fit))).track_scroll(&self.list_scroll).child(back).child(
