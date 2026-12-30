@@ -171,7 +171,13 @@ fn push(msg: &Value) -> Live {
         v => v,
     };
     match ext["type"].as_i64().or_else(|| ext["type"].as_str()?.parse().ok()) {
-        Some(kind) => Live::Push(kind, open(&ext["content"])),
+        Some(kind) => {
+            #[cfg_attr(not(feature = "shot"), allow(unused_mut))]
+            let mut v = open(&ext["content"]);
+            #[cfg(feature = "shot")]
+            super::mask::json(&mut v);
+            Live::Push(kind, v)
+        }
         None => Live::Talk,
     }
 }

@@ -133,6 +133,9 @@ impl Shell {
         let dim = raw(if t.night { 0x7F9AA6 } else if look::dark() { 0x66818D } else { 0x8AA2AD });
         let out = div().flex().flex_col().w_full().h(px(h)).overflow_hidden().gap(px(t.gap)).when(t.center, |d| d.items_center().justify_center().text_center());
         if self.lines.is_empty() {
+            // 截图时有意不取歌词，不要写成没取到
+            #[cfg(feature = "shot")]
+            if crate::core::mask::on() { return out }
             return out.child(div().text_size(px(t.small + 3.)).text_color(soft).font_weight(FontWeight::MEDIUM).child(if self.now().is_some() { tr("还没有取到歌词") } else { "" }));
         }
         self.words_at.set(Some(Instant::now()));

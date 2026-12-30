@@ -7,6 +7,8 @@ pub mod keys;
 pub mod live;
 pub mod locker;
 pub mod lyric;
+#[cfg(feature = "shot")]
+pub mod mask;
 pub mod matching;
 pub mod media;
 pub mod memo;

@@ -424,6 +424,12 @@ impl Api {
             Err(N::Http(e)) => return Err(Error::Unknown(if e.is_timeout() { tr("超时").into() } else { tr("连接失败").into() })),
             Err(_) => return Err(Error::Unknown(tr("返回内容无法识别").into())),
         };
+        #[cfg(feature = "shot")]
+        let body = {
+            let mut body = body;
+            super::mask::json(&mut body);
+            body
+        };
         Self::judge(body)
     }
 
@@ -835,6 +841,11 @@ impl Api {
     }
     /// 先取带逐字时间的新接口，不成再用旧接口
     pub async fn lyric(&self, id: u64) -> Res<Vec<super::lyric::Line>> {
+        // 真实歌词有版权，不放进公开的截图
+        #[cfg(feature = "shot")]
+        if super::mask::on() && !self.offline {
+            return Ok(vec![]);
+        }
         let ask = json!({"id": id, "cp": false, "tv": 0, "lv": 0, "rv": 0, "kv": 0, "yv": 0, "ytv": 0, "yrv": 0});
         match self.call("/api/song/lyric/v1", ask).await {
             Ok(v) => {
@@ -1256,7 +1267,11 @@ impl Api {
     pub async fn talks(&self, id: &str, cursor: &str) -> Res<(Vec<Talk>, Option<String>)> {
         let page = if cursor.is_empty() { json!({"size": BATCH}).to_string() } else { page(BATCH, cursor) };
         let v = self.call(&format!("{MULTI}match/msg/history"), json!({"roomId": id, "direction": 0, "page": page})).await?;
-        Ok((room::talks(&v["data"]["records"], self.me), onward(&v["data"]["page"], cursor)))
+        #[cfg_attr(not(feature = "shot"), allow(unused_mut))]
+        let mut said = room::talks(&v["data"]["records"], self.me);
+        #[cfg(feature = "shot")]
+        super::mask::talks(&mut said);
+        Ok((said, onward(&v["data"]["page"], cursor)))
     }
     pub async fn say(&self, id: &str, chat_id: &str, msg: &str, sticker: Option<&Sticker>) -> Res<()> {
         let mut ext = json!({"bizType": "listenTogether", "ltType": "MULTI_MATCH_SONG", "roomId": id});

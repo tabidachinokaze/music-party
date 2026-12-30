@@ -438,6 +438,11 @@ impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>, cancellations: MatchCancellations) -> Self {
         let demo = cfg!(feature = "shot") && std::env::var_os("MP_DEMO").is_some();
         let accounts = if demo { vec![("a".into(), Account::new("1101".into(), "北岸".into(), Default::default())), ("b".into(), Account::new("1102".into(), "南桥".into(), Default::default()))] } else { account::list() };
+        #[cfg(feature = "shot")]
+        let accounts: Vec<_> = accounts.into_iter().map(|(s, mut a)| {
+            if !demo { a.nickname = crate::core::mask::name(&a.nickname) }
+            (s, a)
+        }).collect();
         let want = std::env::var("MP_ACCOUNT").ok();
         let mut prefs = if demo { Prefs::default() } else { memo::prefs() };
         // 界面核对可以指定语言，平时的在打开窗口前就定好了
