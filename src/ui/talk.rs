@@ -430,7 +430,7 @@ impl Shell {
                 let art = self.cov(&p.cover, &p.title, 44., 12., cx);
                 let note = if p.biz_id == playing { tf!("{}，正在放", p.artist) } else { p.artist.clone() };
                 let (key, title, whole) = (p.biz_id, p.title.clone(), p.clone());
-                // 放过的和正在放的右边不放按钮，只写点亮次数；再推一次从右键菜单走
+                // 放过的和正在放的右边不放按钮，只写点赞数；再推一次从右键菜单走
                 let act = (wait && playing != key).then(|| {
                     let q = p.clone();
                     hint(tint(num(("who-up", key), "top", p.ups, 40., tf!("顶《{}》，已有 {} 次", p.title, p.ups), c(if p.upped { 0x8A4A12 } else { INK }))), tf!("顶《{}》，已有 {} 次", p.title, p.ups)).on_click(cx.listener(move |t, _, _, cx| if q.upped { t.tell(tr("已经顶过这首了"), cx) } else { t.on_pick(Op::Up, &q, cx) }))
@@ -454,7 +454,7 @@ impl Shell {
         if m.left { note.push(tr("已离开").to_string()) }
         if m.uid == owner { note.push(tr("房主").into()) }
         note.push(if m.pushed > 0 { tf!("推了 {} 首", m.pushed) } else { tr("还没推歌").into() });
-        if m.likes > 0 { note.push(tf!("收到 {} 次点亮", m.likes)) }
+        if m.likes > 0 { note.push(tf!("{} 个赞", m.likes)) }
         note.join(tr("，"))
     }
     pub fn dm_btn(&self, id: impl Into<ElementId>, m: &Member, cx: &mut Context<Self>) -> Option<Stateful<Div>> {

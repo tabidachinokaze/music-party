@@ -104,8 +104,8 @@
 听房间的声音	Hear the room	ルームの音を聴く	聽房間的聲音
 正在播放	Now playing	再生中	正在播放
 回到现场	Back to the room	ルームの再生に戻る	回到現場
-你点亮过，共 {} 次	You lit this. {} {0|light|lights} in total	点灯済み、合計 {} 回	你點亮過，共 {} 次
-点亮这首歌，已有 {} 次	Light up this song. {} {0|light|lights} so far	この曲を点灯。現在 {} 回	點亮這首歌，已有 {} 次
+你点过赞，共 {} 个	You liked this. {} {0|like|likes} in total	いいね済み、合計 {} 件	你按過讚，共 {} 個
+给这首歌点赞，已有 {} 个	Like this song. {} {0|like|likes} so far	この曲にいいね。現在 {} 件	按讚這首歌，已有 {} 個
 请求切歌	Ask to skip	スキップを依頼	請求切歌
 我的音量	My volume	自分の音量	我的音量
 音量	Volume	音量	音量
@@ -349,8 +349,8 @@ PNG、JPEG 或 WebP，20 MB 以内。	PNG, JPEG or WebP, up to 20 MB.	PNG、JPEG
 顶《{}》，已有 {} 次	Upvote "{}", {} so far	「{}」に投票、現在 {} 票	頂《{}》，已有 {} 次
 已经顶过这首了	You already upvoted this	この曲には投票済みです	已經頂過這首了
 回到主窗口	Back to main window	メインウィンドウに戻る	回到主視窗
-你点亮过这首歌	You lit up this song	この曲を点灯済み	你點亮過這首歌
-点亮这首歌	Light up this song	この曲を点灯	點亮這首歌
+你给这首歌点过赞	You liked this song	この曲にいいね済み	你按過讚
+给这首歌点赞	Like this song	この曲にいいね	按讚這首歌
 收起音量	Hide volume	音量を閉じる	收起音量
 收起列表	Hide list	リストを閉じる	收起清單
 展开列表	Show list	リストを開く	展開清單
@@ -567,8 +567,8 @@ PNG、JPEG 或 WebP，20 MB 以内。	PNG, JPEG or WebP, up to 20 MB.	PNG、JPEG
 队列空了	The queue is empty	再生リストは空です	佇列空了
 推一首，别让房间安静下来	Recommend a song to keep the room going	曲をリクエストして、ルームを盛り上げましょう	推一首，別讓房間安靜下來
 放过的歌会留在这里	Played songs show up here	再生した曲がここに残ります	放過的歌會留在這裡
-点亮 {} 次{}	Lit up {} {0|time|times}{}	点灯 {} 回{}	點亮 {} 次{}
-，你也点亮过	, including by you	、自分も点灯済み	，你也點亮過
+{} 个赞{}	{} {0|like|likes}{}	いいね {} 件{}	{} 個讚{}
+，你也点过赞	, including yours	、自分もいいね済み	，你也按過讚
 {}《{}》	{} "{}"	{}「{}」	{}《{}》
 离开后用《{}》重新匹配，成功后自动加入新房间。如果没匹配到，也不会回到当前房间。	We'll leave and match again with "{}", then join the new room automatically. If there's no match, you won't return to this room.	退出して「{}」で改めてマッチングし、見つかれば自動で新しいルームに入ります。見つからなくても、今のルームには戻りません。	離開後用《{}》重新配對，成功後自動加入新房間。如果沒配對到，也不會回到目前房間。
 先选一首歌，离开后用它重新匹配。如果没匹配到，也不会回到当前房间。	Pick a song to match with after leaving. If there's no match, you won't return to this room.	退出後のマッチングに使う曲を選んでください。見つからなくても、今のルームには戻りません。	先選一首歌，離開後用它重新配對。如果沒配對到，也不會回到目前房間。
@@ -700,7 +700,7 @@ PNG、JPEG 或 WebP，20 MB 以内。	PNG, JPEG or WebP, up to 20 MB.	PNG、JPEG
 已在队列里	Already in the queue	すでに再生リストにあります	已在佇列裡
 已推进房间	Added to the room	ルームに追加しました	已推進房間
 顶了一下	Upvoted	投票しました	頂了一下
-点亮了这首歌	You lit up this song	この曲を点灯しました	點亮了這首歌
+已给这首歌点赞	You liked this song	この曲にいいねしました	已按讚這首歌
 已撤回	Withdrawn	取り下げました	已撤回
 已请求切歌	Asked to skip	スキップを依頼しました	已請求切歌
 一次最多推 5 首	Up to 5 songs at a time	一度にリクエストできるのは 5 曲までです	一次最多推 5 首
@@ -762,7 +762,7 @@ PNG、JPEG 或 WebP，20 MB 以内。	PNG, JPEG or WebP, up to 20 MB.	PNG、JPEG
 房主	Host	ホスト	房主
 推了 {} 首	{} {0|pick|picks}	リクエスト {} 曲	推了 {} 首
 还没推歌	No picks yet	リクエストなし	還沒推歌
-收到 {} 次点亮	lit up {} {0|time|times}	点灯 {} 回	收到 {} 次點亮
+{} 个赞	{} {0|like|likes}	いいね {} 件	{} 個讚
 给{}发私信	Message {}	{}にメッセージを送る	給{}發私訊
 最近一次没有报上去：{}	Last report failed: {}	前回は送信できませんでした：{}	最近一次沒有報上去：{}
 只对当前账号有效，听满 10 秒才报。听过的歌会进网易云的最近播放和听歌排行，也会影响推荐。	For this account only. Songs count after 10 seconds. They'll appear in your NetEase recent plays and ranking, and affect recommendations.	今のアカウントだけに適用し、10 秒以上聴いた曲を送信します。NetEase の最近再生した曲とランキングに反映され、おすすめにも影響します。	只對目前帳號有效，聽滿 10 秒才報。聽過的歌會進網易雲的最近播放和聽歌排行，也會影響推薦。

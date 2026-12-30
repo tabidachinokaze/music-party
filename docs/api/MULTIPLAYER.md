@@ -211,7 +211,7 @@
 | --- | --- |
 | 请求 | `roomId: RoomID`、`songBizId: ID` 为本次推荐 ID。 |
 | 响应 | `data.liked: bool` 为当前账号的房间点赞状态，`data.songInfo.zanCnt: int` 为该次推荐点赞数。 |
-| 约束 | 按账号、房间和推荐关联。与曲库个人喜欢分别取数。放过的推荐实测 `liked` 一律为 true，没人点亮的也是，不能当作自己点亮过。 |
+| 约束 | 按账号、房间和推荐关联。与曲库个人喜欢分别取数。放过的推荐实测 `liked` 一律为 true，没人点赞的也是，不能当作自己点过赞。 |
 | 异常 | 换曲后原推荐返回的计数仍只属于原推荐。 |
 | 关联 | [对推荐执行操作](#room-operate) · [同步房间播放进度](#heartbeat) · [读取个人喜欢的歌曲 ID](LIBRARY.md#likes) |
 | 样例键 | `recommendation` |

@@ -349,12 +349,12 @@ impl Shell {
         div().relative().flex_1().min_h_0().mx(px(-6.)).child(rows).children(self.picks_top(Book::Played, cx))
     }
 
-    /// 放过的歌被点亮几次。不能再点亮，只看，所以悬停也没有底色。
-    /// 放过以后接口总说“我点亮过”，不能信，只认这次在房间里记下的
+    /// 放过的歌有几个赞。不能再点赞，只看，所以悬停也没有底色。
+    /// 放过以后接口总说“我点过赞”，不能信，只认这次在房间里记下的
     pub(super) fn lit_mark(&self, id: impl Into<ElementId>, p: &Pick) -> Stateful<Div> {
         let mine = self.lit.contains(&p.biz_id);
-        let say = tf!("点亮 {} 次{}", p.lit, if mine { tr("，你也点亮过") } else { "" });
-        hint(num(id, "lamp", p.lit, 40., say.clone(), c(if mine { 0x8A4A12 } else { INK })).cursor_default(), say)
+        let say = tf!("{} 个赞{}", p.lit, if mine { tr("，你也点过赞") } else { "" });
+        hint(num(id, "thumb", p.lit, 40., say.clone(), c(if mine { 0x8A4A12 } else { INK })).cursor_default(), say)
     }
 
     fn people_tab(&mut self, cx: &mut Context<Self>) -> Div {

@@ -1225,7 +1225,7 @@ impl Api {
         let songs: Vec<_> = ids.iter().filter_map(|i| got.get(i).cloned()).collect();
         Ok((!songs.is_empty()).then(|| (songs, at)))
     }
-    /// 我有没有点亮过这次推荐，以及它一共被点亮几次
+    /// 我给这次推荐点过赞没有，以及它一共有几个赞
     pub async fn my_light(&self, id: &str, biz: u64) -> Res<(bool, u64)> {
         let v = self.call(&format!("{MULTI}played/song/info"), json!({"roomId": id, "songBizId": biz.to_string()})).await?;
         Ok((v["data"]["liked"].as_bool().unwrap_or(false), num(&v["data"]["songInfo"]["zanCnt"])))

@@ -2,7 +2,7 @@
 
 [English](README.en.md)
 
-第三方网易云音乐桌面播放器，重点是和朋友一起听。手机上的网易云音乐用户和你可以待在同一间房里，听同一首歌的同一秒，推歌、点亮、聊天。
+第三方网易云音乐桌面播放器，重点是和朋友一起听。手机上的网易云音乐用户和你可以待在同一间房里，听同一首歌的同一秒，推歌、点赞、聊天。
 
 [下载（Windows / Linux）](https://github.com/tabidachinokaze/music-party/releases/latest) · [本版更新](docs/RELEASE-NOTES.md) · [反馈问题](https://github.com/tabidachinokaze/music-party/issues)
 

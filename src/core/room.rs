@@ -116,7 +116,7 @@ impl Room {
             30000 => {
                 let Some(mut t) = Timeline::parse(v, now) else { return out };
                 let old = self.now.as_ref();
-                // 推送里没有点亮数，同一首沿用原来的
+                // 推送里没有点赞数，同一首沿用原来的
                 if let Some(o) = old.filter(|o| o.biz_id == t.biz_id) {
                     t.lit = o.lit
                 }
@@ -506,7 +506,7 @@ mod tests {
         let song = |biz: u64, ver: u64| json!({"roomId": "r", "playedTime": 78, "songDuration": 9000, "version": ver, "playSong": {"songId": biz + 1, "songBizId": biz}});
         let snap = json!({"roomId": "r", "multiLtRoomUserAgg": {"onlineNums": 1}, "roomPlaySongInfo": {"playedTime": 5, "songDuration": 9000, "version": 4, "playingSongZanCnt": 3, "playSong": {"songId": 11, "songBizId": 10}}});
         let mut r = Room::parse(&snap, now).unwrap();
-        // 定时重发：没有变化，点亮数保留
+        // 定时重发：没有变化，点赞数保留
         assert_eq!(r.push(30000, &song(10, 4), now), Pushed::default());
         assert_eq!(r.now.as_ref().unwrap().lit, 3);
         // 有人推歌：版本变了，歌没换

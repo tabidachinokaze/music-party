@@ -2,7 +2,7 @@
 
 [简体中文](README.md)
 
-A third-party desktop player for NetEase Cloud Music, built around listening together. You and friends on the official phone app can share a room, hear the same second of the same song, pick songs, light them up and chat.
+A third-party desktop player for NetEase Cloud Music, built around listening together. You and friends on the official phone app can share a room, hear the same second of the same song, pick songs, like them and chat.
 
 [Download (Windows / Linux)](https://github.com/tabidachinokaze/music-party/releases/latest) · [Release notes](docs/RELEASE-NOTES.md) · [Report a problem](https://github.com/tabidachinokaze/music-party/issues)
 

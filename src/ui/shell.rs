@@ -190,7 +190,7 @@ pub struct Shell {
     /// 窄屏翻到了歌词那一面
     pub flipped: bool,
     pub flip_seq: u64,
-    /// 我点亮过的推荐
+    /// 我点过赞的推荐
     pub lit: HashSet<u64>,
     /// “接下来”显示几首
     pub aside_n: usize,
@@ -2018,7 +2018,7 @@ impl Shell {
         cx.notify()
     }
 
-    /// 换了推荐时查一次我点亮过没有；查不到就当没有
+    /// 换了推荐时查一次我点过赞没有；查不到就当没有
     fn ask_lit(&self, biz: u64, cx: &mut Context<Self>) {
         let Some(id) = self.room.as_ref().map(|r| r.id.clone()).filter(|_| !self.lit.contains(&biz)) else { return };
         let (a, epoch) = (self.api.clone(), self.epoch);
@@ -2027,7 +2027,7 @@ impl Shell {
             if mine {
                 t.lit.insert(biz);
             }
-            // 推送来的新歌不带点亮数
+            // 推送来的新歌不带点赞数
             if let Some(now) = t.room.as_mut().and_then(|r| r.now.as_mut()).filter(|now| now.biz_id == biz) {
                 now.lit = now.lit.max(n)
             }
@@ -2241,7 +2241,7 @@ impl Shell {
                     let m = match op {
                         Op::Push => tr("已推进房间"),
                         Op::Up => tr("顶了一下"),
-                        Op::Light => tr("点亮了这首歌"),
+                        Op::Light => tr("已给这首歌点赞"),
                         Op::Remove => tr("已撤回"),
                         Op::Skip if m.is_empty() => tr("已请求切歌"),
                         Op::Skip => &m,
