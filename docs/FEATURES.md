@@ -605,3 +605,4 @@ b 号实测（`mp-check cloud-write`，经用户同意）：传一首自己生�
 - **切换房间**：在房间里点别的房间的邀请，先看那边还开着没有，再弹窗问。确认后再看一次才退房，接着直接加入；没能加入时停在“进朋友的房间”，可以再试。自己的播放队列不变。
 - **邀请名单**：先列最近私信过的朋友，再列关注的人，歌手和官方账号不列；往下翻接着取，搜索时会一直取到有结果或取完。备注名和昵称都能搜，已经在房间里的人不给按钮。
 - **从外面点进来的邀请**：设置里的“用本程序打开一起听邀请”默认关，打开后把 `orpheus://` 登记给当前用户（`HKCU\Software\Classes`），关掉就撤销；原来由别的程序打开的，会记下来并还回去。电脑上的邀请网页打开的是 `orpheus://` 加 Base64 的 JSON（`cmd=listentogether`、`roomId`、`inviterId`），手机用的是 `orpheus://nm/multiListenTogether/joinRoom`，两种都认。程序已经开着时由 `WM_COPYDATA` 交给那个窗口。链接谁都能递进来，所以只取房间号和邀请人，先看房间，由用户点了才加入。
+- **分享到 QQ**（`core/share.rs`）：邀请好友弹窗底部的按钮，用 `tencent://ntqq-open?subCmd=friendSelector&action=share&actionParams=` 加 URL 编码的 JSON（`sourceType=shareToQQ`，`msgItems` 放一段文字）叫出电脑版 QQ 的选人框，发给谁、发不发由用户在 QQ 里定。选人框画在 QQ 主窗口里，不是新窗口。只知道有没有交给 QQ，不知道发没发，所以成功了不提示。调起前先看 `tencent` 有没有登记，没登记时系统会弹窗让人挑程序，不会返回失败。这是 QQ 自己用的协议，腾讯没有公开承诺，QQ 9.9.36 上实测可用；老版 QQ 也登记 `tencent`，但不一定认这条链接。QQ 会不会把链接变成预览卡片不保证。`mp-check qq-share` 只叫出选人框，要在桌面会话里跑。

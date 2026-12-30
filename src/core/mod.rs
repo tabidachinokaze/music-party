@@ -15,4 +15,5 @@ pub mod notice;
 pub mod outside;
 pub mod room;
 pub mod shape;
+pub mod share;
 pub mod wall;

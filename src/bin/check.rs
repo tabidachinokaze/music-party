@@ -889,6 +889,10 @@ fn main() {
             }
             return;
         }
+        // 只叫出 QQ 的选人窗口，内容是测试文字；要在桌面会话里跑
+        if has("qq-share") {
+            return println!("交给 QQ：{}", music_party::core::share::to_qq("测试文字，不用发送，关掉就行 🎧\n第二行 a&b=1"));
+        }
         if has("follows") {
             for (n, acc) in &accounts {
                 println!("—— {n} ——");

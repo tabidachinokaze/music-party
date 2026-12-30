@@ -1,7 +1,10 @@
 //! 邀请好友：先列最近私信过的，再列关注的人。翻到底接着取，搜索时一直取到搜得到或者没有了。
 use super::widgets::px;
 use super::{ease::End, shell::*, widgets::*};
-use crate::core::model::{Chat, Friend};
+use crate::core::{
+    model::{Chat, Friend},
+    share,
+};
 use gpui_kit::{component::input::InputState, prelude::*, *};
 use std::collections::BTreeSet;
 
@@ -107,12 +110,45 @@ impl Shell {
         }))))
         .child(div().flex().child(field(&find, "找朋友").bg(ca(RIVER, 0.08))))
         .child(div().h(px(tall)).mx(px(-8.)).child(list))
-        .child(btn("copy", "复制邀请链接", Tone::Primary).on_click(cx.listener(|t, _, _, cx| {
-            if let Some(u) = t.room.as_ref().map(|r| r.invite_url(t.api.me)) {
-                cx.write_to_clipboard(ClipboardItem::new_string(u));
-                t.tell("链接已复制", cx)
+        .child(
+            div()
+                .flex()
+                .gap(px(10.))
+                .child(btn("copy", "复制邀请链接", Tone::Soft).flex_1().on_click(cx.listener(|t, _, _, cx| {
+                    let Some(u) = t.invite_link(cx) else { return };
+                    cx.write_to_clipboard(ClipboardItem::new_string(u));
+                    t.tell("链接已复制", cx)
+                })))
+                .child(btn("qq", "分享到 QQ", Tone::Primary).flex_1().on_click(cx.listener(|t, _, _, cx| t.share_qq(cx)))),
+        )
+    }
+    fn invite_link(&mut self, cx: &mut Context<Self>) -> Option<String> {
+        let u = self.room.as_ref().map(|r| r.invite_url(self.api.me));
+        if u.is_none() {
+            self.tell("当前不在房间中", cx)
+        }
+        u
+    }
+    /// 只负责叫出 QQ 的选人窗口。发没发出去这边不知道，所以成功了不提示，弹窗也留着
+    fn share_qq(&mut self, cx: &mut Context<Self>) {
+        const KEY: &str = "qq";
+        let Some(u) = self.invite_link(cx) else { return };
+        if self.api.offline {
+            return self.tell("演示数据不会打开 QQ", cx);
+        }
+        // 连点只叫一次
+        if !self.busy.insert(KEY.into()) {
+            return;
+        }
+        let nick = self.me_info.as_ref().map(|p| p.who.name.clone()).filter(|n| !n.trim().is_empty()).or_else(|| self.acc.as_ref().map(|a| a.nickname.clone())).unwrap_or_default();
+        let text = share::words(&nick, &u);
+        let job = cx.background_executor().spawn(async move { share::to_qq(&text) });
+        self.run(cx, job, |t, ok, cx| {
+            t.busy.remove(KEY);
+            if !ok {
+                t.tell("无法打开 QQ，请复制邀请链接", cx)
             }
-        })))
+        })
     }
 }
 

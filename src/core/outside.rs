@@ -84,8 +84,12 @@ fn key(scheme: &str) -> (String, String) {
 }
 const OURS: &str = "music-party.exe";
 
+/// 这种链接现在由哪条命令打开
+pub(super) fn command(scheme: &str) -> Option<String> {
+    read(ALL, &format!("{scheme}\\shell\\open\\command"), "").map(|c| c.0).filter(|c| !c.trim().is_empty())
+}
 pub fn owner() -> Owner {
-    whose(read(ALL, &format!("{SCHEME}\\shell\\open\\command"), "").as_ref().map(|c| c.0.as_str()), OURS)
+    whose(command(SCHEME).as_deref(), OURS)
 }
 /// 只登记给当前用户，不需要管理员
 pub fn claim() -> bool {
