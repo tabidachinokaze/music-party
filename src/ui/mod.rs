@@ -1,3 +1,4 @@
+mod about;
 mod band;
 mod browse;
 mod copy;

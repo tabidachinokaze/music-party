@@ -740,7 +740,7 @@ impl Shell {
             .child(keys)
             .child(div().flex_none().child(hd(tr("鼠标操作"))).child(sub(tr("在音量条上滚滚轮：调音量。自己听时双击一句歌词，从那里开始放。窄窗口点封面看歌词，再点一下翻回来。")).max_w(px(720.))).child(sub(tr("歌曲上点右键：下一首播放、加到队列、加到歌单、查看评论等。“接下来”里的歌可以拖动排序。")).max_w(px(720.))))
             .child(self.renew_setting(cx).flex_none())
-            .child(div().flex_none().child(hd(tr("说明"))).child(sub(tr("这是第三方播放器，和网易云音乐官方无关。登录信息只保存在这台电脑上。网易云提示网络有风险时，程序会先问你是否继续，每次打开只问一次；不继续就暂停所有请求 30 分钟。")).max_w(px(720.))).when(self.risk_never, |d| {
+            .child(self.about_links().flex_none().child(sub(tr("这是第三方播放器，和网易云音乐官方无关。登录信息只保存在这台电脑上。网易云提示网络有风险时，程序会先问你是否继续，每次打开只问一次；不继续就暂停所有请求 30 分钟。")).max_w(px(720.))).when(self.risk_never, |d| {
                 d.child(div().mt(px(8.)).child(sub(tr("你选过不再提示，现在遇到风险会直接继续。")))).child(div().flex().child(txt("risk-back", tr("恢复风险提示")).on_click(cx.listener(|t, _, _, cx| t.restore_risk(cx)))))
             }))
             .into_any_element()

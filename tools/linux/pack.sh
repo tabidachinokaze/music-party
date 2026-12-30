@@ -15,8 +15,8 @@ echo "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  $work/ru
 install -Dm755 "$bin" "$app/usr/bin/music-party"
 install -Dm644 assets/icon.png "$app/music-party.png"
 install -Dm644 tools/linux/music-party.desktop "$app/music-party.desktop"
-install -Dm644 LICENSE "$app/usr/share/doc/music-party/LICENSE"
-install -Dm644 THIRD_PARTY_NOTICES.md "$app/usr/share/doc/music-party/THIRD_PARTY_NOTICES.md"
+install -Dm644 LICENSE "$app/usr/share/doc/music-party/LICENSE.txt"
+install -Dm644 THIRD_PARTY_NOTICES.md "$app/usr/share/doc/music-party/THIRD_PARTY_NOTICES.txt"
 # 不是每个系统都装了的库带上；显卡、声音、X11 这些必须用系统自己的
 mkdir -p "$app/usr/lib"
 for n in libxkbcommon.so.0 libxkbcommon-x11.so.0 libxcb-xkb.so.1; do

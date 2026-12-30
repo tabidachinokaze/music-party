@@ -473,7 +473,6 @@ PNG、JPEG 或 WebP，20 MB 以内。	PNG, JPEG or WebP, up to 20 MB.	PNG、JPEG
 鼠标操作	Mouse	マウス操作	滑鼠操作
 在音量条上滚滚轮：调音量。自己听时双击一句歌词，从那里开始放。窄窗口点封面看歌词，再点一下翻回来。	Scroll over the volume bar to change volume. When solo, double-click a lyric line to play from it. In a narrow window, click the cover for lyrics and click again to go back.	音量バーの上でホイールを回すと音量を変えられます。ひとりで聴くときは、歌詞をダブルクリックするとそこから再生します。狭いウィンドウでは、ジャケットをクリックすると歌詞、もう一度で戻ります。	在音量條上轉動滾輪：調音量。自己聽時雙擊一句歌詞，從那裡開始放。窄視窗點封面看歌詞，再點一下翻回來。
 歌曲上点右键：下一首播放、加到队列、加到歌单、查看评论等。“接下来”里的歌可以拖动排序。	Right-click a song to play it next, queue it, add it to a playlist, view comments and more. Drag songs in Next to reorder them.	曲を右クリックすると、次に再生、再生リストやプレイリストへの追加、コメントの表示などができます。「次の曲」はドラッグで並べ替えられます。	歌曲上點右鍵：下一首播放、加到佇列、加到歌單、檢視評論等。「接下來」裡的歌可以拖動排序。
-说明	About	このアプリについて	說明
 这是第三方播放器，和网易云音乐官方无关。登录信息只保存在这台电脑上。网易云提示网络有风险时，程序会先问你是否继续，每次打开只问一次；不继续就暂停所有请求 30 分钟。	This is a third-party player, not affiliated with NetEase Cloud Music. Your sign-in stays on this computer. If NetEase reports a network risk, the app asks once per launch whether to continue. If you don't, all requests pause for 30 minutes.	NetEase Cloud Music とは関係のない非公式プレーヤーです。ログイン情報はこのパソコンにだけ保存します。NetEase からネットワークのリスクが通知された場合、続けるかどうかを起動ごとに一度だけ確認します。続けない場合、すべてのリクエストを 30 分間止めます。	這是第三方播放器，和網易雲音樂官方無關。登入資訊只儲存在這台電腦上。網易雲提示網路有風險時，程式會先問你是否繼續，每次開啟只問一次；不繼續就暫停所有請求 30 分鐘。
 你选过不再提示，现在遇到风险会直接继续。	You chose not to be asked again, so the app continues when there's a risk.	「今後表示しない」を選んだため、リスクがあってもそのまま続けます。	你選過不再提示，現在遇到風險會直接繼續。
 恢复风险提示	Ask me again	リスクの確認を再開する	恢復風險提示
@@ -943,3 +942,9 @@ PNG、JPEG 或 WebP，20 MB 以内。	PNG, JPEG or WebP, up to 20 MB.	PNG、JPEG
 自动检查更新	Check for updates automatically	更新を自動で確認	自動檢查更新
 只在有新版本时说一声，要不要更新由你定。	You'll get a short note when there's a new version. Updating is up to you.	新しいバージョンがあるときにお知らせします。更新するかどうかは自分で選べます。	只在有新版本時說一聲，要不要更新由你決定。
 再试一次	Try again	もう一度試す	再試一次
+关于	About	このアプリについて	關於
+项目仓库	Source code	リポジトリ	專案儲存庫
+作者	Author	作者	作者
+许可证	Licence	ライセンス	授權條款
+第三方组件	Components	使用ライブラリ	第三方元件
+开源许可	Open-source licences	オープンソースライセンス	開源授權
