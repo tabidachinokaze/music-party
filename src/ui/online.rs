@@ -52,13 +52,9 @@ impl Shell {
             t.look_online(cx)
         })
     }
-    /// 头像，在线的右下角有个绿点
-    pub(super) fn live_face(&mut self, uid: u64, url: &str, name: &str, size: f32, cx: &mut Context<Self>) -> Div {
+    /// 头像，在线的右下角有个绿点。`rim` 是头像后面的底色，绿点外面留一圈
+    pub(super) fn live_face(&mut self, uid: u64, rim: u32, url: &str, name: &str, size: f32, cx: &mut Context<Self>) -> Div {
         let on = self.is_online(uid) == Some(true);
-        self.dotted(on, PAPER, url, name, size, cx)
-    }
-    /// `rim` 是头像后面的底色，绿点外面留一圈
-    pub(super) fn dotted(&mut self, on: bool, rim: u32, url: &str, name: &str, size: f32, cx: &mut Context<Self>) -> Div {
         let face = self.face(url, name, size, cx);
         div().relative().flex_none().size(px(size)).child(face).when(on, |d| d.child(div().absolute().right(px(-1.)).bottom(px(-1.)).size(px(13.)).rounded_full().border_2().border_color(c(rim)).bg(raw(0x3FA76F))))
     }

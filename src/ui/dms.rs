@@ -220,7 +220,7 @@ impl Shell {
                 self.online.seen.push(m.uid)
             }
             let on = self.peer.as_ref().is_some_and(|p| p.uid == m.uid);
-            let face = if official { div().flex_none().child(self.face(&m.avatar, &m.who, 40., cx)) } else { self.live_face(m.uid, &m.avatar, &m.who, 40., cx) };
+            let face = if official { div().flex_none().child(self.face(&m.avatar, &m.who, 40., cx)) } else { self.live_face(m.uid, PAPER, &m.avatar, &m.who, 40., cx) };
             // 时间对着名字那行，未读对着下面那行
             let side = div()
                 .flex()
@@ -312,7 +312,7 @@ impl Shell {
                 cx.notify()
             })));
         }
-        let face = if p.official.is_some() { div().flex_none().child(self.face(&p.avatar, &p.who, 36., cx)) } else { self.live_face(p.uid, &p.avatar, &p.who, 36., cx) };
+        let face = if p.official.is_some() { div().flex_none().child(self.face(&p.avatar, &p.who, 36., cx)) } else { self.live_face(p.uid, PAPER, &p.avatar, &p.who, 36., cx) };
         let nick = if p.nick.is_empty() { p.who.clone() } else { p.nick.clone() };
         // 认证号写是哪种，朋友写在不在线，有备注名时再写原来的昵称
         let state = p.official.or_else(|| self.is_online(p.uid).map(|on| if on { tr("在线") } else { tr("不在线") })).map(String::from);
