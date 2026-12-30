@@ -155,6 +155,50 @@ pub fn merge_words(yrc: &str, ytr: &str, lrc: &str, tr: &str) -> Vec<Line> {
     lines
 }
 
+/// 一个字大约占几拍。日文里的汉字多半读两拍，拗音不单独占拍，字母几个合一拍，空格和标点不唱
+fn beats(ch: char, kana: bool) -> f32 {
+    match ch {
+        'ゃ' | 'ゅ' | 'ょ' | 'ャ' | 'ュ' | 'ョ' | 'ぁ' | 'ァ' | 'ィ' | 'ゥ' | 'ェ' | 'ォ' => 0.4,
+        '\u{4e00}'..='\u{9fff}' if kana => 1.8,
+        c if c.is_ascii_alphanumeric() => 0.35,
+        c if c.is_alphanumeric() => 1.,
+        _ => 0.,
+    }
+}
+/// 没有逐字时间的歌，按句子长短估算每个字什么时候唱。和 `lines` 一一对应，不适合估的是空的。
+/// 是猜的，拖长音和停顿对不上
+pub fn guess(lines: &[Line]) -> Vec<Vec<Word>> {
+    // 本来就有的不猜；作词、作曲这些也不猜
+    if lines.iter().any(|l| !l.words.is_empty()) { return vec![vec![]; lines.len()] }
+    let load: Vec<f32> = lines.iter().map(|l| {
+        let kana = l.text.chars().any(|c| ('\u{3040}'..='\u{30ff}').contains(&c));
+        if l.text.contains([':', '：']) { 0. } else { l.text.chars().map(|c| beats(c, kana)).sum() }
+    }).collect();
+    let gap = |i: usize| lines[i + 1..].iter().map(|l| l.at).find(|at| *at > lines[i].at).map(|at| (at - lines[i].at) as f32);
+    // 这首歌平常唱多快：一拍几毫秒，取中间那个
+    let mut pace: Vec<f32> = (0..lines.len()).filter(|i| load[*i] > 0.).filter_map(|i| Some(gap(i)? / load[i])).collect();
+    pace.sort_by(f32::total_cmp);
+    let pace = pace.get(pace.len() / 2).copied().unwrap_or(300.).clamp(100., 700.);
+    (0..lines.len()).map(|i| {
+        if load[i] <= 0. { return vec![] }
+        // 句尾留一点喘气；后面是间奏的，不跟着拖长
+        let long = (gap(i).unwrap_or(f32::MAX) * 0.94).min(load[i] * pace * 1.3);
+        let (l, mut out, mut done) = (&lines[i], Vec::<Word>::new(), 0.);
+        let kana = l.text.chars().any(|c| ('\u{3040}'..='\u{30ff}').contains(&c));
+        let when = |b: f32| l.at + (b / load[i] * long) as u64;
+        for (k, ch) in l.text.char_indices() {
+            let (n, end) = (beats(ch, kana), k + ch.len_utf8());
+            // 不唱的跟着前一个字走
+            match out.last_mut().filter(|_| n == 0.) {
+                Some(w) => w.part.end = end,
+                None => out.push(Word { part: k..end, at: when(done), end: when(done + n) }),
+            }
+            done += n
+        }
+        out
+    }).collect()
+}
+
 /// 当前行；还没唱到第一句时为 None
 pub fn current(lines: &[Line], ms: u64) -> Option<usize> {
     lines.partition_point(|l| l.at <= ms).checked_sub(1)
@@ -192,6 +236,24 @@ mod tests {
         assert_eq!((l[0].ro.as_str(), l[1].ro.as_str()), ("ki mi ga su ki", ""));
         romaji(&mut l, "[1000,500](1000,200,0)a(1200,300,0)b", "[00:01]x");
         assert_eq!(l[0].ro, "ab");
+    }
+    #[test]
+    fn guesses_only_when_there_is_nothing_better() {
+        let l = merge("[00:00]作词：某人\n[00:01]一二三四\n[00:02]五六七八\n[00:03]九 十!\n[00:30]light\n[00:31]終わる\n[00:33]一二三四\n[00:34]一二三四\n[00:35]完", "");
+        let g = guess(&l);
+        assert_eq!(g.len(), l.len());
+        assert!(g[0].is_empty());
+        // 平常一拍 250 毫秒，四个字占满一句，句尾留一点
+        assert_eq!((g[1].len(), g[1][0].at, g[1][3].end), (4, 1000, 1940));
+        // 后面隔了 27 秒，不跟着拖长；空格和标点跟着前一个字
+        assert_eq!(g[3].iter().map(|w| w.part.clone()).collect::<Vec<_>>(), [0..4, 4..8]);
+        assert!(g[3][1].end < 4000);
+        // 汉字比假名久，接得上、不倒退
+        let w = &g[5];
+        assert!(w[0].end - w[0].at > w[1].end - w[1].at);
+        assert!(g.iter().flatten().all(|w| w.at <= w.end) && g.iter().all(|l| l.windows(2).all(|w| w[0].end == w[1].at)));
+        assert!(guess(&merge_words(YRC, "", "", "")).iter().all(Vec::is_empty));
+        assert!(guess(&[]).is_empty());
     }
     #[test]
     fn sung_moves_through_a_line() {

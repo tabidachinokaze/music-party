@@ -1,7 +1,7 @@
 //! 桌面歌词：没有底的两行字，浮在别的窗口上面。鼠标移上来才出现按钮；锁上以后鼠标直接点到下面的东西。
 use super::widgets::px;
 use super::{ease::sung, look, shell::*, widgets::*};
-use crate::core::{desk, lyric::Line, memo};
+use crate::core::{desk, lyric::{self, Line, Word}, memo};
 use gpui_kit::{prelude::*, *};
 use std::time::{Duration, Instant};
 
@@ -96,6 +96,8 @@ enum Face {
 pub struct Held {
     pub set: memo::Band,
     glide: Glide,
+    /// 估算的逐字时间，和是哪首歌、几句的
+    guess: ((u64, usize), Vec<Vec<Word>>),
     hwnd: Option<isize>,
     fade: Fade,
     /// 锁着，鼠标正停在解锁按钮上
@@ -108,6 +110,10 @@ pub struct Held {
 impl Held {
     pub fn new(set: memo::Band) -> Self {
         Self { set, ..Default::default() }
+    }
+    /// 演示时改了歌词，重新估
+    pub fn forget(&mut self) {
+        self.guess = Default::default()
     }
     fn size(&self) -> f32 {
         SIZES[(self.set.size as usize).min(SIZES.len() - 1)]
@@ -208,7 +214,8 @@ impl Render for Band {
         let (win, now) = (hwnd(window), Instant::now());
         self.shell.update(cx, |t, cx| {
             t.band.hwnd = win;
-            let singing = t.moving();
+            t.guess_words();
+            let singing = t.band_moving();
             if singing || t.band.fade.busy(now) { window.request_animation_frame() }
             let told = t.heard_at();
             let ms = t.band.glide.at(told, singing, now);
@@ -320,9 +327,26 @@ impl Shell {
     }
     /// 有字正在唱时只重画歌词，主界面不用跟着动
     pub(super) fn stir_band(&self, cx: &mut Context<Self>) {
-        if let Some((_, b)) = self.band.win.as_ref().filter(|_| self.moving()) {
+        if let Some((_, b)) = self.band.win.as_ref().filter(|_| self.band_moving()) {
             b.update(cx, |_, cx| cx.notify())
         }
+    }
+
+    /// 换了歌词才重新估
+    fn guess_words(&mut self) {
+        let key = (self.lines_for, self.lines.len());
+        if self.band.guess.0 != key { self.band.guess = (key, lyric::guess(&self.lines)) }
+    }
+    /// 桌面歌词眼前这句，没有逐字时间的补上估算的
+    fn band_line(&self, i: usize) -> Line {
+        let mut l = self.lines[i].clone();
+        if self.band.set.guess && l.words.is_empty() && self.band.guess.0 == (self.lines_for, self.lines.len()) {
+            l.words = self.band.guess.1.get(i).cloned().unwrap_or_default()
+        }
+        l
+    }
+    fn band_moving(&self) -> bool {
+        (self.playing || self.mode == Mode::Room) && self.line().is_some_and(|i| self.band_line(i).moving(self.heard_at()))
     }
 
     /// 看鼠标在不在歌词上，锁着时还要看是不是停在解锁按钮上
@@ -346,7 +370,7 @@ impl Shell {
         let big = self.band.size();
         let (sang, rest, _) = TINTS[set.tint as usize % TINTS.len()];
         let at = self.line();
-        let line = at.map(|i| self.lines[i].clone()).filter(|l| !l.text.trim().is_empty());
+        let line = at.map(|i| self.band_line(i)).filter(|l| !l.text.trim().is_empty());
         let next = self.lines.iter().skip(at.map_or(0, |i| i + 1)).find(|l| !l.text.trim().is_empty()).map(|l| l.text.clone());
         let (main, low) = match (&line, self.now()) {
             (Some(l), _) => (l.text.clone(), if self.translate && !l.tr.is_empty() { l.tr.clone() } else if self.romaji && !l.ro.is_empty() { l.ro.clone() } else { next.unwrap_or_default() }),
@@ -416,6 +440,10 @@ impl Shell {
         div().child(div().flex().flex_wrap().gap_x(px(24.)).child(txt("set-band", if set.on { "关闭桌面歌词" } else { "打开桌面歌词" }).on_click(cx.listener(|t, _, _, cx| t.flip_band(cx)))).when(set.on, |d| {
             d.child(txt("set-band-lock", if set.lock { "解锁桌面歌词" } else { "锁定桌面歌词" }).on_click(cx.listener(|t, _, _, cx| t.lock_band(cx))))
         }))
+        .child(div().flex().child(txt("set-band-guess", if set.guess { "桌面歌词没有逐字时：按句子长短估算" } else { "桌面歌词没有逐字时：整句变色" }).on_click(cx.listener(|t, _, _, cx| {
+            t.band.set.guess = !t.band.set.guess;
+            cx.notify()
+        }))))
     }
     pub(super) fn band_btn(&self, id: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
         let on = self.band.set.on;

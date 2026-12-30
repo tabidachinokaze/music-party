@@ -58,10 +58,12 @@ pub struct Band {
     pub at: Option<[i32; 2]>,
     pub size: u8,
     pub tint: u8,
+    /// 没有逐字时间的歌按句子长短估算
+    pub guess: bool,
 }
 impl Default for Band {
     fn default() -> Self {
-        Self { on: false, lock: false, at: None, size: 2, tint: 0 }
+        Self { on: false, lock: false, at: None, size: 2, tint: 0, guess: true }
     }
 }
 

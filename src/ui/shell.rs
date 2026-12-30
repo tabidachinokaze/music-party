@@ -342,7 +342,7 @@ pub struct Shell {
     /// 这条推荐快放完时已核对过待播
     checked_for: u64,
     pub lines: Vec<Line>,
-    lines_for: u64,
+    pub(super) lines_for: u64,
     pub similar: Vec<Song>,
     pub(super) extra_for: u64,
     pub translate: bool,
@@ -749,6 +749,16 @@ impl Shell {
                                     l.words = vec![lyric::Word { part: 0..half, at: 0, end: 1 }, lyric::Word { part: half..l.text.len(), at: u64::MAX - 1, end: u64::MAX }]
                                 }
                                 cx.notify()
+                            });
+                        })
+                        .detach(),
+                        // 去掉逐字时间，看估算的
+                        "no-words" => cx.spawn(async move |this, cx| {
+                            cx.background_executor().timer(Duration::from_millis(600)).await;
+                            let _ = this.update(cx, |t, _| {
+                                t.lines.iter_mut().for_each(|l| l.words.clear());
+                                t.lines.retain(|l| !l.text.is_empty());
+                                t.band.forget()
                             });
                         })
                         .detach(),
