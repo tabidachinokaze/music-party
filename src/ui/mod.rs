@@ -1,3 +1,4 @@
+mod band;
 mod browse;
 mod dock;
 mod drift;

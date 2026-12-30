@@ -2,6 +2,7 @@ pub mod account;
 pub mod api;
 pub mod audio;
 pub mod desk;
+pub mod keys;
 pub mod live;
 pub mod locker;
 pub mod lyric;

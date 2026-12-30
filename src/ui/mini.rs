@@ -98,6 +98,18 @@ fn settle(at: [f32; 2], zoom: u32, list: Option<bool>, window: &Window, cx: &mut
     cx.spawn(async move |_| desk::bare(win, whole.into())).detach()
 }
 
+/// 最外层默认刷一层白，去掉它，圆角外面和空白处才是透的
+pub(super) fn see_through(win: &AnyWindowHandle, cx: &mut App) {
+    if let Some(root) = win.downcast::<base::Root>() {
+        cx.defer(move |cx| {
+            let _ = root.update(cx, |r, _, cx| {
+                r.style().background = Some(transparent_black().into());
+                cx.notify()
+            });
+        })
+    }
+}
+
 impl Mini {
     fn new(shell: Entity<Shell>, zoom: u32, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&shell, |_, _, cx| cx.notify()).detach();
@@ -170,15 +182,7 @@ impl Shell {
                 t.mini.busy = false;
                 match got {
                     Ok(win) => {
-                        // 最外层默认刷一层白，圆角外面会露出来
-                        if let Some(root) = win.0.downcast::<base::Root>() {
-                            cx.defer(move |cx| {
-                                let _ = root.update(cx, |r, _, cx| {
-                                    r.style().background = Some(transparent_black().into());
-                                    cx.notify()
-                                });
-                            })
-                        }
+                        see_through(&win.0, cx);
                         t.mini.win = Some(win);
                         // 还没建好就又切回去了
                         if t.mini.on { t.step_aside(cx) } else { t.shut_mini(cx) }

@@ -19,15 +19,26 @@ pub fn zoom() -> f32 {
 }
 pub const ZOOMS: [u32; 6] = [80, 90, 100, 110, 125, 150];
 
-/// 实际倍数：窗口放不下最小版面（360×600）时自动收小
+/// 标题栏多高。它没有自己的底，页面背景一直铺到窗口顶上
+pub const BAR: f32 = 36.;
+/// 页面顶上本来就有留白，和标题栏叠掉一截；页面实际往下让了这么多
+pub const TOP: f32 = 20.;
+
+/// 实际倍数：窗口放不下最小版面（360×600，另加标题栏）时自动收小
 fn fits(want: u32, w: f32, h: f32) -> f32 {
-    (want as f32 / 100.).min(w / 360.).min(h / 600.).max(0.5)
+    (want as f32 / 100.).min(w / 360.).min(h / (600. + TOP)).max(0.5)
 }
 
 /// 两个窗口各用各的倍数，都在自己画之前定
 pub(super) fn zoom_to(z: f32, window: &mut Window) {
     ZOOM.store((z * 1000.).round() as u32, Relaxed);
     window.set_rem_size(gpui_kit::px(16. * z))
+}
+
+/// 程序图标
+pub fn mark() -> Arc<Image> {
+    static PIC: std::sync::LazyLock<Arc<Image>> = std::sync::LazyLock::new(|| Arc::new(Image::from_bytes(ImageFormat::Png, include_bytes!("../../assets/icon.png").to_vec())));
+    PIC.clone()
 }
 
 /// 自定义背景
@@ -44,7 +55,7 @@ impl Wall {
     }
 }
 
-/// 标题栏跟着变色；界面库只看系统设置
+/// 窗口边框跟着变色；界面库只看系统设置
 fn title_bar(window: &Window, dark: bool) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     #[link(name = "dwmapi")]
@@ -78,6 +89,38 @@ pub fn paint_kit(dark: bool, cx: &mut App) {
             t.tokens.popover = c(0xF7FBFC).into();
         }
     });
+}
+
+/// 标题栏：空白处拖动窗口、双击最大化；右边三个按钮交给系统处理，悬停最大化时能出贴靠布局
+pub(super) fn bar(deep: bool, window: &Window) -> Div {
+    let ink = if deep { wt(0.92) } else { c(INK) };
+    let key = |id: &'static str, name: &str, label: &'static str, area: WindowControlArea| {
+        let shut = area == WindowControlArea::Close;
+        // 能点的地方连成一片，关闭一直到窗口最角上；圆底只在悬停时出现
+        div().id(id).group(id).role(Role::Button).aria_label(label).occlude().flex().flex_none().items_center().justify_center().w(px(if shut { 48. } else { 42. })).when(shut, |d| d.pr(px(6.))).h(px(BAR)).window_control_area(area).on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default()).child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(30.))
+                .rounded_full()
+                .group_hover(id, move |s| if shut { s.bg(raw(0xC24A38)) } else if deep { s.bg(wt(0.16)) } else { s.bg(ca(RIVER, 0.16)) })
+                .child(icon(name, 16., ink)),
+        )
+    };
+    let big = window.is_maximized();
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .h(px(BAR))
+        .flex()
+        .justify_end()
+        .window_control_area(WindowControlArea::Drag)
+        .child(key("win-min", "win-min", "最小化", WindowControlArea::Min))
+        .child(key("win-max", if big { "win-back" } else { "win-max" }, if big { "还原" } else { "最大化" }, WindowControlArea::Max))
+        .child(key("win-x", "win-x", "关闭", WindowControlArea::Close))
 }
 
 impl Shell {
@@ -250,9 +293,9 @@ mod tests {
 
     #[test]
     fn zoom_never_breaks_the_smallest_layout() {
-        assert_eq!(fits(150, 1360., 860.), 860. / 600.);
+        assert_eq!(fits(150, 1360., 860.), 860. / 620.);
         assert_eq!(fits(150, 1360., 1000.), 1.5);
-        assert_eq!(fits(150, 360., 600.), 1.);
+        assert_eq!(fits(150, 360., 620.), 1.);
         assert_eq!(fits(80, 1360., 860.), 0.8);
     }
 }

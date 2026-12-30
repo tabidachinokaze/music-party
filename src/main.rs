@@ -17,8 +17,8 @@ fn main() {
         let opened = gpui_kit::open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(360.), px(600.))),
-                titlebar: Some(TitlebarOptions { title: Some("一起听".into()), ..Default::default() }),
+                window_min_size: Some(size(px(360.), px(600. + music_party::ui::look::TOP))),
+                titlebar: Some(TitlebarOptions { title: Some("一起听".into()), appears_transparent: true, ..Default::default() }),
                 ..Default::default()
             },
             cx,

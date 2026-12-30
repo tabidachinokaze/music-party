@@ -7,21 +7,7 @@ use crate::core::{
 };
 use gpui_kit::component::input::InputState;
 use gpui_kit::{prelude::*, *};
-use std::{sync::Arc, time::Duration};
-
-#[cfg(windows)]
-fn space_down() -> bool {
-    #[link(name = "user32")]
-    unsafe extern "system" {
-        fn GetAsyncKeyState(key: i32) -> i16;
-    }
-    // 最高位表示现在按着；0x20 是空格
-    unsafe { GetAsyncKeyState(0x20) < 0 }
-}
-#[cfg(not(windows))]
-fn space_down() -> bool {
-    false
-}
+use std::sync::Arc;
 
 // —— 队列。`idx` 是正在放的位置，`ups` 是紧跟其后、指定要先放的几首 ——
 
@@ -279,7 +265,7 @@ impl Shell {
 
     // —— 快捷键 ——
 
-    fn typing(&self, window: &Window, cx: &App) -> bool {
+    pub(super) fn typing(&self, window: &Window, cx: &App) -> bool {
         let all: [&Entity<InputState>; 9] = [&self.note_in, &self.kw, &self.say, &self.dm, &self.pick, &self.link, &self.seed_in, &self.add_in, &self.name_in];
         all.iter().any(|i| i.read(cx).focus_handle(cx).is_focused(window)) || self.about_in.read(cx).focus_handle(cx).is_focused(window)
     }
@@ -293,59 +279,6 @@ impl Shell {
     pub(super) fn on_release(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if window.focused(cx).is_some() && !self.typing(window, cx) {
             window.blur(cx)
-        }
-    }
-    pub(super) fn play_key(&mut self, e: &KeystrokeEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let k = &e.keystroke;
-        let key = k.key.as_str();
-        let m = k.modifiers;
-        if self.page == Page::Login {
-            return;
-        }
-        if m.control && !m.alt && !m.shift && key == "f" && self.dialog.is_none() {
-            self.menu = None;
-            self.go(Page::Search, cx);
-            return self.kw.update(cx, |s, cx| s.focus(window, cx));
-        }
-        if m.control || m.alt || m.shift || m.platform || e.action.is_some() || self.typing(window, cx) {
-            return;
-        }
-        if key == "escape" && (self.menu.is_some() || self.drawer || self.note_of.is_some() || self.dialog.is_some()) {
-            return self.side_back(window, cx);
-        }
-        if self.menu.is_some() || self.dialog.is_some() {
-            return;
-        }
-        match key {
-            // 按住不放会连续触发，松开之前只认第一下
-            "space" if self.space_held => {}
-            "space" => {
-                self.space_held = true;
-                cx.spawn(async move |this, cx| {
-                    loop {
-                        cx.background_executor().timer(Duration::from_millis(30)).await;
-                        if !space_down() {
-                            return this.update(cx, |t, _| t.space_held = false).ok();
-                        }
-                    }
-                })
-                .detach();
-                self.toggle(cx)
-            }
-            "left" | "right" if self.now().is_none() => {}
-            "left" | "right" if self.mode == Mode::Room => self.tell("房间的进度大家共用，不能快进或后退", cx),
-            "left" => self.jump(self.position().saturating_sub(5000), cx),
-            "right" => {
-                let end = self.now().map_or(0, |s| s.ms).saturating_sub(1000);
-                let at = self.position();
-                self.jump((at + 5000).min(end).max(at), cx)
-            }
-            "up" | "down" => {
-                let v = self.vol.read(cx).value().start() + if key == "up" { 5. } else { -5. };
-                let v = self.set_volume(v, window, cx);
-                self.tell(format!("音量 {v:.0}%"), cx)
-            }
-            _ => {}
         }
     }
 }

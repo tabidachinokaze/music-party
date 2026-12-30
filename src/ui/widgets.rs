@@ -73,6 +73,7 @@ pub fn wt(a: f32) -> Hsla {
 #[derive(Clone, Copy)]
 pub struct Fit {
     pub w: f32,
+    /// 页面能用的高度，已经去掉标题栏多占的
     pub h: f32,
     pub pad: f32,
     pub inner: f32,
@@ -82,7 +83,7 @@ pub struct Fit {
 impl Fit {
     pub fn new(w: &Window) -> Self {
         let s = w.viewport_size();
-        let (w, h) = (f32::from(s.width) / zoom(), f32::from(s.height) / zoom());
+        let (w, h) = (f32::from(s.width) / zoom(), f32::from(s.height) / zoom() - super::look::TOP);
         let g = if w < 640. { 18. } else if w < 960. { 32. } else { 48. };
         let pad = ((w - 1320.) / 2.).max(g);
         Self { w, h, pad, inner: w - pad * 2., side: false }

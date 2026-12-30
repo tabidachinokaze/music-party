@@ -50,7 +50,10 @@ impl Render for Shell {
             Some(w) => root.child(w),
             None => root.child(if deep { self.paper(0x123243, [0x235468, 0x173D50, 0x7A6450]) } else { self.paper(if night { NIGHT } else { PAPER }, tints) }),
         };
-        root = root.child(self.side_keys(cx)).child(div().id("page").absolute().inset_0().child(page)).children(self.floats(fit, cx));
+        root = root.child(self.side_keys(cx)).child(
+            // 滚动的内容到标题栏下边为止，不会钻到窗口按钮底下
+            div().id("page").absolute().left_0().right_0().bottom_0().top(px(look::BAR)).overflow_hidden().child(div().absolute().left_0().right_0().bottom_0().top(px(look::TOP - look::BAR)).child(page)),
+        ).children(self.floats(fit, cx));
         if self.page != Page::Login {
             root = root.child(match (&self.ask, self.sel.is_some() && self.on_songs()) {
                 (Some((songs, at, _)), _) => self.ask_bar(songs.get(*at).map_or(String::new(), |s| s.name.clone()), fit, cx),
@@ -77,6 +80,8 @@ impl Render for Shell {
         if let Some(d) = self.dialog {
             root = root.child(self.dialog(d, fit, cx))
         }
+        // 遮罩盖着时窗口也要能拖、能关
+        root = root.child(look::bar(deep, window));
         if let Some((msg, _)) = &self.toast {
             root = root.child(
                 div().absolute().left_0().right_0().bottom(px(if fit.phone() { 140. } else { 104. })).flex().justify_center().px(px(18.)).child(
@@ -536,6 +541,8 @@ impl Shell {
             })) })
             .child(tint(ic("p-full", "full", "全屏歌词", c(INK))).on_click(cx.listener(|t, _, _, cx| t.go(Page::Lyrics, cx))))
             .child(tint(ic("p-mini", "mini", "小窗模式", c(INK))).on_click(cx.listener(|t, _, _, cx| t.open_mini(cx))))
+            // 中等宽度这一排还有“接下来”那三个，放不下第八个
+            .when(!fit.two(), |d| d.child(self.band_btn("p-band", cx)))
             .child(self.trans_btn("trans", cx))
             .child(self.sleep_btn("p-sleep", cx));
         if fit.two() {
@@ -743,7 +750,7 @@ impl Shell {
         })))).child(div().flex().child(txt("set-ro", if self.romaji { "歌词罗马音：显示" } else { "歌词罗马音：不显示" }).on_click(cx.listener(|t, _, _, cx| {
             t.romaji = !t.romaji;
             cx.notify()
-        })))).child(div().flex().child(txt("set-mini", "切换到小窗模式").on_click(cx.listener(|t, _, _, cx| t.open_mini(cx))))).child(div().flex().child(txt("set-sleep", self.sleep_left().map_or("定时关闭".into(), |l| format!("定时关闭：{l}"))).on_click(cx.listener(|t, _, _, cx| {
+        })))).child(div().flex().child(txt("set-mini", "切换到小窗模式").on_click(cx.listener(|t, _, _, cx| t.open_mini(cx))))).child(self.band_setting(cx)).child(div().flex().child(txt("set-sleep", self.sleep_left().map_or("定时关闭".into(), |l| format!("定时关闭：{l}"))).on_click(cx.listener(|t, _, _, cx| {
             t.dialog = Some(Dialog::Sleep);
             cx.notify()
         })))).child(
@@ -778,13 +785,15 @@ impl Shell {
                     t.notify = !t.notify;
                     cx.notify()
                 })),
-        ).child(self.keys_setting(cx)).child(self.report_setting(cx));
+        ).child(self.report_setting(cx));
         let look = self.look_settings(cx);
+        let keys = self.keys_setting(fit, cx);
         body("settings", fit, 20.)
             .child(self.back_link(cx))
             .child(top().child(h1("设置")))
             .child(div().flex().flex_none().flex_wrap().gap_x(px(72.)).gap_y(px(28.)).child(acc).child(play).child(look))
-            .child(div().flex_none().child(hd("快捷操作")).child(sub("空格：播放或暂停。左右方向键：后退、快进 5 秒。上下方向键，或在音量条上滚滚轮：调音量。Ctrl F：搜索。自己听时双击一句歌词，从那里开始放。窄窗口点封面看歌词，再点一下翻回来。").max_w(px(720.))).child(sub("歌曲上点右键：下一首播放、加到队列、加到歌单、查看评论等。“接下来”里的歌可以拖动排序。").max_w(px(720.))))
+            .child(keys)
+            .child(div().flex_none().child(hd("鼠标操作")).child(sub("在音量条上滚滚轮：调音量。自己听时双击一句歌词，从那里开始放。窄窗口点封面看歌词，再点一下翻回来。").max_w(px(720.))).child(sub("歌曲上点右键：下一首播放、加到队列、加到歌单、查看评论等。“接下来”里的歌可以拖动排序。").max_w(px(720.))))
             .child(div().flex_none().child(hd("说明")).child(sub("这是第三方播放器，和网易云音乐官方无关。登录信息只保存在这台电脑上。网易云提示网络有风险时，程序会先问你是否继续，每次打开只问一次；不继续就暂停所有请求 30 分钟。").max_w(px(720.))).when(self.risk_never, |d| {
                 d.child(div().mt(px(8.)).child(sub("你选过不再提示，现在遇到风险会直接继续。"))).child(div().flex().child(txt("risk-back", "恢复风险提示").on_click(cx.listener(|t, _, _, cx| t.restore_risk(cx)))))
             }))
@@ -798,7 +807,7 @@ impl Shell {
             .items_start()
             .gap(px(12.))
             .max_w(px(400f32.min(fit.inner)))
-            .child(div().relative().size(px(52.)).child(ring(0.74, 5., ca(RIVER, 0.), c(RIVER))).child(div().absolute().left(px(17.)).top(px(17.)).size(px(18.)).rounded_full().bg(c(LAMP))))
+            .child(img(look::mark()).size(px(56.)).ml(px(-1.7)))
             .child(div().text_size(px(30.)).line_height(relative(1.35)).font_weight(FontWeight::BOLD).child("进来坐，歌已经开始了"))
             .child(div().text_color(c(SUB)).child("用网易云音乐 App 扫码，就能带着你的歌单和好友一起过来。"))
             .child(div().text_size(px(12.)).text_color(c(SUB)).child(div().child("这是第三方播放器，和网易云音乐官方无关。")).child(div().child("登录信息只保存在这台电脑上。")))

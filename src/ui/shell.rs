@@ -196,7 +196,10 @@ pub struct Shell {
     pub(super) sleep_whole: bool,
     /// 全局快捷键开着；哪几个没注册上
     pub(super) keys: bool,
-    pub(super) keys_bad: u8,
+    pub(super) keys_bad: u16,
+    pub(super) binds: crate::core::keys::Binds,
+    /// 正在等新的组合键：第几件事、是不是全局的
+    pub(super) catching: Option<(usize, bool)>,
     pub(super) square: super::square::Square,
     pub(super) cloud: super::locker::Cloud,
     pub(super) trace: super::steps::Trace,
@@ -223,7 +226,7 @@ pub struct Shell {
     pub ups: usize,
     pub menu: Option<Menu>,
     /// 空格还没松开
-    pub space_held: bool,
+    pub key_held: bool,
     pub heard: Vec<memo::Heard>,
     /// 已记进最近播放的那一次播放
     pub heard_for: u64,
@@ -269,7 +272,7 @@ pub struct Shell {
     pub wall_blur: u8,
     pub wall_veil: u8,
     /// 窗口在前台
-    active: bool,
+    pub(super) active: bool,
     told_at: Option<Go>,
     /// 私信通知；在不在线决定定时查询的快慢
     pub(super) notice: Option<Task<()>>,
@@ -345,6 +348,7 @@ pub struct Shell {
     /// 关窗后留在托盘继续放
     pub tray: bool,
     pub(super) mini: super::mini::Held,
+    pub(super) band: super::band::Held,
     /// 主窗口句柄
     home: isize,
     pub(super) desk: Option<Desk>,
@@ -382,7 +386,7 @@ pub struct Shell {
 pub const LEVELS: [&str; 3] = ["standard", "exhigh", "lossless"];
 
 /// 截图核对或自动检查时不出声、不写入
-fn quiet() -> bool {
+pub(super) fn quiet() -> bool {
     std::env::var_os("MP_SILENT").is_some()
 }
 
@@ -542,6 +546,8 @@ impl Shell {
             sleep_whole: false,
             keys: prefs.keys,
             keys_bad: 0,
+            binds: crate::core::keys::Binds(prefs.binds.clone()),
+            catching: None,
             square: Default::default(),
             cloud: Default::default(),
             trace: Default::default(),
@@ -560,7 +566,7 @@ impl Shell {
             wiped: None,
             ups: 0,
             menu: None,
-            space_held: false,
+            key_held: false,
             heard: vec![],
             heard_for: 0,
             peek: None,
@@ -654,6 +660,7 @@ impl Shell {
             resume_at: 0,
             tray: prefs.tray,
             mini: super::mini::Held::new(prefs.mini_at),
+            band: super::band::Held::new(prefs.band.clone()),
             home: hwnd(window).unwrap_or(0),
             desk: None,
             shown_look: Look::default(),
@@ -698,6 +705,7 @@ impl Shell {
         }
         if t.acc.is_some() { t.boot(cx) } else { t.start_login(cx) }
         t.ticker(window, cx);
+        if t.band.set.on { t.open_band(cx) }
         if demo {
             t.preview(window, cx)
         }
@@ -765,6 +773,10 @@ impl Shell {
                         "slept" => (t.sleep, t.sleep_min) = (super::sleep::Sleep::At(Instant::now() + Duration::from_secs(1500)), 30),
                         "soon" => (t.sleep, t.sleep_min) = (super::sleep::Sleep::At(Instant::now() + Duration::from_secs(3)), 15),
                         "keys" => (t.keys, t.keys_bad) = (true, 0b1001),
+                        "catch" => t.catching = Some((1, true)),
+                        "band" => t.open_band(cx),
+                        "band-over" => t.band.over = true,
+                        "band-lock" => t.band.set.lock = true,
                         "square" => t.open_square(cx),
                         "cloud" => {
                             t.who.view = View::Cloud;
@@ -1164,7 +1176,7 @@ impl Shell {
             Some(a) if std::env::var_os("MP_ACCOUNT").is_none() => a.uid.clone(),
             _ => self.prefs.uid.clone(),
         };
-        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, romaji: self.romaji, tray: self.tray, told: self.prefs.told, notify: self.notify, report: self.report.clone(), keys: self.keys, mini_at: self.mini.at, theme: self.theme, zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
+        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, romaji: self.romaji, tray: self.tray, told: self.prefs.told, notify: self.notify, report: self.report.clone(), keys: self.keys, binds: self.binds.0.clone(), band: self.band.set.clone(), mini_at: self.mini.at, theme: self.theme, zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
         if p != self.prefs {
             memo::save_prefs(&p);
             self.prefs = p
@@ -1180,9 +1192,7 @@ impl Shell {
         let Some(main) = hwnd(window) else { return };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         self.desk = Desk::start(main, tx);
-        if let Some(d) = self.desk.as_ref().filter(|_| self.keys) {
-            d.keys(true)
-        }
+        if self.keys { self.send_keys() }
         cx.spawn_in(window, async move |this, cx| {
             while let Some(a) = rx.recv().await {
                 if this.update_in(cx, |t, w, cx| t.on_act(a, w, cx)).is_err() {
@@ -1219,6 +1229,7 @@ impl Shell {
             self.abandon_entry()
         }
         self.shut_mini(cx);
+        if !stay { self.shut_band(false, cx) }
         if let (true, Some(d)) = (stay, &self.desk) {
             d.hide_main();
             if !self.prefs.told {
@@ -1230,9 +1241,9 @@ impl Shell {
         self.save(cx);
         !stay
     }
-    fn on_act(&mut self, a: Act, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn on_act(&mut self, a: Act, window: &mut Window, cx: &mut Context<Self>) {
         match a {
-            Act::Louder | Act::Softer | Act::Love | Act::Keys(_) => self.key_act(a, window, cx),
+            Act::Louder | Act::Softer | Act::Back | Act::Ahead | Act::Love | Act::Keys(_) => self.key_act(a, window, cx),
             Act::Toggle => self.toggle(cx),
             Act::Play if !self.playing => self.toggle(cx),
             Act::Pause if self.playing => self.toggle(cx),
@@ -1253,6 +1264,8 @@ impl Shell {
             },
             Act::Mini if self.mini.on => self.come_back(cx),
             Act::Mini => self.open_mini(cx),
+            Act::Words => self.flip_band(cx),
+            Act::Lock => self.lock_band(cx),
             Act::Home => self.shut_mini(cx),
             Act::Quit => {
                 self.abandon_entry();
@@ -1266,7 +1279,7 @@ impl Shell {
     fn show_look(&mut self) {
         let Some(d) = &self.desk else { return };
         let s = self.now().cloned().unwrap_or_default();
-        let l = Look { title: s.name, artist: s.artist, cover: s.cover, playing: self.playing, in_room: self.mode == Mode::Room, mini: self.mini.on };
+        let l = Look { title: s.name, artist: s.artist, cover: s.cover, playing: self.playing, in_room: self.mode == Mode::Room, mini: self.mini.on, words: self.band.set.on, lock: self.band.set.lock };
         if l != self.shown_look {
             d.look(l.clone());
             self.shown_look = l
@@ -1278,7 +1291,7 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(33)).await;
-                if this.update(cx, |t, cx| if t.singing() || t.sounding() { cx.notify() } else { t.stir_mini(cx) }).is_err() {
+                if this.update(cx, |t, cx| if t.singing() || t.sounding() { cx.notify() } else { t.stir_mini(cx); t.stir_band(cx) }).is_err() {
                     return;
                 }
             }
@@ -1317,6 +1330,7 @@ impl Shell {
             self.load_chats(cx)
         }
         self.active = active;
+        self.catch_tick(cx);
         // 通知断开时每分钟查一次私信，接着时只兜底
         if n % (if self.notice_on { 2400 } else { 240 }) == 0 && self.acc.is_some() && !self.api.offline {
             self.load_chats(cx)

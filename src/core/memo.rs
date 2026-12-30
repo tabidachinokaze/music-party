@@ -24,6 +24,10 @@ pub struct Prefs {
     pub report: Vec<u64>,
     /// 全局快捷键，默认关
     pub keys: bool,
+    /// 改过的快捷键
+    pub binds: std::collections::BTreeMap<String, String>,
+    /// 桌面歌词
+    pub band: Band,
     /// 小窗的左上角在哪
     pub mini_at: Option<[i32; 2]>,
     /// 0 浅色，1 深色，2 跟随系统
@@ -39,7 +43,23 @@ pub struct Prefs {
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, romaji: false, tray: true, told: false, notify: true, report: vec![], keys: false, mini_at: None, theme: 0, zoom: 100, blur: 1, veil: 1, recent: vec![], uid: String::new() }
+        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, romaji: false, tray: true, told: false, notify: true, report: vec![], keys: false, binds: Default::default(), band: Band::default(), mini_at: None, theme: 0, zoom: 100, blur: 1, veil: 1, recent: vec![], uid: String::new() }
+    }
+}
+
+/// 桌面歌词的样子：开没开、锁没锁、左上角在哪、第几档字号、第几种颜色
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Band {
+    pub on: bool,
+    pub lock: bool,
+    pub at: Option<[i32; 2]>,
+    pub size: u8,
+    pub tint: u8,
+}
+impl Default for Band {
+    fn default() -> Self {
+        Self { on: false, lock: false, at: None, size: 2, tint: 0 }
     }
 }
 

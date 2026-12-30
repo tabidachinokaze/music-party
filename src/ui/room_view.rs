@@ -62,7 +62,7 @@ impl Shell {
         let name = div().min_w_0().child(name).child(div().flex().children(who));
         let mut tools = div().flex().flex_none().gap(px(8.)).when(!away, |d| d.child(tint(ic("full", "full", "全屏看歌词", c(INK))).on_click(cx.listener(|t, _, _, cx| t.go(Page::Lyrics, cx)))))
             // 窄屏这一行还要放歌名，从托盘和设置里开
-            .when(!phone, |d| d.child(tint(ic("room-mini", "mini", "小窗模式", c(INK))).on_click(cx.listener(|t, _, _, cx| t.open_mini(cx)))).when(!away, |d| d.child(self.trans_btn("room-trans", cx))).child(self.sleep_btn("room-sleep", cx)));
+            .when(!phone, |d| d.child(tint(ic("room-mini", "mini", "小窗模式", c(INK))).on_click(cx.listener(|t, _, _, cx| t.open_mini(cx)))).when(!away && !fit.two(), |d| d.child(self.band_btn("room-band", cx))).when(!away, |d| d.child(self.trans_btn("room-trans", cx))).child(self.sleep_btn("room-sleep", cx)));
         if let Some(s) = song {
             let one = s.clone();
             tools = tools
@@ -231,7 +231,7 @@ impl Shell {
                 t.drawer = false;
                 cx.notify()
             })))
-            .child(if fit.phone() { sheet.left_0().right_0().bottom_0().top(px(fit.h * 0.26)).rounded_t(px(32.)).px(px(18.)).pt(px(12.)).pb(px(18.)) } else { sheet.right(px(14.)).top(px(14.)).bottom(px(14.)).w(px(360.)).rounded(px(32.)).px(px(20.)).pt(px(14.)).pb(px(20.)) })
+            .child(if fit.phone() { sheet.left_0().right_0().bottom_0().top(px(fit.h * 0.26 + look::TOP)).rounded_t(px(32.)).px(px(18.)).pt(px(12.)).pb(px(18.)) } else { sheet.right(px(14.)).top(px(look::BAR + 4.)).bottom(px(14.)).w(px(360.)).rounded(px(32.)).px(px(20.)).pt(px(14.)).pb(px(20.)) })
     }
     pub fn close_btn(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         tint(ic("panel-x", "x", "收起面板", c(INK))).on_click(cx.listener(|t, _, _, cx| {

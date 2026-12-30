@@ -1,4 +1,5 @@
 //! 系统托盘与媒体键。自己的线程、自己的隐藏窗口，界面主线程不参与，避免重入。
+use super::keys::{Chord, JOBS};
 use std::{
     cell::RefCell,
     sync::mpsc::{Receiver, Sender, channel},
@@ -38,7 +39,15 @@ pub enum Act {
     /// 喜欢正在放的
     Love,
     /// 全局快捷键注册完了，按位记着哪几个没成
-    Keys(u8),
+    Keys(u16),
+    /// 后退、快进 5 秒
+    Back,
+    Ahead,
+    Find,
+    /// 打开或收起桌面歌词
+    Words,
+    /// 锁上或解锁桌面歌词
+    Lock,
 }
 
 /// 托盘和系统媒体面板显示的内容
@@ -51,37 +60,39 @@ pub struct Look {
     pub in_room: bool,
     /// 正在用小窗
     pub mini: bool,
+    /// 桌面歌词开着、锁着
+    pub words: bool,
+    pub lock: bool,
 }
 
 enum Cmd {
     Look(Look),
     Tell(String),
-    Keys(bool),
+    Keys(Vec<(usize, Chord)>),
     Hide,
     Close,
 }
-
-/// 全局快捷键，都带 Ctrl+Alt：键码、动作、叫法
-pub const KEYS: [(u32, Act, &str); 7] = [(0x50, Act::Toggle, "P"), (0x25, Act::Prev, "左"), (0x27, Act::Next, "右"), (0x26, Act::Louder, "上"), (0x28, Act::Softer, "下"), (0x4C, Act::Love, "L"), (0x4D, Act::Mini, "M")];
 
 #[link(name = "user32")]
 unsafe extern "system" {
     fn RegisterHotKey(hwnd: HWND, id: i32, mods: u32, key: u32) -> i32;
     fn UnregisterHotKey(hwnd: HWND, id: i32) -> i32;
 }
-fn set_keys(hwnd: HWND, on: bool) {
-    const CTRL_ALT: u32 = 3;
+/// 换成这一组全局快捷键，空的就是都不要
+fn set_keys(hwnd: HWND, keys: Vec<(usize, Chord)>) {
     const ONCE: u32 = 0x4000;
-    let mut bad = 0u8;
-    for (i, (key, act, _)) in KEYS.into_iter().enumerate() {
+    let mut bad = 0u16;
+    // 先都去掉，重复打开不会算成被占用，两个键对调也不会撞上
+    for i in 0..JOBS.len() {
         unsafe {
-            // 先去掉旧的，重复打开不会算成被占用
             UnregisterHotKey(hwnd, i as i32);
-            // 音量可以按住连着调，其余按一次算一次
-            let mods = if matches!(act, Act::Louder | Act::Softer) { CTRL_ALT } else { CTRL_ALT | ONCE };
-            if on && RegisterHotKey(hwnd, i as i32, mods, key) == 0 {
-                bad |= 1 << i
-            }
+        }
+    }
+    for (i, k) in keys {
+        // 音量和进度可以按住连着调，其余按一次算一次
+        let once = if matches!(JOBS[i].act, Act::Louder | Act::Softer | Act::Back | Act::Ahead) { 0 } else { ONCE };
+        if k.vk().is_none_or(|vk| unsafe { RegisterHotKey(hwnd, i as i32, k.mods() | once, vk) == 0 }) {
+            bad |= 1 << i
         }
     }
     with(|s| s.to.send(Act::Keys(bad)).ok());
@@ -116,9 +127,9 @@ impl Desk {
     pub fn tell(&self, s: &str) {
         self.send(Cmd::Tell(s.into()))
     }
-    /// 打开或关掉全局快捷键，结果由 `Act::Keys` 送回
-    pub fn keys(&self, on: bool) {
-        self.send(Cmd::Keys(on))
+    /// 换一组全局快捷键，空的就是关掉；结果由 `Act::Keys` 送回
+    pub fn keys(&self, keys: Vec<(usize, Chord)>) {
+        self.send(Cmd::Keys(keys))
     }
     pub fn hide_main(&self) {
         self.send(Cmd::Hide)
@@ -160,6 +171,15 @@ pub fn bare(hwnd: isize, (x, y, w, h): (i32, i32, i32, i32)) {
     }
 }
 
+/// 桌面歌词锁上以后，鼠标直接点到它下面的东西
+pub fn ghost(hwnd: isize, on: bool) {
+    let win = HWND(hwnd as _);
+    unsafe {
+        let (old, bits) = (GetWindowLongPtrW(win, GWL_EXSTYLE), (WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0) as isize);
+        SetWindowLongPtrW(win, GWL_EXSTYLE, if on { old | bits } else { old & !bits });
+    }
+}
+
 /// 已经开着一个时，把它叫到前面
 pub fn wake_running() -> bool {
     unsafe {
@@ -192,7 +212,7 @@ fn run(main: isize, to: UnboundedSender<Act>, rx: Receiver<Cmd>, up: Sender<isiz
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: me.into(), lpszClassName: PCWSTR(name.as_ptr()), ..Default::default() };
         RegisterClassW(&wc);
         let Ok(hwnd) = CreateWindowExW(WINDOW_EX_STYLE(0), &name, w!("一起听"), WS_OVERLAPPED, 0, 0, 0, 0, None, None, Some(me.into()), None) else { return };
-        let Some(icon) = draw_icon() else { return };
+        let Some(icon) = tray_icon(me.into()) else { return };
         let restarted = RegisterWindowMessageW(w!("TaskbarCreated"));
         let media = media(hwnd, to.clone()).ok();
         STATE.with(|s| *s.borrow_mut() = Some(State { main: HWND(main as _), to, rx, look: Look::default(), icon, media, restarted }));
@@ -291,7 +311,7 @@ fn show_main() {
     }
 }
 
-const ITEMS: [(usize, Act); 6] = [(6, Act::Mini), (1, Act::Toggle), (2, Act::Prev), (3, Act::Next), (4, Act::Skip), (5, Act::Quit)];
+const ITEMS: [(usize, Act); 8] = [(7, Act::Words), (8, Act::Lock), (6, Act::Mini), (1, Act::Toggle), (2, Act::Prev), (3, Act::Next), (4, Act::Skip), (5, Act::Quit)];
 const OPEN: usize = 9;
 
 fn menu(hwnd: HWND) {
@@ -321,7 +341,13 @@ fn menu(hwnd: HWND) {
             }
             line()
         }
-        let _ = AppendMenuW(m, MF_STRING | if l.mini { MF_CHECKED } else { MF_UNCHECKED }, 6, &HSTRING::from("小窗模式"));
+        let tick = |on: bool, id: usize, s: &str| {
+            let _ = AppendMenuW(m, MF_STRING | if on { MF_CHECKED } else { MF_UNCHECKED }, id, &HSTRING::from(s));
+        };
+        tick(l.mini, 6, "小窗模式");
+        tick(l.words, 7, "桌面歌词");
+        // 锁上以后鼠标点不到歌词，要从这里解锁
+        if l.words { tick(l.lock, 8, "锁定歌词，不挡鼠标") }
         add(OPEN, "打开窗口");
         add(5, "退出");
         let mut at = POINT::default();
@@ -350,7 +376,7 @@ fn drain(hwnd: HWND) {
             Cmd::Tell(t) => {
                 put_icon(hwnd, NIM_MODIFY, Some(&t));
             }
-            Cmd::Keys(on) => set_keys(hwnd, on),
+            Cmd::Keys(k) => set_keys(hwnd, k),
             Cmd::Hide => {
                 if let Some(h) = with(|s| s.main) {
                     unsafe {
@@ -380,8 +406,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         SHOW => show_main(),
         WAKE => drain(hwnd),
         WM_HOTKEY => {
-            if let Some(k) = KEYS.get(wp.0) {
-                with(|s| s.to.send(k.1).ok());
+            if let Some(k) = JOBS.get(wp.0) {
+                with(|s| s.to.send(k.act).ok());
             }
         }
         WM_COMMAND => {
@@ -406,22 +432,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
     LRESULT(0)
 }
 
-/// 白底、河色圆环、一点灯色，和登录页的标记一致
-fn draw_icon() -> Option<HICON> {
-    const N: usize = 32;
-    let mut px = vec![0u8; N * N * 4];
-    let cover = |d: f32| (0.5 - d).clamp(0., 1.);
-    for (i, p) in px.chunks_exact_mut(4).enumerate() {
-        let (x, y) = ((i % N) as f32 - 15.5, (i / N) as f32 - 15.5);
-        let r = x.hypot(y);
-        let mut c = [255f32; 3];
-        for (rgb, a) in [([0x1B, 0x5E, 0x78], cover((r - 12.5).abs() - 2.2)), ([0xF0, 0xA8, 0x68], cover(r - 5.6))] {
-            for k in 0..3 {
-                c[k] += (rgb[k] as f32 - c[k]) * a
-            }
-        }
-        p.copy_from_slice(&[c[2] as u8, c[1] as u8, c[0] as u8, (cover(r - 15.) * 255.) as u8]);
+/// 程序图标，按托盘要的大小取
+fn tray_icon(me: HINSTANCE) -> Option<HICON> {
+    unsafe {
+        let n = GetSystemMetrics(SM_CXSMICON);
+        LoadImageW(Some(me), PCWSTR(1 as _), IMAGE_ICON, n, n, LR_SHARED).ok().map(|h| HICON(h.0))
     }
-    let mask = [0u8; N * N / 8];
-    unsafe { CreateIcon(None, N as i32, N as i32, 1, 32, mask.as_ptr(), px.as_ptr()).ok() }
 }
