@@ -164,6 +164,8 @@ fn long(uri: &str, ask: &Value) -> Value {
             if x["msgType"] == 0 { x["imChatRoomMsgBody"]["msg"] = json!(format!("倒数第 {} 条{}", i + 1, "，说得长一点会换行".repeat(i % 4))) }
         } else {
             x["songInfo"]["bizId"] = json!(7101 + i);
+            // 每 20 首里后 4 首和前面重复
+            x["songInfo"]["resourceId"] = json!(num(&x["songInfo"]["resourceId"]) + (i % 20 % 16 / one.len() + i / 20 * 10) as u64 * 1000);
             x["songInfo"]["title"] = json!(format!("{} {}", i + 1, text(&x["songInfo"]["title"])))
         }
         x
@@ -305,6 +307,11 @@ pub enum Op {
     Remove = 7,
 }
 
+/// `want` 里还没有的，每首一次，顺序不变
+fn missing(have: &[u64], want: &[u64]) -> Vec<u64> {
+    let mut seen: std::collections::HashSet<_> = have.iter().copied().collect();
+    want.iter().copied().filter(|i| seen.insert(*i)).collect()
+}
 impl Api {
     /// 不联网的演示账号
     pub fn demo() -> Self {
@@ -559,19 +566,24 @@ impl Api {
         }
         Ok(out)
     }
-    /// 加到自己建的歌单。返回 false 表示原来就有。没得到明确结果时查一次歌单，不重发。
-    pub async fn add_to_list(&self, list: u64, song: u64) -> Res<bool> {
-        if self.list_has(list, song).await? {
-            return Ok(false);
+    /// 加到自己建的歌单，返回新加了几首；原来就有的不算。没得到明确结果时查一次歌单，不重发。
+    pub async fn add_to_list(&self, list: u64, songs: &[u64]) -> Res<usize> {
+        let new = missing(&self.list_ids(list).await?, songs);
+        if new.is_empty() {
+            return Ok(0);
         }
-        let data = json!({"op": "add", "pid": list, "trackIds": json!([song]).to_string(), "imme": "true"});
-        match self.call_by(CryptoType::Weapi, "/api/playlist/manipulate/tracks", data).await {
-            Ok(v) if v["data"] == false || v["data"]["result"] == false => Err(Error::Denied(tr("网易云没有确认加入，歌单没有变化").into())),
-            Ok(_) => Ok(true),
-            Err(Error::Denied(m)) if m.contains("重复") => Ok(false),
-            Err(e @ Error::Unknown(_)) => if self.list_has(list, song).await? { Ok(true) } else { Err(e) },
-            Err(e) => Err(e),
-        }
+        let data = json!({"op": "add", "pid": list, "trackIds": json!(new).to_string(), "imme": "true"});
+        let e = match self.call_by(CryptoType::Weapi, "/api/playlist/manipulate/tracks", data).await {
+            Ok(v) if v["data"] == false || v["data"]["result"] == false => Error::Denied(tr("网易云没有确认加入，歌单没有变化").into()),
+            Ok(_) => return Ok(new.len()),
+            Err(Error::Denied(m)) if new.len() == 1 && m.contains("重复") => return Ok(0),
+            Err(e @ Error::Unknown(_)) => e,
+            // 一批里有的能加有的不能，也可能只进去了一部分
+            Err(e @ Error::Denied(_)) if new.len() > 1 => e,
+            Err(e) => return Err(e),
+        };
+        let left = missing(&self.list_ids(list).await?, &new).len();
+        if left < new.len() { Ok(new.len() - left) } else { Err(e) }
     }
     /// 从自己建的歌单移除。返回 false 表示本来就没有。没得到明确结果时查一次歌单，不重发。
     pub async fn cut_from_list(&self, list: u64, song: u64) -> Res<bool> {
@@ -651,9 +663,12 @@ impl Api {
         Ok(p)
     }
     async fn list_has(&self, list: u64, song: u64) -> Res<bool> {
+        Ok(self.list_ids(list).await?.contains(&song))
+    }
+    async fn list_ids(&self, list: u64) -> Res<Vec<u64>> {
         let p = &self.own_list(list).await?;
         let ids = p["trackIds"].as_array().ok_or(Error::Unknown(tr("没有取到歌单里的歌").into()))?;
-        Ok(ids.iter().any(|t| num(&t["id"]) == song))
+        Ok(ids.iter().map(|t| num(&t["id"])).collect())
     }
     pub async fn open(&self, kind: Kind, id: u64) -> Res<Playlist> {
         match kind {
@@ -1246,6 +1261,10 @@ impl Api {
         }
         Ok(out)
     }
+    /// 听过的，最近 200 首
+    pub async fn all_played(&self, id: &str) -> Res<Vec<Pick>> {
+        self.all_picks(true, id).await
+    }
     /// 离开房间，并把房间的歌转成自己的队列。取不到列表不影响离开。
     pub async fn leave_with_songs(&self, id: &str, now: Option<(u64, u64)>) -> Res<Option<(Vec<Song>, usize)>> {
         let lists = match now {
@@ -1653,10 +1672,13 @@ mod tests {
         let a = Api::demo();
         runtime().block_on(async {
             // 已有的歌不写入；别人的歌单、喜欢歌单不让写，由 list_has 判断
-            assert_eq!(a.add_to_list(9011, 4101).await, Ok(false));
-            assert_eq!(a.add_to_list(9011, 4999).await, Ok(true));
+            assert_eq!(a.add_to_list(9011, &[4101]).await, Ok(0));
+            assert_eq!(a.add_to_list(9011, &[4999]).await, Ok(1));
+            // 一批里已有的和重复的不算
+            assert_eq!(a.add_to_list(9011, &[4999, 4101, 4998, 4999]).await, Ok(2));
+            assert_eq!(super::missing(&[1, 2], &[3, 2, 4, 3]), [3, 4]);
             let other = Api { me: 1102, ..Api::demo() };
-            assert!(matches!(other.add_to_list(9011, 4999).await, Err(Error::Denied(_))));
+            assert!(matches!(other.add_to_list(9011, &[4999]).await, Err(Error::Denied(_))));
             assert_eq!(a.cut_from_list(9011, 4101).await, Ok(true));
             assert_eq!(a.cut_from_list(9011, 4999).await, Ok(false));
             assert!(matches!(other.cut_from_list(9011, 4101).await, Err(Error::Denied(_))));

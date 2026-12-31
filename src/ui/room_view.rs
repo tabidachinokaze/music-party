@@ -9,7 +9,7 @@ use gpui_kit::component::input::Input;
 use gpui_kit::{prelude::*, *};
 
 impl Shell {
-    fn by(&self, p: &Pick) -> String {
+    pub(super) fn by(&self, p: &Pick) -> String {
         match p.by_uid {
             0 => tr("系统推荐").into(),
             u if u == self.api.me => tr("我推的").into(),
@@ -265,6 +265,9 @@ impl Shell {
                 t.picking = !t.picking;
                 cx.notify()
             })));
+        }
+        if self.tab == Tab::Played && self.room.as_ref().is_some_and(|r| !r.played.is_empty()) {
+            head = head.child(tint(ic("keep-open", "add", tr("存成歌单"), c(INK))).on_click(cx.listener(|t, _, _, cx| t.start_keep(cx))))
         }
         if drawer {
             head = head.child(self.close_btn(cx));
@@ -729,6 +732,7 @@ impl Shell {
                         .child(btn("risk-yes", tr("同意并继续"), Tone::Primary).flex_1().on_click(cx.listener(|t, _, _, cx| t.agree_risk(cx)))),
                 ),
             Dialog::Add => self.add_body(box_, title(tr("加到歌单")), cx),
+            Dialog::Keep => self.keep_body(box_, title(tr("存下听过的歌")), cx),
             Dialog::NewList => self.making_body(box_, title(tr("新建歌单")), cx),
             Dialog::EditList => self.editing_body(box_, title(tr("改歌单")), cx),
             Dialog::DropList => self.dropping_body(box_, title(tr("删除这个歌单？")), cx),

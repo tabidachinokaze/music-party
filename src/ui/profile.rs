@@ -666,7 +666,7 @@ impl Shell {
                     out.child(div().flex().items_center().h(px(44.)).child(small(tabs, move |i, t: &mut Self, cx| t.see(kinds[i], cx), cx)))
                 } else if mine {
                     // 和“喜欢的音乐”上面那一行一样：左边数目，右边按钮
-                    out.child(div().flex().items_center().h(px(44.)).child(sub(tf!("{} 个", cards.len()))).child(div().flex_1()).child(tint(ic("make", "plus", tr("新建歌单"), c(INK))).on_click(cx.listener(|t, _, w, cx| t.start_making(String::new(), false, w, cx)))))
+                    out.child(div().flex().items_center().h(px(44.)).child(sub(tf!("{} 个", cards.len()))).child(div().flex_1()).child(tint(ic("make", "plus", tr("新建歌单"), c(INK))).on_click(cx.listener(|t, _, w, cx| t.start_making(String::new(), None, w, cx)))))
                 } else {
                     out
                 };

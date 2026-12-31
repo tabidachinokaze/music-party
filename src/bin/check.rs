@@ -102,13 +102,13 @@ async fn add_one(b: &Api) {
         return println!("SKIP 《{}》里已经有这首歌", list.name);
     }
     println!("加之前《{}》{} 首", list.name, before.total);
-    if !say("加一首", &b.add_to_list(list.id, SONG).await, |new| format!("新加入 {new}")) {
+    if !say("加一首", &b.add_to_list(list.id, &[SONG]).await, |new| format!("新加入 {new}")) {
         return;
     }
     nap(1500).await;
     let after = b.playlist(list.id).await;
     say("重新读歌单", &after, |p| format!("{} 首，《{}》在第 {:?} 位", p.total, p.songs.iter().find(|s| s.id == SONG).map_or("没找到", |s| &s.name), p.songs.iter().position(|s| s.id == SONG).map(|i| i + 1)));
-    say("再加一次", &b.add_to_list(list.id, SONG).await, |new| format!("新加入 {new}"));
+    say("再加一次", &b.add_to_list(list.id, &[SONG]).await, |new| format!("新加入 {new}"));
     say("最后", &b.playlist(list.id).await, |p| format!("{} 首", p.total));
 }
 
@@ -443,7 +443,7 @@ async fn find_all(b: &Api) {
     say("自己建的歌单", &own, |l| l.0.len().saturating_sub(1).to_string());
     for c in own.map(|l| l.0).unwrap_or_default().iter().skip(1).take(5) {
         if let Some(s) = b.playlist(c.id).await.ok().and_then(|p| p.songs.first().map(|s| s.id)) {
-            say("加已有的歌", &b.add_to_list(c.id, s).await, |new| if *new { "竟然写入了".into() } else { "认出已在里面，没有写入".into() });
+            say("加已有的歌", &b.add_to_list(c.id, &[s]).await, |new| if *new > 0 { "竟然写入了".into() } else { "认出已在里面，没有写入".into() });
             return;
         }
     }

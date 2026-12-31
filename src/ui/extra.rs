@@ -26,8 +26,8 @@ pub struct Tidy {
 #[derive(Default)]
 pub struct Making {
     pub private: bool,
-    /// 建好后把正要加的歌放进去
-    pub then_add: bool,
+    /// 从哪个弹窗来的，取消就回去；有的话，建好后把正要加的歌放进去
+    pub from: Option<Dialog>,
 }
 
 fn now_ms() -> u64 {
@@ -124,17 +124,17 @@ impl Shell {
 
     // —— 新建歌单 ——
 
-    pub(super) fn start_making(&mut self, name: String, then_add: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn start_making(&mut self, name: String, from: Option<Dialog>, window: &mut Window, cx: &mut Context<Self>) {
         self.name_in.update(cx, |s, cx| {
             s.set_value(name, window, cx);
             s.focus(window, cx)
         });
-        self.making = Making { then_add, private: false };
+        self.making = Making { from, private: false };
         self.dialog = Some(Dialog::NewList);
         cx.notify()
     }
     fn close_making(&mut self, cx: &mut Context<Self>) {
-        self.dialog = self.making.then_add.then_some(Dialog::Add);
+        self.dialog = self.making.from;
         cx.notify()
     }
     pub(super) fn make_list(&mut self, cx: &mut Context<Self>) {
@@ -153,7 +153,7 @@ impl Shell {
                     // 第一个是“我喜欢的”
                     t.own.insert(t.own.len().min(1), card.clone());
                     let open = t.dialog == Some(Dialog::NewList);
-                    if open && t.making.then_add {
+                    if open && t.making.from.is_some() {
                         t.dialog = Some(Dialog::Add);
                         return t.add_to(card, cx);
                     }
@@ -168,7 +168,7 @@ impl Shell {
         cx.notify()
     }
     pub(super) fn making_body(&mut self, box_: Div, title: Div, cx: &mut Context<Self>) -> Div {
-        let (busy, add) = (self.busy.contains("make"), self.making.then_add);
+        let (busy, add) = (self.busy.contains("make"), self.making.from.is_some());
         let label = if busy { tr("正在建…") } else if add { tr("建好并加进去") } else { tr("建歌单") };
         box_.child(title)
             .child(div().flex().child(field(&self.name_in, tr("歌单名")).bg(ca(RIVER, 0.08))))

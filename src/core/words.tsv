@@ -976,3 +976,17 @@ PNG、JPEG 或 WebP，20 MB 以内。	PNG, JPEG or WebP, up to 20 MB.	PNG、JPEG
 听过的歌下次要重新下载。正在放的这首会留着，歌单和登录不受影响。	Songs will download again next time you play them. The one playing now stays. Your playlists and login aren't affected.	聴いた曲は次回ダウンロードし直します。再生中の曲は残ります。プレイリストとログインには影響しません。	聽過的歌下次要重新下載。正在放的這首會留著，歌單和登入不受影響。
 清出了 {}	Freed {}	{} を空けました	清出了 {}
 上次意外退出了，记录留在本机，设置里可以查看	Music Party closed unexpectedly last time. The report is on this computer; see Settings.	前回は予期せず終了しました。記録はこのPCにあり、設定から確認できます	上次意外退出了，記錄留在本機，設定裡可以查看
+存下听过的歌	Save songs you heard	聴いた曲を保存	存下聽過的歌
+存成歌单	Save as playlist	プレイリストに保存	存成歌單
+存成新歌单	New playlist	新しいプレイリスト	存成新歌單
+加到已有歌单	Existing playlist	既存のプレイリスト	加到已有歌單
+选了 {} 首，共 {} 首	{} of {} selected	{} / {} 曲を選択	選了 {} 首，共 {} 首
+，更早的没有列出	. Earlier songs aren't listed	。それより前の曲は表示していません	，更早的沒有列出
+更早的没有取到，再试一次	Couldn't load earlier songs. Try again	前の曲を取得できませんでした。再試行	更早的沒有取到，再試一次
+全选	Select all	すべて選択	全選
+全不选	Select none	選択を解除	全不選
+一起听 {}	Listened together {}	一緒に聴いた曲 {}	一起聽 {}
+{} 首歌	{} {0|song|songs}	{} 曲	{} 首歌
+{} 首歌已加到《{}》	Added {} {0|song|songs} to "{}"	{} 曲を「{}」に追加しました	{} 首歌已加到《{}》
+加了 {} 首到《{}》，另外 {} 首已经在里面或没能加上	Added {} to "{}". {} already there or couldn't be added	「{1}」に {0} 曲追加しました。残り {2} 曲は追加済みか、追加できませんでした	加了 {} 首到《{}》，另外 {} 首已經在裡面或沒能加上
+《{}》里已经有这些歌了	"{}" already has these songs	「{}」にはすでに入っています	《{}》裡已經有這些歌了

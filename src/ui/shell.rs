@@ -98,6 +98,8 @@ pub enum Dialog {
     Switch,
     Risk,
     Add,
+    /// 把房间听过的歌存成歌单
+    Keep,
     NewList,
     EditList,
     DropList,
@@ -230,6 +232,7 @@ pub struct Shell {
     /// 返回时要接上的列表，与 trail 里的列表页一一对应
     pub seen: Vec<Seen>,
     pub adding: Option<Adding>,
+    pub(super) keep: super::keep::Keep,
     pub add_at: u64,
     pub add_in: Entity<InputState>,
     pub(super) guests: super::guests::Guests,
@@ -616,6 +619,7 @@ impl Shell {
             about_open: false,
             seen: vec![],
             adding: None,
+            keep: Default::default(),
             add_at: 0,
             add_in,
             guests: super::guests::Guests::new(guest_in),
@@ -870,7 +874,8 @@ impl Shell {
                             t.found.tab = 2;
                             t.more_hits(cx)
                         }
-                        "add" => t.ask_add(t.daily[1].clone(), cx),
+                        "add" => t.ask_add(vec![t.daily[1].clone()], cx),
+                        "keep" => t.start_keep(cx),
                         "player" => {
                             t.play_list(t.daily.clone(), 2, cx);
                             t.go(Page::Player, cx)
@@ -975,7 +980,7 @@ impl Shell {
                         "tidy" => t.tidy = Some(Tidy { asked: 4103 }),
                         "newlist" => t.dialog = Some(Dialog::NewList),
                         "newadd" => {
-                            t.making.then_add = true;
+                            t.making.from = Some(Dialog::Add);
                             t.dialog = Some(Dialog::NewList)
                         }
                         "drop" => t.dialog = Some(Dialog::DropList),

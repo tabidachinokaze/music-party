@@ -14,6 +14,7 @@ mod guests;
 mod handy;
 mod notes;
 mod online;
+mod keep;
 mod keys;
 mod roam;
 mod locker;

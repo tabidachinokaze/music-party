@@ -72,7 +72,7 @@ impl Seen {
 
 /// 正要加到歌单的歌，以及已知有它的歌单
 pub struct Adding {
-    pub song: Song,
+    pub songs: Vec<Song>,
     pub has: HashSet<u64>,
 }
 
@@ -434,11 +434,14 @@ impl Shell {
     // —— 加到歌单 ——
 
     pub fn start_add(&mut self, song: Song, window: &mut Window, cx: &mut Context<Self>) {
-        self.add_in.update(cx, |s, cx| s.set_value("", window, cx));
-        self.ask_add(song, cx)
+        self.start_adding(vec![song], window, cx)
     }
-    pub fn ask_add(&mut self, song: Song, cx: &mut Context<Self>) {
-        self.adding = Some(Adding { song, has: HashSet::new() });
+    pub(super) fn start_adding(&mut self, songs: Vec<Song>, window: &mut Window, cx: &mut Context<Self>) {
+        self.add_in.update(cx, |s, cx| s.set_value("", window, cx));
+        self.ask_add(songs, cx)
+    }
+    pub fn ask_add(&mut self, songs: Vec<Song>, cx: &mut Context<Self>) {
+        self.adding = Some(Adding { songs, has: HashSet::new() });
         self.dialog = Some(Dialog::Add);
         // 启动时没取到歌单，这里补一次
         if self.own.is_empty() {
@@ -447,36 +450,46 @@ impl Shell {
         cx.notify()
     }
     pub(super) fn add_to(&mut self, card: Card, cx: &mut Context<Self>) {
-        let Some(song) = self.adding.as_ref().map(|a| a.song.clone()) else { return };
+        let Some(songs) = self.adding.as_ref().map(|a| a.songs.clone()) else { return };
         // 一次只加一个歌单
         if !self.busy.insert("add".into()) {
             return;
         }
         self.add_at = card.id;
-        let (a, id) = (self.api.clone(), song.id);
-        self.run(cx, async move { a.add_to_list(card.id, id).await }, move |t, r, cx| {
+        let (a, ids) = (self.api.clone(), songs.iter().map(|s| s.id).collect::<Vec<_>>());
+        let what = ids.clone();
+        self.run(cx, async move { a.add_to_list(card.id, &ids).await }, move |t, r, cx| {
             t.busy.remove("add");
-            let same = t.adding.as_ref().is_some_and(|a| a.song.id == id);
+            let same = t.adding.as_ref().is_some_and(|a| a.songs.iter().map(|s| s.id).eq(what.iter().copied()));
             match r {
-                Ok(true) => {
+                Ok(n) if n > 0 => {
                     if let Some(c) = t.own.iter_mut().find(|c| c.id == card.id) {
-                        c.note = bump(&c.note, 1)
+                        c.note = bump(&c.note, n as i64)
                     }
+                    let all = songs.len();
                     if let Some(l) = t.list.as_mut().filter(|_| t.open == (Kind::List, card.id)) {
-                        Arc::make_mut(&mut l.songs).insert(0, song);
-                        l.total += 1;
-                        l.card.note = bump(&l.card.note, 1)
+                        if let [song] = &songs[..] {
+                            Arc::make_mut(&mut l.songs).insert(0, song.clone());
+                            l.total += 1;
+                            l.card.note = bump(&l.card.note, 1)
+                        } else {
+                            t.fetch_list(cx)
+                        }
                     }
                     if same && t.dialog == Some(Dialog::Add) {
                         t.dialog = None
                     }
-                    t.tell(tf!("已加到《{}》", card.name), cx)
+                    t.tell(match all {
+                        1 => tf!("已加到《{}》", card.name),
+                        _ if n == all => tf!("{} 首歌已加到《{}》", n, card.name),
+                        _ => tf!("加了 {} 首到《{}》，另外 {} 首已经在里面或没能加上", n, card.name, all - n),
+                    }, cx)
                 }
-                Ok(false) => {
+                Ok(_) => {
                     if let Some(a) = t.adding.as_mut().filter(|_| same) {
                         a.has.insert(card.id);
                     }
-                    t.tell(tf!("《{}》里已经有这首歌了", card.name), cx)
+                    t.tell(if songs.len() == 1 { tf!("《{}》里已经有这首歌了", card.name) } else { tf!("《{}》里已经有这些歌了", card.name) }, cx)
                 }
                 Err(e) => t.fail(e, cx),
             }
@@ -485,11 +498,14 @@ impl Shell {
     }
     /// 弹窗内容：要加的歌，和自己建的歌单
     pub(super) fn add_body(&mut self, box_: Div, title: Div, cx: &mut Context<Self>) -> Div {
-        let Some((song, has)) = self.adding.as_ref().map(|a| (a.song.clone(), a.has.clone())) else { return box_ };
+        let Some((what, has)) = self.adding.as_ref().map(|a| (match &a.songs[..] {
+            [s] => tf!("{}，{}", s.name, s.artist),
+            l => tf!("{} 首歌", l.len()),
+        }, a.has.clone())) else { return box_ };
         let all: Vec<_> = self.own.iter().skip(1).cloned().collect();
         let word = self.add_in.read(cx).value().trim().to_lowercase();
         let some: Vec<_> = all.iter().filter(|c| c.name.to_lowercase().contains(&word)).cloned().collect();
-        let head = div().flex().items_center().gap(px(12.)).child(div().flex_1().min_w_0().child(title).child(sub(tf!("{}，{}", song.name, song.artist)).truncate())).child(tint(ic("dlg-x", "x", tr("关闭"), c(INK))).on_click(cx.listener(|t, _, _, cx| {
+        let head = div().flex().items_center().gap(px(12.)).child(div().flex_1().min_w_0().child(title).child(sub(what).truncate())).child(tint(ic("dlg-x", "x", tr("关闭"), c(INK))).on_click(cx.listener(|t, _, _, cx| {
             t.dialog = None;
             cx.notify()
         })));
@@ -514,7 +530,7 @@ impl Shell {
         box_.child(head).when(all.len() > 6, |d| d.child(div().flex().child(field(&self.add_in, tr("找歌单")).bg(ca(RIVER, 0.08))))).child(list).child(div().flex().child(txt("add-make", tr("新建歌单")).on_click(cx.listener(|t, _, w, cx| {
             // 没找到的名字直接拿来用
             let name = t.add_in.read(cx).value().trim().to_string();
-            t.start_making(name, true, w, cx)
+            t.start_making(name, Some(Dialog::Add), w, cx)
         }))))
     }
 
