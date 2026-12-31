@@ -134,6 +134,27 @@ impl Shell {
         let done = put(&mut self.queue, &mut self.idx, &mut self.ups, song, next);
         self.tell(if !done { tr("正在放这首").into() } else if next { tf!("下一首就放《{}》", name) } else { tf!("《{}》排到队列末尾了", name) }, cx)
     }
+    /// 从卡片或链接点开的一首：插到正在放的后面马上放，队列留着。人在房间时只试听
+    pub(super) fn play_now(&mut self, song: Song, cx: &mut Context<Self>) {
+        if song.dead {
+            return self.tell(tr("这首歌暂时没有音源"), cx);
+        }
+        if self.room.is_some() || self.queue.is_empty() {
+            return self.want(vec![song], 0, cx);
+        }
+        self.wiped = None;
+        // 漫游正等着下一批歌时，先放这首
+        let waited = std::mem::take(&mut self.drift.waiting);
+        if put(&mut self.queue, &mut self.idx, &mut self.ups, song, true) {
+            self.play_at(self.idx + 1, cx)
+        } else if waited {
+            self.play_at(self.idx, cx)
+        } else if self.playing {
+            self.tell(tr("正在放这首"), cx)
+        } else {
+            self.toggle(cx)
+        }
+    }
     fn dequeue(&mut self, i: usize, id: u64, cx: &mut Context<Self>) {
         // 点下去之前队列可能刚变过
         if self.queue.get(i).is_some_and(|s| s.id == id) {

@@ -20,7 +20,7 @@ pub struct Drift {
     /// 最近一次要开始的是心动模式
     pub asked: bool,
     /// 后面没歌了，取到就接着放
-    waiting: bool,
+    pub(super) waiting: bool,
     retry_at: Option<Instant>,
     /// 换了列表后，之前那次取到的不再要
     turn: u64,

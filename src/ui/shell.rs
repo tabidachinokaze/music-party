@@ -1496,6 +1496,10 @@ impl Shell {
             Act::Pause if self.playing => self.toggle(cx),
             Act::Next if self.mode == Mode::Solo && !self.cutting_in() => self.step(1, cx),
             Act::Prev if self.mode == Mode::Solo && !self.cutting_in() => self.step(-1, cx),
+            // 递来时可能刚好换了歌，不是那首就不动
+            Act::Seek { id, at } => if let Some(ms) = self.now().filter(|s| s.id == id).map(|s| s.ms) {
+                self.jump(at.min(ms.saturating_sub(1000)), cx)
+            },
             Act::Skip if self.mode == Mode::Room => self.on_current(Op::Skip, cx),
             Act::Open(key) => self.open_note(key, window, cx),
             Act::Reply => desk::replies().into_iter().for_each(|r| self.send_reply(r, cx)),

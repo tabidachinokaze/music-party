@@ -256,6 +256,12 @@ impl Player {
     fn send(&self, a: Act) {
         let _ = self.to.send(a);
     }
+    fn track(&self) -> String {
+        format!("/org/musicparty/track/{}", self.n)
+    }
+    fn seek_to(&self, at: u64) {
+        if self.look.can_seek() { self.send(Act::Seek { id: self.look.id, at }) }
+    }
 }
 #[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
 impl Player {
@@ -277,8 +283,15 @@ impl Player {
     fn play_pause(&self) {
         self.send(Act::Toggle)
     }
-    fn seek(&self, _by: i64) {}
-    fn set_position(&self, _track: ObjectPath<'_>, _at: i64) {}
+    fn seek(&self, by: i64) {
+        let at = self.position().saturating_add(by).max(0) as u64 / 1000;
+        // 规范说拖过头等于下一首
+        if at > self.look.ms && self.can_seek() && self.can_go_next() { self.send(Act::Next) } else { self.seek_to(at) }
+    }
+    /// 按规范，曲目不对或超出范围就不理
+    fn set_position(&self, track: ObjectPath<'_>, at: i64) {
+        if track.as_str() == self.track() && (0..=self.look.ms as i64 * 1000).contains(&at) { self.seek_to(at as u64 / 1000) }
+    }
     fn open_uri(&self, _uri: String) {}
 
     #[zbus(property)]
@@ -293,7 +306,7 @@ impl Player {
     fn metadata(&self) -> HashMap<String, Value<'_>> {
         let mut m = HashMap::new();
         if self.look.title.is_empty() { return m }
-        let track = ObjectPath::try_from(format!("/org/musicparty/track/{}", self.n)).unwrap();
+        let track = ObjectPath::try_from(self.track()).unwrap();
         m.insert("mpris:trackid".into(), Value::from(track));
         m.insert("xesam:title".into(), Value::from(self.look.title.as_str()));
         m.insert("xesam:artist".into(), Value::from(vec![self.look.artist.as_str()]));
@@ -348,7 +361,7 @@ impl Player {
     }
     #[zbus(property)]
     fn can_seek(&self) -> bool {
-        false
+        self.look.can_seek()
     }
     #[zbus(property)]
     fn can_control(&self) -> bool {
@@ -369,6 +382,7 @@ fn show_media(bus: &Bus, l: &Look, at_ms: u64) -> zbus::Result<()> {
     if song { p.n += 1 }
     // 歌词比歌来得晚，到了再说一次；曲目号不变
     let words = p.look.lrc != l.lrc;
+    let seek = p.look.can_seek() != l.can_seek();
     let jumped = !song && p.spot.jumped(at_ms, Instant::now());
     p.look = l.clone();
     p.spot = Spot::new(at_ms, l.playing);
@@ -380,6 +394,7 @@ fn show_media(bus: &Bus, l: &Look, at_ms: u64) -> zbus::Result<()> {
             p.can_go_next_changed(e).await?;
             p.can_go_previous_changed(e).await?
         }
+        if seek { p.can_seek_changed(e).await? }
         if has {
             p.can_play_changed(e).await?;
             p.can_pause_changed(e).await?

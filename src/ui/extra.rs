@@ -440,8 +440,10 @@ impl Shell {
             return self.run(cx, async move { a.songs(&[id]).await }, |t, r, cx| {
                 t.busy.remove("shared");
                 match r {
-                    Ok(l) if l.is_empty() => t.tell(tr("没有找到这首歌"), cx),
-                    Ok(l) => t.want(l, 0, cx),
+                    Ok(mut l) => match l.pop() {
+                        Some(s) => t.play_now(s, cx),
+                        None => t.tell(tr("没有找到这首歌"), cx),
+                    },
                     Err(e) => t.fail(e, cx),
                 }
             });

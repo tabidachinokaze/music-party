@@ -4,7 +4,7 @@ use super::{Act, Look, Note, TELL, inside, telling, toast::Toasts};
 use crate::core::keys::{Chord, JOBS};
 use std::{
     cell::RefCell,
-    sync::mpsc::{Receiver, Sender, channel},
+    sync::{atomic::{AtomicU64, Ordering::Relaxed}, mpsc::{Receiver, Sender, channel}},
     time::Duration,
 };
 use tokio::sync::mpsc::UnboundedSender;
@@ -253,11 +253,23 @@ fn run(main: isize, to: UnboundedSender<Act>, rx: Receiver<Cmd>, up: Sender<isiz
     }
 }
 
+/// 现在能拖的是哪首歌，0 是不能拖。拖动的消息从别的线程来
+static SEEK: AtomicU64 = AtomicU64::new(0);
+
 fn media(hwnd: HWND, to: UnboundedSender<Act>) -> windows::core::Result<SystemMediaTransportControls> {
     let make: ISystemMediaTransportControlsInterop = windows::core::factory::<SystemMediaTransportControls, _>()?;
     let c: SystemMediaTransportControls = unsafe { make.GetForWindow(hwnd)? };
     c.SetIsPlayEnabled(true)?;
     c.SetIsPauseEnabled(true)?;
+    let on = to.clone();
+    c.PlaybackPositionChangeRequested(&TypedEventHandler::<SystemMediaTransportControls, PlaybackPositionChangeRequestedEventArgs>::new(move |_, a| {
+        let id = SEEK.load(Relaxed);
+        if let (Some(a), true) = (a.as_ref(), id > 0) {
+            let at = a.RequestedPlaybackPosition()?.Duration.max(0) as u64 / 10_000;
+            let _ = on.send(Act::Seek { id, at });
+        }
+        Ok(())
+    }))?;
     c.ButtonPressed(&TypedEventHandler::<SystemMediaTransportControls, SystemMediaTransportControlsButtonPressedEventArgs>::new(move |_, a| {
         if let Some(a) = a.as_ref() {
             let act = match a.Button()? {
@@ -303,7 +315,7 @@ fn show_media(c: &SystemMediaTransportControls, l: &Look, fresh: bool) -> window
     c.SetPlaybackStatus(if l.playing { MediaPlaybackStatus::Playing } else { MediaPlaybackStatus::Paused })
 }
 
-/// 只说进度，不给拖
+/// 报进度，和能拖到的范围；不能拖时范围就是现在这一点
 fn show_at(c: &SystemMediaTransportControls, l: &Look, at: u64) -> windows::core::Result<()> {
     if l.title.is_empty() { return Ok(()) }
     let t = SystemMediaTransportControlsTimelineProperties::new()?;
@@ -312,8 +324,9 @@ fn show_at(c: &SystemMediaTransportControls, l: &Look, at: u64) -> windows::core
     t.SetStartTime(span(0))?;
     t.SetEndTime(span(l.ms.max(at)))?;
     t.SetPosition(span(at))?;
-    t.SetMinSeekTime(span(at))?;
-    t.SetMaxSeekTime(span(at))?;
+    let (from, to) = if l.can_seek() { (0, l.ms) } else { (at, at) };
+    t.SetMinSeekTime(span(from))?;
+    t.SetMaxSeekTime(span(to))?;
     c.UpdateTimelineProperties(&t)
 }
 
@@ -421,6 +434,7 @@ fn drain(hwnd: HWND) {
             Cmd::Look(l, at) => {
                 with(|s| {
                     let fresh = !s.look.same_song(&l);
+                    SEEK.store(if l.can_seek() { l.id } else { 0 }, Relaxed);
                     if let Some(m) = &s.media {
                         let _ = show_media(m, &l, fresh);
                         let _ = show_at(m, &l, at);

@@ -73,6 +73,25 @@ play PlayPause; now=$(prop PlaybackStatus | xargs)
 [ "$was" != "$now" ]; ok 播放键能切换 $? 0
 if [ "$room" = 0 ]; then a=$(prop Metadata | grep -A1 title); play Next; b=$(prop Metadata | grep -A1 title)
 [ "$a" != "$b" ]; ok 下一首换了歌 $? 0; fi
+track() { prop Metadata | grep -oP '/org/musicparty/track/\d+'; }
+goto() { dbus-send --session --print-reply --dest=org.mpris.MediaPlayer2.music_party /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player.SetPosition "objpath:$1" "int64:$2" >/dev/null 2>&1; sleep 1.2; }
+near() { [ $(($(at) - $1)) -ge 0 ] && [ $(($(at) - $1)) -lt 4000000 ]; }
+if [ "$room" = 0 ]; then
+  has 自己听时能拖 "$(prop CanSeek)" true
+  goto "$(track)" 60000000; near 60000000; ok "拖到一分钟（$(at)）" $? 0
+  goto /org/musicparty/track/99999 5000000; near 60000000; ok 曲目不对就不动 $? 0
+  dbus-send --session --print-reply --dest=org.mpris.MediaPlayer2.music_party /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player.Seek int64:-30000000 >/dev/null 2>&1; sleep 1.2
+  near 30000000; ok "往回 30 秒（$(at)）" $? 0
+  id() { prop Metadata | grep -oP 'song\?id=\K\d+'; }
+  # 从外面点开一首：马上放它，上一首和后面的队列都还在
+  old=$(id); play Next; after=$(id); play Previous; new=4105; [ "$old" = 4105 ] || [ "$after" = 4105 ] && new=4103
+  timeout 10 "$bin" "orpheus://song/$new" >/dev/null 2>&1; sleep 2; ok 点开的歌马上放 "$(id)" "$new"
+  play Next; ok 放完接着原来的队列 "$(id)" "$after"
+  play Previous; play Previous; ok 原来那首也还在 "$(id)" "$old"
+else
+  has 房间里不能拖 "$(prop CanSeek)" false
+  p=$(at); goto "$(track)" 170000000; [ "$(at)" -lt 160000000 ]; ok 房间里拖了也不动 $? 0
+fi
 
 echo 收起和叫回
 where "$main"; x0=$X y0=$Y

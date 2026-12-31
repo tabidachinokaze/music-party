@@ -72,6 +72,8 @@ pub enum Act {
     Pause,
     Next,
     Prev,
+    /// 把哪首歌拖到哪里，毫秒
+    Seek { id: u64, at: u64 },
     /// 房间里请求切歌，只从托盘菜单发出
     Skip,
     /// 在主窗口和小窗之间切换
@@ -126,6 +128,10 @@ pub struct Look {
 }
 
 impl Look {
+    /// 房间的进度大家共用，不能拖
+    fn can_seek(&self) -> bool {
+        self.id > 0 && self.ms > 0 && !self.in_room
+    }
     fn same_song(&self, l: &Look) -> bool {
         (self.id, &self.title, &self.artist, &self.cover, &self.album, self.ms) == (l.id, &l.title, &l.artist, &l.cover, &l.album, l.ms)
     }
@@ -173,6 +179,12 @@ pub fn window_icon() -> Option<std::sync::Arc<image::RgbaImage>> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn seeks_only_when_listening_alone() {
+        let l = Look { id: 1, ms: 1000, ..Default::default() };
+        assert!(l.can_seek() && Look { aside: true, ..l.clone() }.can_seek());
+        assert!(!Look { in_room: true, ..l.clone() }.can_seek() && !Look { ms: 0, ..l }.can_seek() && !Look::default().can_seek());
+    }
     #[test]
     fn tells_the_position_again_only_when_it_drifts() {
         let s = Spot::new(10_000, true);
