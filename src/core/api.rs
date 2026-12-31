@@ -4,6 +4,7 @@ use crate::core::tongue::{known, tr};
 use crate::tf;
 use super::{
     account::Account,
+    flow::Track,
     matching::{Permit, Window as MatchWindow},
     memo::Heard,
     model::*,
@@ -875,17 +876,27 @@ impl Api {
         let url = text(&d["url"]);
         if url.is_empty() { Err(Error::Denied(tr("这首歌当前账号没有可用音源").into())) } else { Ok(url) }
     }
-    /// 取一首歌的音频文件。已有缓存时不联网；同一首同时只下载一次，后来的等前一个。
-    pub async fn fetch(&self, id: u64, level: &str) -> Res<PathBuf> {
+    /// 取一首歌，开始下载就返回，边下边放。已有缓存时不联网；同一首同时只下载一次，后来的接着用。
+    /// 返回的东西都丢掉后停止下载。
+    pub async fn fetch(&self, id: u64, level: &str) -> Res<Arc<Track>> {
+        static LIVE: std::sync::Mutex<BTreeMap<PathBuf, std::sync::Weak<Track>>> = std::sync::Mutex::new(BTreeMap::new());
         type Locks = std::sync::Mutex<BTreeMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>;
         static LOCKS: OnceLock<Locks> = OnceLock::new();
         let path = cache_path("audio", &audio_key(id, level));
         let one = LOCKS.get_or_init(Default::default).lock().unwrap().entry(path.clone()).or_default().clone();
         let _hold = one.lock().await;
-        if path.exists() {
-            return Ok(path);
+        if let Some(t) = LIVE.lock().unwrap().get(&path).and_then(|t| t.upgrade()).filter(|t| !t.bad()) {
+            return Ok(t);
         }
-        audio(id, level, self.song_url(id, level).await?).await
+        if path.exists() {
+            return Ok(Track::whole(path));
+        }
+        let url = self.song_url(id, level).await?;
+        let Some(t) = Track::open(url.clone(), path.clone()).await? else { return audio(id, level, url).await.map(Track::whole) };
+        let mut live = LIVE.lock().unwrap();
+        live.retain(|_, t| t.strong_count() > 0);
+        live.insert(path, Arc::downgrade(&t));
+        Ok(t)
     }
     /// 一页评论、总数、下一页的位置。`hot` 为热门，否则按时间从新到旧；`from` 为空取第一页
     pub async fn comments(&self, id: u64, hot: bool, page: usize, from: &str) -> Res<(Vec<Comment>, u64, Option<String>)> {
@@ -1307,6 +1318,7 @@ fn cache_path(kind: &str, key: &str) -> PathBuf {
 
 /// 清理缓存：超出上限时从最久未写入的开始删
 pub fn trim_cache() {
+    super::flow::sweep(&super::account::data_dir().join("cache").join("audio"));
     for (kind, limit) in [("audio", 1u64 << 30), ("cover", 200 << 20), ("voice", 50 << 20)] {
         let Ok(dir) = std::fs::read_dir(super::account::data_dir().join("cache").join(kind)) else { continue };
         let mut files: Vec<_> = dir.flatten().filter_map(|e| e.metadata().ok().map(|m| (m.modified().ok(), m.len(), e.path()))).collect();

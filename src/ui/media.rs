@@ -6,6 +6,7 @@ use super::widgets::px;
 use crate::core::{
     api::{self, Error},
     audio::Audio,
+    flow::Track,
     media::{Kept, LONGEST, Pic, Take, bars, loudness, motion},
     room::Sticker,
 };
@@ -702,7 +703,7 @@ impl Shell {
         let v = self.media.voice.get_or_insert_with(|| Audio::new(self.api.offline));
         self.media.ended = v.ended();
         v.volume((self.vol.read(cx).value().start() / 100.).max(0.3));
-        v.load(file, 0, true);
+        v.load(Track::whole(file), 0, false, true);
         if let Some(o) = &mut self.media.on {
             o.2 = true
         }

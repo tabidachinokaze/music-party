@@ -40,7 +40,7 @@ impl Shell {
         let title = song.as_ref().map_or(if self.room.is_some() { tr("房间里还没有歌") } else { tr("还没有在放的歌") }.to_string(), |s| s.name.clone());
         let note = match &song {
             None => tr("挑一首，或开一间房").to_string(),
-            Some(_) if self.loading => tr("正在取歌…").into(),
+            Some(_) if self.fetching() => tr("正在取歌…").into(),
             Some(s) if solo => format!("{} / {}", clock(pos), clock(s.ms)),
             Some(_) if !self.playing => tr("静音中，房间还在继续").into(),
             Some(_) => tf!("{} / {}，已同步", clock(pos), clock(total)),

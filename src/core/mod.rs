@@ -3,6 +3,7 @@ pub mod clip;
 pub mod api;
 pub mod audio;
 pub mod desk;
+pub mod flow;
 pub mod keys;
 pub mod live;
 pub mod locker;

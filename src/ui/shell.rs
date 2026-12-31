@@ -9,6 +9,7 @@ use crate::core::{
     live::{self, Live},
     api::{self, Api, Error, Op, QrState, Res},
     audio::Audio,
+    flow::Track,
     lyric::{self, Line},
     matching::{Entry, Phase},
     model::*,
@@ -357,6 +358,10 @@ pub struct Shell {
     dice: u32,
     /// 已经提前取过的歌与音质，失败也不重取
     ahead: Option<(u64, &'static str)>,
+    /// 提前取的那首，留着才会继续下
+    ahead_track: Option<Arc<Track>>,
+    /// 正在放的那首，暂停时也留着，好把它下完
+    track: Option<(u64, Arc<Track>)>,
     /// 提前取好的房间下一首资料
     ahead_song: Option<Song>,
     /// 这条推荐快放完时已核对过待播
@@ -703,6 +708,8 @@ impl Shell {
             repeat: [Repeat::All, Repeat::One, Repeat::Shuffle].into_iter().nth(prefs.repeat as usize).unwrap_or(Repeat::All),
             dice: rand::random(),
             ahead: None,
+            ahead_track: None,
+            track: None,
             ahead_song: None,
             checked_for: 0,
             lines: vec![],
@@ -1578,6 +1585,18 @@ impl Shell {
                 if self.repeat == Repeat::One && self.ups == 0 && !self.drift.on { self.play_at(self.idx, cx) } else { self.step(1, cx) }
             }
         }
+        if self.audio.broke() && self.playing {
+            let at = self.position();
+            self.hush();
+            self.track = None;
+            if self.cutting_in() {
+                self.rejoin(0, true, cx)
+            } else if self.mode == Mode::Solo {
+                // 停在断开的地方，再点播放从这里接着放
+                (self.playing, self.resume_at) = (false, at)
+            }
+            self.tell(tr("网络断开太久，这首歌没有取完"), cx);
+        }
         if self.audio.failed() && self.playing {
             self.playing = false;
             self.hush();
@@ -1590,10 +1609,10 @@ impl Shell {
             self.tell(if deaf { tr("声音设备断开了，接上后会接着放") } else { tr("声音设备接上了") }, cx)
         }
         // 与房间差得明显才纠正，避免频繁跳动
-        if self.mode == Mode::Room && self.playing && !self.loading && n % 8 == 0 && !quiet() {
+        if self.mode == Mode::Room && self.playing && !self.fetching() && n % 8 == 0 && !quiet() {
             let at = self.position();
             if self.audio.position().abs_diff(at) > 1500 && self.room_song.as_ref().is_some_and(|s| at + 2000 < s.ms) {
-                self.audio.seek(at)
+                self.audio.follow(at)
             }
         }
         if n % 4 == 0 {
@@ -1627,6 +1646,10 @@ impl Shell {
             Mode::Solo => self.queue.get(self.idx),
         }
     }
+    /// 想听却还没有声音：正在取，或者后面的还没下到
+    pub(super) fn fetching(&self) -> bool {
+        self.loading || self.playing && self.ready && self.audio.waiting()
+    }
     pub fn position(&self) -> u64 {
         match self.mode {
             Mode::Room => self.room.as_ref().and_then(|r| r.now.as_ref()).map_or(0, |n| n.position(Instant::now())),
@@ -1658,6 +1681,12 @@ impl Shell {
         self.end_count(cx);
         self.seq += 1;
         self.hush();
+        // 不再要的别接着下，占着网速
+        let id = self.now().map(|s| s.id);
+        self.track.take_if(|t| Some(t.0) != id);
+        if self.ahead.is_some_and(|a| Some(a.0) != id) {
+            (self.ahead, self.ahead_track) = (None, None)
+        }
         let Some(song) = self.now().cloned() else {
             self.lines.clear();
             self.lines_for = 0;
@@ -1694,10 +1723,11 @@ impl Shell {
             }
             t.loading = false;
             match r {
-                Ok(file) => {
+                Ok(track) => {
                     let at = if t.mode == Mode::Room { t.position() } else { std::mem::take(&mut t.resume_at) };
                     t.ready = true;
-                    t.audio.load(file, at, t.playing)
+                    t.audio.load(track.clone(), at, t.mode == Mode::Room, t.playing);
+                    t.track = Some((song.id, track))
                 }
                 Err(e) => {
                     t.risk_song = matches!(e, Error::Risk(1..));
@@ -1725,7 +1755,8 @@ impl Shell {
 
     /// 当前这首放稳后，提前取好下一首。只取一首；待播变化时换成新的第一首。
     fn preload(&mut self, cx: &mut Context<Self>) {
-        if self.api.offline || !self.playing || self.loading || self.position() < 5000 {
+        // 这一首下完了再取下一首，不和它抢网速
+        if self.api.offline || !self.playing || self.fetching() || self.position() < 5000 || self.track.as_ref().is_some_and(|t| !t.1.done()) {
             return;
         }
         let in_room = self.mode == Mode::Room;
@@ -1754,15 +1785,18 @@ impl Shell {
             self.next_idx().and_then(|i| self.queue.get(i)).map(|s| s.id)
         };
         let Some(id) = next.filter(|i| self.ahead != Some((*i, self.level)) && self.now().map(|s| s.id) != Some(*i)) else { return };
-        self.ahead = Some((id, self.level));
+        let want = Some((id, self.level));
+        (self.ahead, self.ahead_track) = (want, None);
         let (a, level) = (self.api.clone(), self.level);
         let fut = async move {
             let song = if in_room { a.songs(&[id]).await.ok().and_then(|s| s.into_iter().next()) } else { None };
             // 失败不提示，真正放到时再取
-            let _ = a.fetch(id, level).await;
-            song
+            (song, a.fetch(id, level).await.ok())
         };
-        self.run(cx, fut, move |t, s, _| {
+        self.run(cx, fut, move |t, (s, track), _| {
+            if t.ahead == want {
+                t.ahead_track = track
+            }
             if s.is_some() {
                 t.ahead_song = s
             }

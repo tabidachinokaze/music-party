@@ -678,6 +678,7 @@ PNG、JPEG 或 WebP，20 MB 以内。	PNG, JPEG or WebP, up to 20 MB.	PNG、JPEG
 已恢复，遇到风险会先问你	Restored. You'll be asked when there's a risk	元に戻しました。リスクがあるときに確認します	已恢復，遇到風險會先問你
 通知连接已断开，匹配已停止	Notification connection lost. Matching stopped	通知の接続が切れたため、マッチングを中止しました	通知連線已斷開，配對已停止
 还在这里继续放歌。点图标打开窗口，右键可以退出。	Still playing here. Click the icon to open the window, or right-click to quit.	ここで再生を続けています。アイコンをクリックするとウィンドウが開き、右クリックで終了できます。	還在這裡繼續放歌。點圖示開啟視窗，右鍵可以退出。
+网络断开太久，这首歌没有取完	The network was down too long, so this song didn't finish loading	接続が長く切れていたため、この曲を最後まで読み込めませんでした	網路斷開太久，這首歌沒有取完
 没能播放这首歌，请检查声音设备	Couldn't play this song. Check your sound device	この曲を再生できませんでした。サウンドデバイスを確認してください	沒能播放這首歌，請檢查聲音裝置
 声音设备断开了，接上后会接着放	Sound device disconnected. Playback resumes when it's back	サウンドデバイスが切断されました。接続すると続きから再生します	聲音裝置斷開了，接上後會接著放
 声音设备接上了	Sound device connected	サウンドデバイスが接続されました	聲音裝置接上了

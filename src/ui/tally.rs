@@ -43,7 +43,7 @@ impl Shell {
         if !self.reporting() {
             return;
         }
-        if !self.playing || !self.ready || self.loading {
+        if !self.playing || !self.ready || self.fetching() {
             self.tally.last = None;
             return;
         }
