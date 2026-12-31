@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use gpui_kit::{prelude::*, *};
-use music_party::core::{desk, memo, outside, startup, tongue};
+use music_party::core::{crash, desk, memo, outside, startup, tongue};
 use music_party::ui::{MatchCancellations, frame, shell::Shell};
 
 /// 藏起窗口、小窗置顶、歌词不挡鼠标，这些 Wayland 都不给普通程序做，所以有 X11（含 XWayland）就用它
@@ -44,6 +44,7 @@ fn main() {
         desk::forget();
         return outside::forget();
     }
+    crash::watch();
     // 开机时自己启动的不弹窗口；已经开着就不用管
     let tray = startup::in_tray();
     if tray && desk::running() {

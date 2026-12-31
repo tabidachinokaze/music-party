@@ -70,7 +70,7 @@ pub struct Kit {
     pub grid: ScrollHandle,
     draft: Option<Draft>,
     take: Option<(Take, u64)>,
-    voice: Option<Audio>,
+    pub(super) voice: Option<Audio>,
     /// 正在听的那条：消息编号、地址、是否已经响了
     on: Option<(u64, String, bool)>,
     ended: u64,
@@ -509,8 +509,8 @@ impl Shell {
     pub(super) fn soften(&self) -> f32 {
         if self.media.take.is_some() { 0. } else if self.media.on.is_some() { 0.15 } else { 1. }
     }
-    fn revolume(&self, cx: &App) {
-        self.audio.volume(self.vol.read(cx).value().start() / 100. * self.soften())
+    pub(super) fn revolume(&self, cx: &App) {
+        self.audio.volume(self.loudness(self.vol.read(cx).value().start()))
     }
     pub(super) fn mic_btn(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         tint(ic("mic", "mic", tr("录语音"), c(INK))).size(px(46.)).on_click(cx.listener(|t, _, _, cx| {
@@ -701,6 +701,7 @@ impl Shell {
     }
     fn play_voice(&mut self, file: PathBuf, cx: &App) {
         let v = self.media.voice.get_or_insert_with(|| Audio::new(self.api.offline));
+        v.output(self.sound.out.as_ref().map(|o| o[0].clone()));
         self.media.ended = v.ended();
         v.volume((self.vol.read(cx).value().start() / 100.).max(0.3));
         v.load(Track::whole(file), 0, false, true);

@@ -269,7 +269,7 @@ impl Shell {
     pub(super) fn set_volume(&mut self, v: f32, window: &mut Window, cx: &mut Context<Self>) -> f32 {
         let v = v.clamp(0., 100.);
         self.vol.update(cx, |s, cx| s.set_value(v, window, cx));
-        self.audio.volume(v / 100. * self.soften());
+        self.audio.volume(self.loudness(v));
         cx.notify();
         v
     }

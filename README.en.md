@@ -50,7 +50,7 @@ Update from inside the old version, or download and install the new one. On Wind
 
 ## Your data
 
-Sign-ins, preferences and caches stay on your computer: `%LOCALAPPDATA%\music-party` on Windows, `~/.local/share/music-party` on Linux. The app talks only to NetEase and its messaging service, and to GitHub when checking for updates. Listening time is not reported unless you turn that on. Uninstalling leaves this data in place.
+Sign-ins, preferences and caches stay on your computer: `%LOCALAPPDATA%\music-party` on Windows, `~/.local/share/music-party` on Linux. The app talks only to NetEase and its messaging service, and to GitHub when checking for updates. Listening time is not reported unless you turn that on. Crash reports are only saved on your computer and never uploaded. Uninstalling leaves this data in place.
 
 Members-only, preview and unavailable songs follow your account's rights. There is no way around them here.
 

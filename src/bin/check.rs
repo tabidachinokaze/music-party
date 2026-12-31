@@ -1,4 +1,4 @@
-//! 接口自检。`flow` 用本机的慢速服务试边下边放，音量为 0，不登录也不上网；`stream` 取一首歌的真实音源（一次接口请求），看能不能跳着下；`cloud-write` 会改动 b 号的云盘，要先经用户同意：传一首自己生成的测试音，核对后删掉；`push-gap` 用 b 号开一间公开房推三首歌，约两分钟后退房，也要先经用户同意；`singer` 只读，看歌手的全部歌曲和专辑翻页、排序、相似歌手、粉丝数和介绍；`star-write` 会改动 b 号的收藏，要先经用户同意：歌手、专辑、歌单各收藏一个没收藏过的，核对后取消；`shelves` 只读，b 看听歌排行、收藏的歌手、各类收藏状态，以及和 a 都喜欢几首；`people` 只读，b 看 a 的主页、关注和粉丝翻页、搜用户；`cut` 从 b 号歌单移除 `add` 加的那首；`make` 给 b 号新建一个仅自己可见的歌单（会留下）；`notes` 只读，看评论翻页；`private` 只读，看 `make` 建的歌单是否仅自己可见；`recent` 只读 b 号的最近播放；`add` 往 b 号歌最少的自建歌单真加一首歌（会改动歌单，不会移除）；`find` 只读检查搜索翻页、专辑和加歌单前的核对；`hello` 让 a 给 b 发一句，`unread` 看 b 的未读，配合界面测提醒；`dm` 让 b 接收私信通知、a 发一句，量多久收到，再清未读；`talk` 用 b 号私密房测表情、@ 和成员推歌记录，测完退房；`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
+//! 接口自检。`flow` 用本机的慢速服务试边下边放，音量为 0，不登录也不上网；`gain` 看音源地址里的响度数据（一次接口请求）；`stream` 取一首歌的真实音源（一次接口请求），看能不能跳着下；`cloud-write` 会改动 b 号的云盘，要先经用户同意：传一首自己生成的测试音，核对后删掉；`push-gap` 用 b 号开一间公开房推三首歌，约两分钟后退房，也要先经用户同意；`singer` 只读，看歌手的全部歌曲和专辑翻页、排序、相似歌手、粉丝数和介绍；`star-write` 会改动 b 号的收藏，要先经用户同意：歌手、专辑、歌单各收藏一个没收藏过的，核对后取消；`shelves` 只读，b 看听歌排行、收藏的歌手、各类收藏状态，以及和 a 都喜欢几首；`people` 只读，b 看 a 的主页、关注和粉丝翻页、搜用户；`cut` 从 b 号歌单移除 `add` 加的那首；`make` 给 b 号新建一个仅自己可见的歌单（会留下）；`notes` 只读，看评论翻页；`private` 只读，看 `make` 建的歌单是否仅自己可见；`recent` 只读 b 号的最近播放；`add` 往 b 号歌最少的自建歌单真加一首歌（会改动歌单，不会移除）；`find` 只读检查搜索翻页、专辑和加歌单前的核对；`hello` 让 a 给 b 发一句，`unread` 看 b 的未读，配合界面测提醒；`dm` 让 b 接收私信通知、a 发一句，量多久收到，再清未读；`talk` 用 b 号私密房测表情、@ 和成员推歌记录，测完退房；`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
 use music_party::core::{account, api::*, audio::Audio, flow::Track, live::{Live, feed, watch}, notice, room::{Invite, Pace, Timeline}, wait::{End, Waiting, too_soon}};
 use std::time::{Duration, Instant};
 
@@ -7,6 +7,8 @@ mod entry;
 #[cfg(feature = "shot")]
 #[path = "check/flow.rs"]
 mod flow;
+#[path = "check/crash.rs"]
+mod crash;
 
 fn say<T>(name: &str, r: &Res<T>, f: impl Fn(&T) -> String) -> bool {
     match r {
@@ -911,6 +913,11 @@ async fn write_cloud(b: &Api) {
 }
 
 fn main() {
+    // `crash thread|main|memory`：不登录，看出错时有没有记下来
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "crash") {
+        return crash::run(args.get(i + 1).map_or("", |s| s));
+    }
     let write = std::env::args().any(|a| a == "write");
     runtime().block_on(async {
         let gap = || tokio::time::sleep(Duration::from_millis(900));
@@ -1195,6 +1202,9 @@ fn main() {
         let a = Api::new(Some(first));
         if std::env::args().any(|a| a == "url") {
             return source(&a, 442682).await;
+        }
+        if std::env::args().any(|a| a == "gain") {
+            return music_party::core::shape::gains(&a, &[1971144922, 442682, 442760, 2150216919, 1901371647, 27808044], "exhigh").await;
         }
         #[cfg(feature = "shot")]
         if std::env::args().any(|a| a == "stream") {

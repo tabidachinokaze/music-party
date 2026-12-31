@@ -1,7 +1,7 @@
 //! 边下边放：从本机缓存里挑一首无损和一首 MP3，用本机的慢速服务当网易云，音量为 0 地真放。
 //! 不登录，也不访问外网。
 use music_party::core::{
-    audio::Audio,
+    audio::{Audio, outputs},
     flow::{Reader, Track, trial::{open, site}},
 };
 use rodio::{Decoder, Source};
@@ -35,6 +35,9 @@ pub fn run() {
     all.sort();
     let pick = |head: fn(&[u8]) -> bool, least: u64| all.iter().find(|(n, p)| *n > least && fs::read(p).is_ok_and(|b| head(&b))).map(|x| x.1.clone());
     let songs = [("无损", pick(|b| b.starts_with(b"fLaC"), 20_000_000)), ("MP3", pick(|b| b.starts_with(b"ID3") || b.starts_with(&[0xff, 0xfb]), 9_000_000))];
+    if let Some(p) = songs[1].1.clone().or(songs[0].1.clone()) {
+        devices(p)
+    }
     std::thread::scope(|s| {
         for (kind, file) in songs {
             let Some(file) = file else { println!("SKIP 缓存里没有合适的{kind}"); continue };
@@ -176,4 +179,21 @@ pub async fn live(a: &music_party::core::api::Api, id: u64) {
     show(d == 20_000, "真实地址", format!("{:.1} MB，本来没有缓存 {fresh}，拿到地址并连上 {asked} 毫秒，跳到八成处解出声音 {took} 毫秒，当时还没下完 {jumped}", t.len() as f64 / 1e6));
     let ok = t.finish().await.is_ok_and(|p| fs::metadata(p).is_ok_and(|m| m.len() == t.len()));
     show(ok, "真实地址", format!("整首下完 {} 毫秒", from.elapsed().as_millis()))
+}
+
+/// 换到每个接着的输出设备再换回来，进度要接得上。选一个不存在的时用系统的
+fn devices(song: PathBuf) {
+    let l = outputs();
+    println!("     输出设备 {} 个：{}", l.len(), l.iter().map(|d| d[1].as_str()).collect::<Vec<_>>().join("、"));
+    let a = Audio::new(false);
+    a.volume(0.);
+    a.load(Track::whole(song), 5000, false, true);
+    sleep(ms(500));
+    for (name, id) in l.iter().map(|d| (d[1].clone(), Some(d[0].clone()))).chain([("不存在的".into(), Some("wasapi:{没有}".into())), ("跟随系统".into(), None)]) {
+        let (from, at) = (Instant::now(), a.position());
+        a.output(id);
+        sleep(ms(1500));
+        let (gone, went) = (from.elapsed().as_millis() as u64, a.position() - at.min(a.position()));
+        show(!a.failed() && !a.deaf() && went > 300 && went < gone, "换到", format!("{name}：{gone} 毫秒里放了 {went} 毫秒"))
+    }
 }

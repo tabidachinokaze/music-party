@@ -241,8 +241,14 @@ pub fn switch(id: impl Into<ElementId>, label: impl Into<SharedString>, note: Op
 }
 /// 点了会打开别的东西的设置，右边写现在是什么或要做什么
 pub fn opener(id: impl Into<ElementId>, label: impl Into<SharedString>, value: impl Into<SharedString>) -> Stateful<Div> {
-    let (label, value) = (label.into(), value.into());
-    setting(id, label.clone(), None, div().text_color(c(LINK)).font_weight(FontWeight::MEDIUM).child(value.clone())).role(Role::Button).aria_label(format!("{label}: {value}"))
+    opener_of(id, label.into(), None, value.into())
+}
+/// 名字下面再加一句说明
+pub fn opener_with(id: impl Into<ElementId>, label: impl Into<SharedString>, note: impl Into<SharedString>, value: impl Into<SharedString>) -> Stateful<Div> {
+    opener_of(id, label.into(), Some(note.into()), value.into())
+}
+fn opener_of(id: impl Into<ElementId>, label: SharedString, note: Option<SharedString>, value: SharedString) -> Stateful<Div> {
+    setting(id, label.clone(), note, div().max_w(px(230.)).truncate().text_color(c(LINK)).font_weight(FontWeight::MEDIUM).child(value.clone())).role(Role::Button).aria_label(format!("{label}: {value}"))
 }
 pub fn txt(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     let label = label.into();

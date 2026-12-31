@@ -18,6 +18,7 @@ mod keys;
 mod roam;
 mod locker;
 mod sleep;
+mod sound;
 mod steps;
 mod square;
 mod icons;

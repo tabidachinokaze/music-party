@@ -1,7 +1,7 @@
 //! 播放：独立线程持有声卡。没有声卡时照常运行，只是没有声音。
 //! 换耳机、拔音箱时跟着系统的默认设备走，从断开的地方接着放。
 use super::flow::{Reader, Seat, Track};
-use rodio::{CpalError, CpalErrorKind, Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source};
+use rodio::{CpalError, CpalErrorKind, Decoder, Device, DeviceSinkBuilder, DeviceTrait, MixerDeviceSink, Player, Source, cpal::{self, traits::HostTrait}};
 use std::{
     io::{Read, Seek, SeekFrom},
     sync::{
@@ -19,6 +19,8 @@ enum Cmd {
     Pause(bool),
     Seek(u64, Option<Instant>),
     Volume(f32),
+    /// 输出设备的编号，空的跟随系统
+    Out(String),
     Stop,
     /// 假装声音设备断开了
     #[cfg(test)]
@@ -76,6 +78,10 @@ impl Audio {
     pub fn volume(&self, v: f32) {
         let _ = self.tx.send(Cmd::Volume(v.clamp(0., 1.)));
     }
+    /// 换输出设备，正放着的从原处接着放
+    pub fn output(&self, id: Option<String>) {
+        let _ = self.tx.send(Cmd::Out(id.unwrap_or_default()));
+    }
     pub fn stop(&self) {
         self.s.pos.store(0, Relaxed);
         let _ = self.tx.send(Cmd::Stop);
@@ -107,9 +113,30 @@ impl Audio {
 struct Out {
     sink: MixerDeviceSink,
     gone: Arc<AtomicBool>,
+    /// 选定的设备没接上，先用系统的
+    stray: bool,
 }
 
-fn open() -> Option<Out> {
+/// 现在接着的输出设备：编号和名字
+pub fn outputs() -> Vec<[String; 2]> {
+    let l = cpal::default_host().output_devices();
+    let mut l: Vec<_> = l.into_iter().flatten().filter_map(|d| Some([d.id().ok()?.to_string(), d.description().ok()?.name().to_string()])).collect();
+    l.sort_by(|a, b| a[1].cmp(&b[1]));
+    l
+}
+fn find(id: &str) -> Option<Device> {
+    cpal::default_host().device_by_id(&id.parse().ok()?)
+}
+
+fn open(want: &str) -> Option<Out> {
+    let device = if want.is_empty() { None } else { find(want) };
+    let own = device.and_then(|d| connect(DeviceSinkBuilder::from_device(d).ok()?));
+    let stray = own.is_none() && !want.is_empty();
+    let (sink, gone) = own.or_else(|| connect(DeviceSinkBuilder::from_default_device().ok()?))?;
+    Some(Out { sink, gone, stray })
+}
+
+fn connect(b: DeviceSinkBuilder) -> Option<(MixerDeviceSink, Arc<AtomicBool>)> {
     let gone = Arc::new(AtomicBool::new(false));
     let g = gone.clone();
     let heard = move |e: CpalError| {
@@ -118,9 +145,9 @@ fn open() -> Option<Out> {
             g.store(true, Relaxed)
         }
     };
-    let mut sink = DeviceSinkBuilder::from_default_device().and_then(|b| b.with_error_callback(heard).open_sink_or_fallback()).ok()?;
+    let mut sink = b.with_error_callback(heard).open_sink_or_fallback().ok()?;
     sink.log_on_drop(false);
-    Some(Out { sink, gone })
+    Some((sink, gone))
 }
 
 type Song = Decoder<Reader>;
@@ -217,6 +244,8 @@ fn start(o: &Out, d: Song, playing: bool, vol: f32) -> Player {
 /// 断开后等一下再开：拔插那一刻系统会连着变几次
 const SETTLE: Duration = Duration::from_millis(400);
 const RETRY: Duration = Duration::from_secs(2);
+/// 选定的设备没接上时，隔这么久看一眼它回来没有
+const LOOK: Duration = Duration::from_secs(3);
 
 /// 正在放的歌，设备换了以后照着接上
 struct Now {
@@ -240,7 +269,9 @@ fn run(rx: Receiver<Cmd>, s: Arc<Shared>, silent: bool) {
     let mut out: Option<Out> = None;
     let mut now: Option<Now> = None;
     let mut again: Option<Instant> = None;
-    let mut vol = 0.7f32;
+    // 现在的音量和要调到的音量，慢一点点过去，听不出跳
+    let (mut vol, mut goal) = (0.7f32, 0.7f32);
+    let (mut want, mut looked) = (String::new(), Instant::now());
     // 准备好的歌从这里回来，用座位认是不是还要的那一次
     let (made, got) = channel::<(Arc<Seat>, Option<(Song, u64)>)>();
     let begin = |t: Arc<Track>, at: u64, since: Option<Instant>, playing: bool| {
@@ -271,10 +302,11 @@ fn run(rx: Receiver<Cmd>, s: Arc<Shared>, silent: bool) {
                     s.wait.store(false, Relaxed);
                     continue;
                 }
-                if out.as_ref().is_none_or(|o| o.gone.load(Relaxed)) {
+                vol = goal;
+                if out.as_ref().is_none_or(|o| o.stray || o.gone.load(Relaxed)) {
                     // 先放掉旧的再开新的
                     drop(out.take());
-                    out = open()
+                    out = open(&want)
                 }
                 if out.is_some() { now = Some(begin(t, at, since, playing)) } else { s.failed.store(true, Relaxed) }
             }
@@ -300,11 +332,17 @@ fn run(rx: Receiver<Cmd>, s: Arc<Shared>, silent: bool) {
                 }
             }
             Ok(Cmd::Volume(v)) => {
-                vol = v;
-                if let Some(p) = now.as_ref().and_then(|n| n.player.as_ref()) {
-                    p.set_volume(v);
+                goal = v;
+                if now.as_ref().is_none_or(|n| !n.playing) {
+                    vol = v
                 }
             }
+            Ok(Cmd::Out(id)) => if id != want {
+                want = id;
+                if let Some(o) = &out {
+                    o.gone.store(true, Relaxed)
+                }
+            },
             Ok(Cmd::Stop) => {
                 (now, again) = (None, None);
                 s.deaf.store(false, Relaxed);
@@ -316,6 +354,16 @@ fn run(rx: Receiver<Cmd>, s: Arc<Shared>, silent: bool) {
             Ok(Cmd::Cut) => if let Some(o) = &out {
                 o.gone.store(true, Relaxed)
             },
+        }
+        if let Some(p) = now.as_ref().and_then(|n| n.player.as_ref()) && (vol != goal || p.volume() != vol) {
+            vol += (goal - vol).clamp(-0.05, 0.05);
+            p.set_volume(vol)
+        }
+        if now.is_some() && looked.elapsed() > LOOK && let Some(o) = out.as_ref().filter(|o| o.stray) {
+            looked = Instant::now();
+            if find(&want).is_some() {
+                o.gone.store(true, Relaxed)
+            }
         }
         while let Ok((seat, r)) = got.try_recv() {
             let Some(n) = now.as_mut().filter(|n| Arc::ptr_eq(&n.seat, &seat)) else { continue };
@@ -360,7 +408,7 @@ fn run(rx: Receiver<Cmd>, s: Arc<Shared>, silent: bool) {
         }
         if again.is_some_and(|t| Instant::now() >= t) {
             again = None;
-            out = open();
+            out = open(&want);
             match (&out, &now) {
                 (Some(_), Some(n)) => {
                     let (t, playing) = (n.t.clone(), n.playing);

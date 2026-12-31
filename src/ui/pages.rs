@@ -671,6 +671,9 @@ impl Shell {
         let vol = (fit.w < 860.).then(|| div().mt(px(16.)).child(div().text_size(px(14.)).font_weight(FontWeight::MEDIUM).child(tr("音量"))).child(div().flex().items_center().gap(px(12.)).h(px(44.)).max_w(px(280.)).on_scroll(Self::vol_wheel(false, cx)).child(icon("vol", 20., c(RIVER))).child(div().flex_1().child(Slider::new(&self.vol).accessibility_label(tr("我的音量"))))));
         let name = |s: &'static str| div().mt(px(16.)).text_size(px(14.)).font_weight(FontWeight::MEDIUM).child(s);
         let play = div().flex_1().min_w(px(280.)).child(hd(tr("播放##设置"))).child(div().text_size(px(14.)).font_weight(FontWeight::MEDIUM).child(tr("音质"))).child(q).child(sub(tr("高音质需要账号有相应权限。"))).children(vol)
+            .child(name(tr("声音")))
+            .child(self.even_setting(cx))
+            .children(self.out_setting(cx))
             .child(name(tr("歌词")))
             .child(switch("set-tr", tr("显示译文"), None, self.translate).on_click(cx.listener(|t, _, _, cx| {
                 t.translate = !t.translate;
@@ -709,6 +712,7 @@ impl Shell {
             .child(div().flex().flex_none().flex_wrap().gap_x(px(72.)).gap_y(px(28.)).child(acc).child(play).child(look))
             .child(keys)
             .child(div().flex_none().child(hd(tr("鼠标操作"))).child(sub(tr("在音量条上滚滚轮：调音量。自己听时双击一句歌词，从那里开始放。窄窗口点封面看歌词，再点一下翻回来。")).max_w(px(720.))).child(sub(tr("歌曲上点右键：下一首播放、加到队列、加到歌单、查看评论等。“接下来”里的歌可以拖动排序。")).max_w(px(720.))))
+            .child(self.files_setting(cx).flex_none())
             .child(self.renew_setting(cx).flex_none())
             .child(self.about_links().flex_none().child(sub(tr("这是第三方播放器，和网易云音乐官方无关。登录信息只保存在这台电脑上。网易云提示网络有风险时，程序会先问你是否继续，每次打开只问一次；不继续就暂停所有请求 30 分钟。")).max_w(px(720.))).when(self.risk_never, |d| {
                 d.child(div().mt(px(8.)).child(sub(tr("你选过不再提示，现在遇到风险会直接继续。")))).child(div().flex().child(txt("risk-back", tr("恢复风险提示")).on_click(cx.listener(|t, _, _, cx| t.restore_risk(cx)))))

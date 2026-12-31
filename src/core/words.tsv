@@ -958,3 +958,21 @@ PNG、JPEG 或 WebP，20 MB 以内。	PNG, JPEG or WebP, up to 20 MB.	PNG、JPEG
 待推送 {} 首	{} waiting	追加待ち {} 曲	待推送 {} 首
 待推	Waiting	待機中	待推
 没能发给{}	Couldn't send to {}	{}に送信できませんでした	沒能發給{}
+音量均衡	Even out volume	音量をそろえる	音量均衡
+让每首歌差不多响，换歌时不会忽大忽小。	Keeps songs about equally loud, so the volume doesn't jump between them.	曲ごとの音の大きさをそろえ、切り替わりで急に変わらないようにします。	讓每首歌差不多響，換歌時不會忽大忽小。
+声音	Sound	サウンド	聲音
+输出设备	Output device	出力デバイス	輸出裝置
+跟随系统##设备	System default	システムの既定	跟隨系統
+系统换到哪个设备，声音就跟到哪个	Moves with the system's default device	システムの既定デバイスに合わせて切り替わります	系統換到哪個裝置，聲音就跟到哪個
+没有接上，先用系统的，接上后自动换回来	Not connected. Using the system default until it's back.	未接続です。つながるまではシステムの既定を使います	沒有接上，先用系統的，接上後自動換回來
+本机文件	Files on this computer	このPCのファイル	本機檔案
+歌曲缓存	Song cache	曲のキャッシュ	歌曲快取
+最多留 1 GB，满了先删最久没听的。点一下可以清空。	Keeps up to 1 GB and drops the songs you haven't played for longest. Click to clear.	最大 1 GB。いっぱいになると、長く聴いていない曲から消します。クリックで空にできます。	最多留 1 GB，滿了先刪最久沒聽的。點一下可以清空。
+正在算…	Checking…	確認中…	正在計算…
+崩溃记录	Crash reports	クラッシュの記録	當機記錄
+程序出错时记下的版本和出错位置，只存在这台电脑上。反馈问题时可以附上。	The version and location of an error, kept only on this computer. You can attach one when reporting a problem.	エラーが起きたときのバージョンと場所です。このPCにだけ保存されます。不具合の報告に添えられます。	程式出錯時記下的版本和出錯位置，只存在這台電腦上。回報問題時可以附上。
+{} 份	{} {0|report|reports}	{} 件	{} 份
+清空歌曲缓存？	Clear the song cache?	曲のキャッシュを空にしますか？	清空歌曲快取？
+听过的歌下次要重新下载。正在放的这首会留着，歌单和登录不受影响。	Songs will download again next time you play them. The one playing now stays. Your playlists and login aren't affected.	聴いた曲は次回ダウンロードし直します。再生中の曲は残ります。プレイリストとログインには影響しません。	聽過的歌下次要重新下載。正在放的這首會留著，歌單和登入不受影響。
+清出了 {}	Freed {}	{} を空けました	清出了 {}
+上次意外退出了，记录留在本机，设置里可以查看	Music Party closed unexpectedly last time. The report is on this computer; see Settings.	前回は予期せず終了しました。記録はこのPCにあり、設定から確認できます	上次意外退出了，記錄留在本機，設定裡可以查看

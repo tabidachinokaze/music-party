@@ -14,7 +14,7 @@ use crate::core::{
     matching::{Entry, Phase},
     model::*,
     room::{Invite, Pace, Peek, Pick, Room, Talk, Timeline, mentions},
-    startup,
+    startup, crash,
 };
 use super::{
     browse::{Adding, Found, Seen},
@@ -108,6 +108,10 @@ pub enum Dialog {
     Unfollow,
     Unstar,
     Sleep,
+    /// 选输出设备
+    Output,
+    /// 清空歌曲缓存
+    Cache,
     /// 聊天里的大图
     Pic,
 }
@@ -208,6 +212,7 @@ pub struct Shell {
     /// 选的是几分钟
     pub(super) sleep_min: u64,
     pub(super) sleep_whole: bool,
+    pub(super) sound: super::sound::Sound,
     /// 全局快捷键开着；哪几个没注册上
     pub(super) keys: bool,
     pub(super) keys_bad: u16,
@@ -359,9 +364,9 @@ pub struct Shell {
     /// 已经提前取过的歌与音质，失败也不重取
     ahead: Option<(u64, &'static str)>,
     /// 提前取的那首，留着才会继续下
-    ahead_track: Option<Arc<Track>>,
+    pub(super) ahead_track: Option<Arc<Track>>,
     /// 正在放的那首，暂停时也留着，好把它下完
-    track: Option<(u64, Arc<Track>)>,
+    pub(super) track: Option<(u64, Arc<Track>)>,
     /// 提前取好的房间下一首资料
     ahead_song: Option<Song>,
     /// 这条推荐快放完时已核对过待播
@@ -525,7 +530,7 @@ impl Shell {
             }),
             cx.subscribe(&vol, |t, _, e: &SliderEvent, _| {
                 if let SliderEvent::Change(v) = e {
-                    t.audio.volume(v.start() / 100. * t.soften());
+                    t.audio.volume(t.loudness(v.start()));
                     t.mini.keep()
                 }
             }),
@@ -596,6 +601,7 @@ impl Shell {
             sleep: Default::default(),
             sleep_min: 0,
             sleep_whole: false,
+            sound: super::sound::Sound { even: prefs.even, out: prefs.out.clone(), ..Default::default() },
             keys: prefs.keys,
             keys_bad: 0,
             binds: crate::core::keys::Binds(prefs.binds.clone()),
@@ -755,7 +761,9 @@ impl Shell {
             _subs: subs,
             prefs,
         };
-        t.audio.volume(t.prefs.volume / 100.);
+        t.audio.volume(t.loudness(t.prefs.volume));
+        t.send_out();
+        if crash::fresh() { t.tell(tr("上次意外退出了，记录留在本机，设置里可以查看"), cx) }
         t.restore_queue(cx);
         t.recolor(window, cx);
         if !demo {
@@ -1154,6 +1162,7 @@ impl Shell {
         (self.sel, self.tidy, self.cloud.tidy) = (None, None, false);
         match p {
             Page::Messages => self.load_chats(cx),
+            Page::Settings => self.weigh(cx),
             Page::Room if self.room.is_none() => self.find_room(cx),
             Page::Player => self.load_extra(cx),
             _ => {}
@@ -1399,7 +1408,7 @@ impl Shell {
             Some(a) if std::env::var_os("MP_ACCOUNT").is_none() => a.uid.clone(),
             _ => self.prefs.uid.clone(),
         };
-        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), translate: self.translate, romaji: self.romaji, tray: self.tray, place: self.frame.on, links: self.prefs.links, told: self.prefs.told, notify: self.notify, report: self.report.clone(), keys: self.keys, binds: self.binds.0.clone(), band: self.band.set.clone(), mini_at: self.mini.at, theme: self.theme, renew: self.renew_auto, lang: self.lang.clone(), zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
+        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), even: self.sound.even, out: self.sound.out.clone(), translate: self.translate, romaji: self.romaji, tray: self.tray, place: self.frame.on, links: self.prefs.links, told: self.prefs.told, notify: self.notify, report: self.report.clone(), keys: self.keys, binds: self.binds.0.clone(), band: self.band.set.clone(), mini_at: self.mini.at, theme: self.theme, renew: self.renew_auto, lang: self.lang.clone(), zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
         if p != self.prefs {
             memo::save_prefs(&p);
             self.prefs = p
@@ -1569,7 +1578,12 @@ impl Shell {
             self.load_chats(cx)
         }
         if n % 20 == 0 {
-            self.save(cx)
+            self.save(cx);
+            if active && self.page == Page::Settings { self.weigh(cx) }
+        }
+        // 一直开着不关的也要清理，10 分钟一次
+        if n % 2400 == 0 && !self.api.offline {
+            cx.background_executor().spawn(async { api::trim_cache() }).detach()
         }
         self.settle(cx);
         self.count_time(cx);
@@ -1726,8 +1740,10 @@ impl Shell {
                 Ok(track) => {
                     let at = if t.mode == Mode::Room { t.position() } else { std::mem::take(&mut t.resume_at) };
                     t.ready = true;
-                    t.audio.load(track.clone(), at, t.mode == Mode::Room, t.playing);
-                    t.track = Some((song.id, track))
+                    t.track = Some((song.id, track.clone()));
+                    t.revolume(cx);
+                    t.audio.load(track, at, t.mode == Mode::Room, t.playing);
+                    t.learn_loud(cx)
                 }
                 Err(e) => {
                     t.risk_song = matches!(e, Error::Risk(1..));

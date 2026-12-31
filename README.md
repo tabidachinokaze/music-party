@@ -50,7 +50,7 @@
 
 ## 你的数据
 
-登录、偏好和缓存只存在本机：Windows 在 `%LOCALAPPDATA%\music-party`，Linux 在 `~/.local/share/music-party`。程序只连接网易云和它的消息服务；检查更新时连接 GitHub。听歌时长默认不上报，要在设置里自己打开。卸载不会删除这些数据。
+登录、偏好和缓存只存在本机：Windows 在 `%LOCALAPPDATA%\music-party`，Linux 在 `~/.local/share/music-party`。程序只连接网易云和它的消息服务；检查更新时连接 GitHub。听歌时长默认不上报，要在设置里自己打开。程序出错时的记录也只留在本机，不会上传。卸载不会删除这些数据。
 
 会员歌曲、试听和灰色歌曲按你的账号权限播放，不提供绕过的办法。
 

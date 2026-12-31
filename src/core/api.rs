@@ -5,6 +5,7 @@ use crate::tf;
 use super::{
     account::Account,
     flow::Track,
+    loud::Loud,
     matching::{Permit, Window as MatchWindow},
     memo::Heard,
     model::*,
@@ -14,7 +15,7 @@ use ncm_api_rs::{util::cookie, ApiClient, CryptoType, RequestOption};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc, OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
@@ -866,6 +867,10 @@ impl Api {
     /// 音源地址。顺序与用户的 Electron 版一致：先用 SDK 的默认方式取新接口，报错再退到旧接口。
     /// 没有权限时返回说明，不找第三方音源。遇到风险提示且用户没有同意继续时，不再试旧接口。
     pub async fn song_url(&self, id: u64, level: &str) -> Res<String> {
+        self.source(id, level).await.map(|s| s.0)
+    }
+    /// 音源地址和这首歌的响度
+    async fn source(&self, id: u64, level: &str) -> Res<(String, Loud)> {
         let first = self.call_by(CryptoType::Xeapi, "/api/song/enhance/player/url/v1", json!({"ids": format!("[{id}]"), "level": level, "encodeType": "flac"})).await;
         let v = match first {
             Ok(v) => v,
@@ -874,7 +879,7 @@ impl Api {
         };
         let d = &v["data"][0];
         let url = text(&d["url"]);
-        if url.is_empty() { Err(Error::Denied(tr("这首歌当前账号没有可用音源").into())) } else { Ok(url) }
+        if url.is_empty() { Err(Error::Denied(tr("这首歌当前账号没有可用音源").into())) } else { Ok((url, Loud::parse(d))) }
     }
     /// 取一首歌，开始下载就返回，边下边放。已有缓存时不联网；同一首同时只下载一次，后来的接着用。
     /// 返回的东西都丢掉后停止下载。
@@ -889,14 +894,29 @@ impl Api {
             return Ok(t);
         }
         if path.exists() {
-            return Ok(Track::whole(path));
+            touch(&path);
+            let t = Track::whole(path.clone());
+            t.set_loud(Loud::read(&path));
+            return Ok(t);
         }
-        let url = self.song_url(id, level).await?;
-        let Some(t) = Track::open(url.clone(), path.clone()).await? else { return audio(id, level, url).await.map(Track::whole) };
+        let (url, loud) = self.source(id, level).await?;
+        let t = match Track::open(url.clone(), path.clone()).await? {
+            Some(t) => t,
+            None => Track::whole(audio(id, level, url).await?),
+        };
+        loud.save(&path);
+        t.set_loud(loud);
         let mut live = LIVE.lock().unwrap();
         live.retain(|_, t| t.strong_count() > 0);
         live.insert(path, Arc::downgrade(&t));
         Ok(t)
+    }
+    /// 以前缓存的歌没有响度数据，补问一次记下来
+    pub async fn learn(&self, t: &Track, id: u64, level: &str) -> Res<()> {
+        let loud = self.source(id, level).await?.1;
+        loud.save(&cache_path("audio", &audio_key(id, level)));
+        t.set_loud(loud);
+        Ok(())
     }
     /// 一页评论、总数、下一页的位置。`hot` 为热门，否则按时间从新到旧；`from` 为空取第一页
     pub async fn comments(&self, id: u64, hot: bool, page: usize, from: &str) -> Res<(Vec<Comment>, u64, Option<String>)> {
@@ -1313,26 +1333,62 @@ async fn get(url: &str) -> Res<Vec<u8>> {
 
 fn cache_path(kind: &str, key: &str) -> PathBuf {
     let h = key.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
-    super::account::data_dir().join("cache").join(kind).join(format!("{h:016x}"))
+    cache_dir(kind).join(format!("{h:016x}"))
 }
 
-/// 清理缓存：超出上限时从最久未写入的开始删
-pub fn trim_cache() {
-    super::flow::sweep(&super::account::data_dir().join("cache").join("audio"));
-    for (kind, limit) in [("audio", 1u64 << 30), ("cover", 200 << 20), ("voice", 50 << 20)] {
-        let Ok(dir) = std::fs::read_dir(super::account::data_dir().join("cache").join(kind)) else { continue };
-        let mut files: Vec<_> = dir.flatten().filter_map(|e| e.metadata().ok().map(|m| (m.modified().ok(), m.len(), e.path()))).collect();
-        let mut total: u64 = files.iter().map(|f| f.1).sum();
-        files.sort();
-        for (_, len, path) in files {
-            if total <= limit {
-                break;
-            }
-            if std::fs::remove_file(path).is_ok() {
-                total -= len
-            }
+/// 记下这个文件刚用过，清理时留得久一些。一小时内记过就不再写
+fn touch(path: &Path) {
+    let now = std::time::SystemTime::now();
+    let old = path.metadata().and_then(|m| m.modified()).is_ok_and(|t| now.duration_since(t).is_ok_and(|d| d.as_secs() > 3600));
+    if old && let Ok(f) = std::fs::File::options().write(true).open(path) {
+        let _ = f.set_modified(now);
+    }
+}
+fn cache_dir(kind: &str) -> PathBuf {
+    super::account::data_dir().join("cache").join(kind)
+}
+/// 缓存里的文件：最后用到的时间、大小、路径。正在下的和歌旁边的响度数据不算
+fn cached_files(dir: &Path) -> Vec<(std::time::SystemTime, u64, PathBuf)> {
+    let l = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| (e.metadata(), e.path()));
+    l.filter(|(_, p)| !p.extension().is_some_and(|e| e == "part" || e == "gain")).filter_map(|(m, p)| m.ok().map(|m| (m.modified().unwrap_or(std::time::UNIX_EPOCH), m.len(), p))).collect()
+}
+fn discard(path: &Path) -> bool {
+    let gone = std::fs::remove_file(path).is_ok();
+    if gone {
+        let _ = std::fs::remove_file(path.with_extension("gain"));
+    }
+    gone
+}
+fn trim(dir: &Path, limit: u64) {
+    let mut files = cached_files(dir);
+    let mut total: u64 = files.iter().map(|f| f.1).sum();
+    files.sort();
+    for (_, len, path) in files {
+        if total <= limit {
+            break;
+        }
+        if discard(&path) {
+            total -= len
         }
     }
+}
+/// 清理缓存：超出上限时从最久没用到的开始删
+pub fn trim_cache() {
+    super::flow::sweep(&cache_dir("audio"));
+    for (kind, limit) in [("audio", 1u64 << 30), ("cover", 200 << 20), ("voice", 50 << 20)] {
+        trim(&cache_dir(kind), limit)
+    }
+}
+/// 缓存的歌一共多大
+pub fn songs_size() -> u64 {
+    cached_files(&cache_dir("audio")).iter().map(|f| f.1).sum()
+}
+/// 清空缓存的歌，`keep` 是正在用的。返回清出多少字节
+pub fn clear_songs(keep: &[PathBuf]) -> u64 {
+    clear(&cache_dir("audio"), keep)
+}
+fn clear(dir: &Path, keep: &[PathBuf]) -> u64 {
+    cached_files(dir).into_iter().filter(|f| !keep.contains(&f.2) && discard(&f.2)).map(|f| f.1).sum()
 }
 
 /// 不超过 `w`×`h` 的图片，保持比例；为 0 取原图
@@ -1351,6 +1407,7 @@ async fn cached(kind: &'static str, key: String, url: String) -> Res<PathBuf> {
         .spawn(async move {
             let path = cache_path(kind, &key);
             if path.exists() {
+                touch(&path);
                 return Ok(path);
             }
             let data = get(&url).await?;
@@ -1461,6 +1518,32 @@ fn play_log(id: u64, secs: u64, done: bool) -> Value {
 mod tests {
     use super::*;
 
+    #[test]
+    fn drops_what_was_not_played_for_longest() {
+        let d = std::env::temp_dir().join(format!("music-party-trim-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let put = |name: &str, days: u64| {
+            std::fs::write(d.join(name), [0; 100]).unwrap();
+            let f = std::fs::File::options().write(true).open(d.join(name)).unwrap();
+            f.set_modified(std::time::SystemTime::now() - Duration::from_secs(days * 86400)).unwrap()
+        };
+        for (n, days) in [("a", 9), ("b", 8), ("c", 7), ("a.gain", 9), ("b.gain", 8), ("x.1.part", 30)] {
+            put(n, days)
+        }
+        // 最早下的那首刚又听过
+        touch(&d.join("a"));
+        trim(&d, 250);
+        let left = || {
+            let mut l: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+            l.sort();
+            l
+        };
+        assert_eq!(left(), ["a", "a.gain", "c", "x.1.part"]);
+        // 清空时留下正在放的和正在下的
+        assert_eq!(clear(&d, &[d.join("c")]), 100);
+        assert_eq!(left(), ["c", "x.1.part"]);
+        let _ = std::fs::remove_dir_all(d);
+    }
     #[test]
     fn third_batch_reads() {
         let a = Api::demo();

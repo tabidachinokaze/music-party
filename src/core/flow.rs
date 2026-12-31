@@ -3,6 +3,7 @@
 //! 没有人再用这首歌时停止下载，没下完的文件一起删掉。
 use super::{
     api::{Error, Res, runtime},
+    loud::Loud,
     tongue::tr,
 };
 use reqwest::{Client, Response, StatusCode, header};
@@ -64,6 +65,7 @@ pub struct Track {
     grew: Condvar,
     /// 放到文件的哪里，空着的先补它后面的
     near: AtomicU64,
+    loud: Mutex<Loud>,
 }
 
 /// 一次播放读到哪里、还要不要读
@@ -86,7 +88,7 @@ impl Track {
     /// 已经在本机的文件
     pub fn whole(file: PathBuf) -> Arc<Self> {
         let len = fs::metadata(&file).map_or(0, |m| m.len());
-        Arc::new(Self { len, s: Mutex::new(State { file, have: vec![(0, len)], want: None, done: true, bad: false }), grew: Condvar::new(), near: AtomicU64::new(0) })
+        Arc::new(Self { len, s: Mutex::new(State { file, have: vec![(0, len)], want: None, done: true, bad: false }), grew: Condvar::new(), near: AtomicU64::new(0), loud: Mutex::default() })
     }
 
     /// 开始下载，收到回应就返回。`None` 是服务器没说有多大，只能整首下完再放
@@ -105,6 +107,7 @@ impl Track {
                     s: Mutex::new(State { file: part, have: vec![], want: None, done: false, bad: false }),
                     grew: Condvar::new(),
                     near: AtomicU64::new(0),
+                    loud: Mutex::default(),
                 });
                 runtime().spawn(pull(Arc::downgrade(&t), url, first, file, to));
                 Ok(Some(t))
@@ -115,6 +118,16 @@ impl Track {
 
     fn lock(&self) -> MutexGuard<'_, State> {
         self.s.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    pub fn loud(&self) -> Loud {
+        *self.loud.lock().unwrap()
+    }
+    pub(super) fn set_loud(&self, l: Loud) {
+        *self.loud.lock().unwrap() = l
+    }
+    /// 现在的文件，下完前是半截的那个
+    pub fn file(&self) -> PathBuf {
+        self.lock().file.clone()
     }
     pub fn len(&self) -> u64 {
         self.len

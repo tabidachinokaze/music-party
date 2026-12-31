@@ -1,5 +1,6 @@
 pub mod account;
 pub mod clip;
+pub mod crash;
 pub mod api;
 pub mod audio;
 pub mod desk;
@@ -7,6 +8,7 @@ pub mod flow;
 pub mod keys;
 pub mod live;
 pub mod locker;
+pub mod loud;
 pub mod lyric;
 #[cfg(feature = "shot")]
 pub mod mask;

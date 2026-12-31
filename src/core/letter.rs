@@ -178,7 +178,7 @@ pub fn brief(raw: &Value) -> String {
 }
 
 /// 1970 年起的第几天换成年月日
-fn ymd(days: u64) -> (u64, u64, u64) {
+pub(super) fn ymd(days: u64) -> (u64, u64, u64) {
     let z = days + 719_468;
     let (era, doe) = (z / 146_097, z % 146_097);
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;

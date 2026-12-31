@@ -747,6 +747,8 @@ impl Shell {
             }
             Dialog::DropCloud => self.shred_body(box_, title, cx),
             Dialog::Sleep => self.sleep_body(box_, title, cx),
+            Dialog::Output => self.output_body(box_, title(tr("输出设备")), cx),
+            Dialog::Cache => self.cache_body(box_, title(tr("清空歌曲缓存？")), cx),
             Dialog::Unstar => self.unstar_body(box_, title, cx),
             Dialog::Unfollow => self.unfollow_body(box_, title, cx),
             Dialog::Logout => {

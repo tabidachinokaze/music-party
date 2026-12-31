@@ -257,3 +257,14 @@ pub async fn invite_once(b: &Api, to: u64) {
     nap(800).await;
     println!("已不在房间 {:?}", b.room().await.map(|r| r.is_none()));
 }
+
+/// 音源地址里带的响度数据，一次请求问几首
+pub async fn gains(a: &Api, ids: &[u64], level: &str) {
+    let v = a.call_by(ncm_api_rs::CryptoType::Xeapi, "/api/song/enhance/player/url/v1", serde_json::json!({"ids": format!("{ids:?}"), "level": level, "encodeType": "flac"})).await;
+    match v {
+        Ok(v) => for d in v["data"].as_array().into_iter().flatten() {
+            println!("  {} {} gain {} peak {} closedGain {} closedPeak {} br {} 有地址 {}", d["id"], d["level"], d["gain"], d["peak"], d["closedGain"], d["closedPeak"], d["br"], d["url"].is_string())
+        },
+        Err(e) => println!("FAIL {e}"),
+    }
+}

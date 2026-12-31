@@ -11,6 +11,10 @@ pub struct Prefs {
     /// 0 顺序，1 单曲，2 随机
     pub repeat: u8,
     pub level: String,
+    /// 音量均衡，默认开
+    pub even: bool,
+    /// 选定的输出设备：编号和名字，没有就是跟随系统
+    pub out: Option<[String; 2]>,
     pub translate: bool,
     /// 歌词下面显示罗马音
     pub romaji: bool,
@@ -51,7 +55,7 @@ pub struct Prefs {
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Self { volume: 70., repeat: 0, level: "exhigh".into(), translate: false, romaji: false, tray: true, place: false, links: false, told: false, notify: true, report: vec![], keys: false, binds: Default::default(), band: Band::default(), mini_at: None, theme: 0, renew: true, lang: String::new(), zoom: 100, blur: 1, veil: 1, recent: vec![], uid: String::new() }
+        Self { volume: 70., repeat: 0, level: "exhigh".into(), even: true, out: None, translate: false, romaji: false, tray: true, place: false, links: false, told: false, notify: true, report: vec![], keys: false, binds: Default::default(), band: Band::default(), mini_at: None, theme: 0, renew: true, lang: String::new(), zoom: 100, blur: 1, veil: 1, recent: vec![], uid: String::new() }
     }
 }
 
