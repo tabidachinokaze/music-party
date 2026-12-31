@@ -35,7 +35,7 @@ A third-party desktop player for NetEase Cloud Music, built around listening tog
 | Windows 10 1903 or later, 64-bit | `music-party-VERSION-win-x64.exe` | Installs for the current user without administrator rights. It is not code-signed, so Windows may say it "protected your PC"; choose "More info" to run it |
 | Linux x86_64, glibc 2.35 or later | `music-party-VERSION-linux-x86_64.AppImage` | Make it executable and run it. Needs a graphics driver with Vulkan |
 
-Sign in by scanning the code with the NetEase Cloud Music phone app. When a new version is out the app tells you, and you can install it from Settings → Updates. Automatic checks can be turned off.
+Sign in by scanning the code with the NetEase Cloud Music phone app. When a new version is out, a dialog shows what changed and lets you download and install it. Automatic checks can be turned off in Settings → Updates.
 
 ### Upgrading from 0.13.1 or earlier
 
