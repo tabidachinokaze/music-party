@@ -1,12 +1,12 @@
 //! 其余页面与总渲染。
 use crate::core::tongue::tr;
 use crate::tf;
-use super::{browse::TABS, ease::{End, LYRIC}, handy::Origin, look, roam::gap, shell::*, widgets::*};
+use super::{browse::TABS, ease::{End, LYRIC}, handy::Origin, look, motion::{QUICK, SOFT, ease, rise}, roam::gap, shell::*, widgets::*};
 use super::widgets::px;
 use crate::core::model::{Kind, Playlist, Song, clock};
 use gpui_kit::component::slider::Slider;
 use gpui_kit::{prelude::*, *};
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 const BLUE: [u32; 3] = [0xA9D0DE, 0xF6DDC2, 0xB4D6D8];
 const MINT: [u32; 3] = [0xC3DDD5, 0xF6DDC2, 0xA9D0DE];
@@ -38,6 +38,12 @@ impl Render for Shell {
             Page::Settings => self.settings(fit, cx),
             Page::Login => self.login_page(fit, cx),
         };
+        // 从一个歌单到另一个，也算换了一页
+        let at = self.page as u64 * 1_000_003 ^ match self.page {
+            Page::List => self.open.1,
+            Page::User => self.who.uid,
+            _ => 0,
+        };
         let base = if deep { raw(0x123243) } else { c(PAPER) };
         let mut root = div()
             .relative()
@@ -54,7 +60,7 @@ impl Render for Shell {
         };
         root = root.child(self.side_keys(cx)).child(
             // 滚动的内容到标题栏下边为止，不会钻到窗口按钮底下
-            div().id("page").absolute().left_0().right_0().bottom_0().top(px(look::BAR)).overflow_hidden().child(div().absolute().left_0().right_0().bottom_0().top(px(look::TOP - look::BAR)).child(page)),
+            div().id("page").absolute().left_0().right_0().bottom_0().top(px(look::BAR)).overflow_hidden().child(div().absolute().left_0().right_0().bottom_0().top(px(look::TOP - look::BAR)).child(rise(div().size_full().child(page), ("page-in", at), SOFT, 8.))),
         ).children(self.floats(fit, cx));
         if self.page != Page::Login {
             root = root.child(if self.sel.is_some() && self.on_songs() { self.push_bar(fit, cx) } else { self.dock(fit, deep || night, cx) });
@@ -80,10 +86,16 @@ impl Render for Shell {
         }
         // 遮罩盖着时窗口也要能拖、能关
         root = root.child(look::bar(deep, window, cx));
-        if let Some((msg, _)) = &self.toast {
+        if let Some((msg, n)) = &self.toast {
             root = root.child(
                 div().absolute().left_0().right_0().bottom(px(if fit.phone() { 140. } else { 104. })).flex().justify_center().px(px(18.)).child(
-                    div().id("toast").role(Role::Status).aria_label(msg.clone()).px(px(18.)).py(px(10.)).rounded_full().bg(ca(0x12303F, 0.94)).text_color(wt(1.)).shadow(shadow(10., 30., 0.28)).child(msg.clone()),
+                    div().id("toast").role(Role::Status).aria_label(msg.clone()).px(px(18.)).py(px(10.)).rounded_full().bg(ca(0x12303F, 0.94)).text_color(wt(1.)).shadow(shadow(10., 30., 0.28)).child(msg.clone())
+                        // 中间停着的那段只算一步，不会一直刷新
+                        .with_animations(("toast-in", *n), vec![ease(SOFT), Animation::new(Duration::from_millis(2700)).with_steps(1), ease(SOFT)], |d, step, t| match step {
+                            0 => d.relative().top(px(10. * (1. - t))).opacity(t),
+                            1 => d,
+                            _ => d.opacity(1. - t),
+                        }),
                 ),
             )
         }
@@ -500,7 +512,7 @@ impl Shell {
         let (side, gap) = if fit.full() { (320., 52.) } else if fit.w >= 1080. { (290., 36.) } else { (270., 28.) };
         let (cur, total) = self.time_left();
         let (album, liked, (push_icon, push_say)) = (s.album_id, self.likes.contains(&s.id), self.push_mark(s.id));
-        let art = self.cov(&s.cover, &s.name, w, if fit.phone() { 28. } else { 36. }, cx);
+        let art = self.big_cov(&s, w, if fit.phone() { 28. } else { 36. }, cx);
         let (mark, mode) = match self.repeat {
             Repeat::All => ("repeat", tr("顺序播放，点一下换成单曲循环")),
             Repeat::One => ("once", tr("单曲循环，点一下换成随机播放")),
@@ -607,7 +619,7 @@ impl Shell {
         let mut list = div().id("aside").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.aside_scroll).mx(px(-6.)).px(px(6.)).pt(px(8.));
         match self.side {
             Side::Comments if self.note_of.is_some() => return div().size_full().child(head).into_any_element(),
-            Side::Comments => return div().size_full().flex().flex_col().gap(px(2.)).child(head).child(self.notes_body(cx)).into_any_element(),
+            Side::Comments => return div().size_full().flex().flex_col().gap(px(2.)).child(head).child(rise(self.notes_body(cx), "side-notes", QUICK, 4.)).into_any_element(),
             k => {
                 let next = k == Side::Next;
                 let all = if next { &self.queue } else { &self.similar };
@@ -635,7 +647,7 @@ impl Shell {
                 }, cx))
             }
         }
-        div().size_full().flex().flex_col().gap(px(6.)).child(head).child(list).into_any_element()
+        div().size_full().flex().flex_col().gap(px(6.)).child(head).child(rise(list, ("side-tab", self.side as usize), QUICK, 4.)).into_any_element()
     }
 
     fn settings(&mut self, fit: Fit, cx: &mut Context<Self>) -> AnyElement {

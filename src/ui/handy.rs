@@ -1,7 +1,7 @@
 //! 顺手操作：下一首播放、队列排序与移除、歌曲右键菜单、播放快捷键。
 use crate::core::tongue::tr;
 use crate::tf;
-use super::{shell::*, widgets::*};
+use super::{motion::{QUICK, rise}, shell::*, widgets::*};
 use super::widgets::px;
 use crate::core::{
     model::{Kind, Song, clock},
@@ -284,7 +284,7 @@ impl Shell {
         };
         let veil = div().absolute().inset_0().occlude().on_mouse_down(MouseButton::Left, cx.listener(close)).on_mouse_down(MouseButton::Right, cx.listener(close));
         // 靠近边缘时自动往里收
-        Some(div().absolute().inset_0().child(veil).child(anchored().position(at).snap_to_window_with_margin(px(10.)).child(list)))
+        Some(div().absolute().inset_0().child(veil).child(anchored().position(at).snap_to_window_with_margin(px(10.)).child(rise(list, "menu-in", QUICK, -6.))))
     }
     fn pick_menu(&mut self, act: Do, window: &mut Window, cx: &mut Context<Self>) {
         let Some(m) = self.menu.take() else { return };

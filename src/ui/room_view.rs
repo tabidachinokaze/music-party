@@ -1,7 +1,7 @@
 //! 围坐：左边圆桌，中间只放歌词，右边互动。没有房间时显示开房页。
 use crate::core::tongue::tr;
 use crate::tf;
-use super::{ease::{LYRIC, Type}, look, past::Book, roam::gap, shell::*, widgets::*};
+use super::{ease::{LYRIC, Type}, look, motion::{QUICK, SOFT, ease, fade, rise, show}, past::Book, roam::gap, shell::*, widgets::*};
 use super::widgets::px;
 use crate::core::{api::Op, matching::Phase, model::{Song, clock}, room::{Pick, Talk}};
 use std::time::Instant;
@@ -116,7 +116,7 @@ impl Shell {
         let here: Vec<_> = room.members.iter().filter(|m| !m.left).cloned().collect();
         let table = Table::of(here.len(), w, if fit.phone() { 40. } else { 48. });
         let seat = table.size;
-        let art = self.cov(&song.cover, &song.name, disc, disc / 2., cx);
+        let art = self.big_cov(&song, disc, disc / 2., cx);
         let mut st = div().relative().size(px(w)).flex_none().when(fit.phone(), |d| d.mx_auto());
         st = st.child(div().absolute().left(px(w * 0.18)).top(px(w * 0.18)).rounded_full().shadow(shadow(18., 44., 0.22)).child(art));
         let ring_w = w * 0.7 + 6.;
@@ -225,20 +225,26 @@ impl Shell {
 
     /// 抽屉：中窄从右侧，窄屏从底部
     pub fn drawer(&mut self, fit: Fit, body: AnyElement, cx: &mut Context<Self>) -> Stateful<Div> {
+        let phone = fit.phone();
         let sheet = div().absolute().occlude().bg(c(0xF1F7F9)).shadow(shadow(24., 60., 0.28)).child(body);
         // 有自己的编号，里面的按钮才不会和下面页面上的同名按钮混淆
         div()
             .id("drawer")
             .absolute()
             .inset_0()
-            .child(div().id("scrim").absolute().inset_0().occlude().bg(ca(0x123243, 0.28)).on_click(cx.listener(|t, _, _, cx| {
+            .child(fade(div().id("scrim").absolute().inset_0().occlude().bg(ca(0x123243, 0.28)).on_click(cx.listener(|t, _, _, cx| {
                 if t.note_of.is_some() {
                     return t.close_notes(cx);
                 }
                 t.drawer = false;
                 cx.notify()
-            })))
-            .child(if fit.phone() { sheet.left_0().right_0().bottom_0().top(px(fit.h * 0.26 + look::TOP)).rounded_t(px(32.)).px(px(18.)).pt(px(12.)).pb(px(18.)) } else { sheet.right(px(14.)).top(px(look::BAR + 4.)).bottom(px(14.)).w(px(360.)).rounded(px(32.)).px(px(20.)).pt(px(14.)).pb(px(20.)) })
+            })), "scrim-in", SOFT))
+            .child(if phone { sheet.left_0().right_0().bottom_0().top(px(fit.h * 0.26 + look::TOP)).rounded_t(px(32.)).px(px(18.)).pt(px(12.)).pb(px(18.)) } else { sheet.right(px(14.)).top(px(look::BAR + 4.)).bottom(px(14.)).w(px(360.)).rounded(px(32.)).px(px(20.)).pt(px(14.)).pb(px(20.)) }.with_animation("sheet-in", ease(SOFT), move |d, t| {
+                // 从它靠着的那一边进来
+                let off = 1. - t;
+                let d = d.opacity(show(t));
+                if phone { d.top(px(fit.h * 0.26 + look::TOP + 48. * off)).bottom(px(-48. * off)) } else { d.right(px(14. - 36. * off)) }
+            }))
     }
     pub fn close_btn(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         tint(ic("panel-x", "x", tr("收起面板"), c(INK))).on_click(cx.listener(|t, _, _, cx| {
@@ -278,7 +284,7 @@ impl Shell {
             Tab::Chat => self.chat_tab(cx),
             Tab::People => self.people_tab(cx),
         };
-        div().size_full().flex().flex_col().gap(px(6.)).child(head).child(body).into_any_element()
+        div().size_full().flex().flex_col().gap(px(6.)).child(head).child(rise(body, ("tab-in", self.tab as usize), QUICK, 4.)).into_any_element()
     }
 
     fn queue_tab(&mut self, drawer: bool, cx: &mut Context<Self>) -> Div {
@@ -688,7 +694,7 @@ impl Shell {
         cx.notify()
     }
 
-    pub fn dialog(&mut self, kind: Dialog, fit: Fit, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub fn dialog(&mut self, kind: Dialog, fit: Fit, cx: &mut Context<Self>) -> AnyElement {
         let title = |s: &str| div().flex_1().text_size(px(20.)).font_weight(FontWeight::BOLD).child(s.to_string());
         let mut box_ = div().occlude().flex().flex_col().gap(px(14.)).bg(c(0xF7FBFC)).shadow(shadow(30., 80., 0.35));
         box_ = if fit.phone() { box_.w_full().px(px(18.)).py(px(22.)).rounded_t(px(32.)) } else { box_.w(px(440.)).p(px(26.)).rounded(px(32.)) };
@@ -822,7 +828,10 @@ impl Shell {
             }
         };
         let veil = div().id("dialog").absolute().inset_0().occlude().bg(ca(0x123243, 0.34)).flex().justify_center();
-        if fit.phone() { veil.items_end().child(box_) } else { veil.items_center().p(px(16.)).child(box_) }
+        // 一个弹窗换成另一个时，遮罩不动，只换里面的
+        let box_ = rise(box_, ("dialog-in", kind as usize), SOFT, if fit.phone() { 48. } else { 12. });
+        let veil = if fit.phone() { veil.items_end().child(box_) } else { veil.items_center().p(px(16.)).child(box_) };
+        fade(veil, "veil-in", QUICK).into_any_element()
     }
 
     /// 搜索框：左边线对齐，头像在右

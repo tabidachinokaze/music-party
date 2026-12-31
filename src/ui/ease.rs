@@ -2,7 +2,7 @@
 use crate::core::tongue::tr;
 use crate::tf;
 use super::widgets::px;
-use super::{look, notes::Notes, shell::*, widgets::*};
+use super::{look, motion::{ROLL, Roll, ease}, notes::Notes, shell::*, widgets::*};
 use crate::core::{lyric::Line, model::Song};
 use gpui_kit::{prelude::*, *};
 use std::{
@@ -152,13 +152,23 @@ impl Shell {
             None => span(&high, t.gap, h, cur.unwrap_or(0), true),
         };
         let first = see.start;
+        // 唱到下一句时整块往上滚：滚过去的那句先留着，从它的位置接着走。居中排的没有固定的顶，不滚
+        let roll = Roll::turn(self.roll.get(), self.lines_for, first, t.center || self.peek.is_some(), Instant::now());
+        self.roll.set(Some(roll));
+        let from = roll.from();
+        let up = high[from..first].iter().sum::<f32>() + t.gap * (first - from) as f32;
+        // 上一句缩小让出的高度，正好给这一句变大用，上下几句都从原来的位置接着走
+        let gap = t.gap;
         let mut out = out.on_scroll(cx.listener(move |t: &mut Self, e: &ScrollEvent, _, cx| {
             let by = f32::from(e.delta.pixel_delta(gpui_kit::px(20.)).y) / 40.;
             let at = t.peek.map_or(first as f32, |p| p.0);
             t.peek = (last > 0).then(|| ((at - by).clamp(0., last as f32), Instant::now()));
             cx.notify()
         }));
-        for (i, l) in self.lines.iter().enumerate().skip(see.start).take(see.len()) {
+        if from < first {
+            out = out.child(div().flex_none().h(px(0.)).with_animation(("roll", first), ease(ROLL), move |d, t| d.mt(px(-up * t)).mb(px(-gap))))
+        }
+        for (i, l) in self.lines.iter().enumerate().take(see.end).skip(from) {
             let (on, at) = (Some(i) == cur, l.at);
             let over = if t.night { wt(1.) } else { c(LINK) };
             let one = self.with_copy(

@@ -226,6 +226,8 @@ pub struct Shell {
     pub(super) trace: super::steps::Trace,
     /// 最近一次画歌词的时刻；看不见歌词时不必跟着逐字刷新
     pub(super) words_at: std::cell::Cell<Option<Instant>>,
+    pub(super) roll: std::cell::Cell<Option<super::motion::Roll>>,
+    pub(super) swap: super::motion::Swap,
     pub vol_open: bool,
     /// 展开了专辑或歌单的简介
     pub about_open: bool,
@@ -615,6 +617,8 @@ impl Shell {
             cloud: Default::default(),
             trace: Default::default(),
             words_at: Default::default(),
+            roll: Default::default(),
+            swap: Default::default(),
             vol_open: false,
             about_open: false,
             seen: vec![],

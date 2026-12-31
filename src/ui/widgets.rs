@@ -1,7 +1,7 @@
 //! 颜色、尺寸与通用小组件。
 use crate::core::tongue::{Tongue, now};
 use crate::tf;
-use super::{icons, look::{dark, zoom}, shell::Shell};
+use super::{icons, look::{dark, zoom}, motion::{SOFT, ease}, shell::Shell};
 use crate::core::model::{Card, Kind};
 use gpui_kit::component::{
     input::{Input, InputState},
@@ -271,7 +271,11 @@ pub fn tab(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool, s
         .text_color(c(if on { INK } else { SUB }))
         .font_weight(if on { FontWeight::BOLD } else { FontWeight::MEDIUM })
         .child(label)
-        .when(on, |d| d.child(div().absolute().left_0().right_0().bottom(px(4.)).h(px(3.)).rounded_full().bg(c(LAMP))))
+        .when(on, |d| {
+            // 下划线从中间展开
+            let line = div().absolute().left_0().right_0().bottom(px(4.)).h(px(3.)).rounded_full().bg(c(LAMP));
+            d.child(line.with_animation("line-in", ease(SOFT), |d, t| d.left(relative(0.4 * (1. - t))).right(relative(0.4 * (1. - t)))))
+        })
 }
 pub fn h1(s: impl Into<SharedString>) -> Div {
     div().text_size(px(28.)).line_height(relative(1.35)).font_weight(FontWeight::BOLD).truncate().child(s.into())

@@ -1,7 +1,7 @@
 //! 悬浮坞：全程序唯一的“玻璃”。左边导航，右边正在播放。
 use crate::core::tongue::tr;
 use crate::tf;
-use super::{handy::Origin, shell::*, widgets::*};
+use super::{handy::Origin, motion::{QUICK, ease}, shell::*, widgets::*};
 use super::widgets::px;
 use crate::core::{api::Op, model::clock};
 use gpui_kit::component::slider::Slider;
@@ -102,7 +102,8 @@ impl Shell {
         } else if fit.w >= 860. {
             // 放不下滑块时收成按钮，点开调音量
             let open = self.vol_open;
-            let pop = open.then(|| div().absolute().right(px(0.)).bottom(px(66.)).occlude().on_scroll(Self::vol_wheel(true, cx)).px(px(20.)).h(px(46.)).flex().items_center().rounded_full().bg(c(0xF7FBFC)).shadow(shadow(10., 28., 0.28)).child(div().w(px(140.)).child(Slider::new(&self.vol).accessibility_label(tr("我的音量")).when(dark, |s| s.bg(c(LAMP))))));
+            let pop = open.then(|| div().absolute().right(px(0.)).bottom(px(66.)).occlude().on_scroll(Self::vol_wheel(true, cx)).px(px(20.)).h(px(46.)).flex().items_center().rounded_full().bg(c(0xF7FBFC)).shadow(shadow(10., 28., 0.28)).child(div().w(px(140.)).child(Slider::new(&self.vol).accessibility_label(tr("我的音量")).when(dark, |s| s.bg(c(LAMP)))))
+                .with_animation("vol-in", ease(QUICK), |d, t| d.bottom(px(66. - 6. * (1. - t))).opacity(t)));
             play = play.child(
                 div()
                     .id("vol-box")

@@ -26,6 +26,7 @@ mod icons;
 pub mod look;
 mod media;
 mod mini;
+mod motion;
 mod pages;
 mod past;
 mod profile;
