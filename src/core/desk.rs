@@ -3,6 +3,67 @@
 #[cfg_attr(not(windows), path = "desk_linux.rs")]
 mod sys;
 pub use sys::*;
+#[cfg(windows)]
+#[path = "toast_win.rs"]
+mod toast;
+#[cfg(windows)]
+pub use toast::forget;
+
+use std::{path::PathBuf, sync::Mutex};
+use tokio::sync::mpsc::UnboundedSender;
+
+/// 一条系统通知
+#[derive(Debug, Clone, PartialEq)]
+pub struct Note {
+    /// 是谁的，点了交回来；同一个的新通知盖掉旧的。0 是房间
+    pub key: u64,
+    /// 发给哪个账号的
+    pub me: u64,
+    pub title: String,
+    pub text: String,
+    pub face: Option<PathBuf>,
+    /// 可以就地回复
+    pub reply: bool,
+}
+/// 程序自己说的话，点了只打开窗口
+const TELL: u64 = u64::MAX;
+fn telling(s: &str) -> Note {
+    Note { key: TELL, me: 0, title: crate::core::tongue::tr("一起听").into(), text: s.into(), face: None, reply: false }
+}
+
+/// 在通知上写的回复
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reply {
+    pub me: u64,
+    pub to: u64,
+    pub text: String,
+}
+static REPLIES: Mutex<Vec<Reply>> = Mutex::new(vec![]);
+fn put_reply(r: Reply, to: &UnboundedSender<Act>) {
+    if !r.text.trim().is_empty() {
+        REPLIES.lock().unwrap().push(r);
+        let _ = to.send(Act::Reply);
+    }
+}
+pub fn replies() -> Vec<Reply> {
+    std::mem::take(&mut REPLIES.lock().unwrap())
+}
+
+/// 通知的正文按标记语言读，尖括号要换掉，看不见的控制字符不能有
+fn plain(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out += "&amp;",
+            '<' => out += "&lt;",
+            '>' => out += "&gt;",
+            '"' => out += "&quot;",
+            c if (c.is_control() && c != '\n') || matches!(c, '\u{fffe}' | '\u{ffff}') => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Act {
@@ -18,8 +79,10 @@ pub enum Act {
     /// 主窗口被叫出来了，小窗该收起
     Home,
     Quit,
-    /// 点了提醒
-    Told,
+    /// 点了通知，是谁的
+    Open(u64),
+    /// 在通知上写了回复，内容用 `replies` 取
+    Reply,
     Louder,
     Softer,
     /// 喜欢正在放的

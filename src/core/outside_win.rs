@@ -48,6 +48,11 @@ pub(in crate::core) fn write(sub: &str, name: &str, value: &str, kind: u32) -> b
     unsafe { RegSetKeyValueW(USER, sub.as_ptr(), name.as_ptr(), kind, value.as_ptr(), value.len() as u32 * 2) == 0 }
 }
 
+/// 连同下面的都删掉
+pub(in crate::core) fn drop_tree(sub: &str) -> bool {
+    matches!(unsafe { RegDeleteTreeW(USER, wide(sub).as_ptr()) }, 0 | 2)
+}
+
 fn key(scheme: &str) -> (String, String) {
     let k = format!("Software\\Classes\\{scheme}");
     (format!("{k}\\shell\\open\\command"), k)

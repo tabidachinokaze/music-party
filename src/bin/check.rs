@@ -1149,6 +1149,10 @@ fn main() {
             let (Some(a), Some(b)) = (find("a"), find("b")) else { return println!("需要两个账号") };
             return dm(&a, &b).await;
         }
+        #[cfg(windows)]
+        if has("note") {
+            return show_note().await;
+        }
         if has("talk") {
             let Some((_, b)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
             return talk(&Api::new(Some(b))).await;
@@ -1237,4 +1241,23 @@ fn main() {
             break;
         }
     });
+}
+
+/// 弹一条演示通知，把点了什么、回复了什么打印出来。不登录，也不发给任何人
+#[cfg(windows)]
+async fn show_note() {
+    use music_party::core::desk::{Desk, Note, forget, replies};
+    let (to, mut acts) = tokio::sync::mpsc::unbounded_channel();
+    let Some(d) = Desk::start(0, to) else { return println!("没有托盘") };
+    let n = |key, text: &str| Note { key, me: 1, title: "南桥".into(), text: text.into(), face: std::env::current_dir().ok().map(|d| d.join("assets/icon.png")), reply: true };
+    d.note(n(1102, "旧的一条，会被盖掉"));
+    nap(1500).await;
+    d.note(n(1102, "到桥边了吗？<b>&"));
+    let end = Instant::now() + Duration::from_secs(20);
+    while let Ok(Some(a)) = tokio::time::timeout(end.saturating_duration_since(Instant::now()), acts.recv()).await {
+        println!("{a:?} {:?}", replies())
+    }
+    drop(d);
+    nap(800).await;
+    forget()
 }

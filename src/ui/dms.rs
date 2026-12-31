@@ -48,11 +48,17 @@ impl Shell {
             }
             if let Ok((l, next)) = r {
                 let old = std::mem::take(&mut t.chats);
-                let new = l.iter().find(|c| c.official.is_none() && c.unread > old.iter().find(|o| o.uid == c.uid).map_or(0, |o| o.unread)).cloned();
+                let had = |uid| old.iter().find(|o| o.uid == uid).map_or(0, |o| o.unread);
+                let new: Vec<_> = l.iter().filter(|c| c.official.is_none() && c.unread > had(c.uid)).cloned().collect();
+                // 在手机上看过的，通知也收走
+                l.iter().filter(|c| c.unread == 0 && had(c.uid) > 0).for_each(|c| t.unpost(c.uid));
                 t.chats = merge(l, old);
                 if std::mem::replace(&mut t.chats_known, true) {
-                    if let Some(c) = new {
-                        t.alert(tf!("{}：{}", c.who, c.last.chars().take(60).collect::<String>()), Go::Chat(c.uid), cx)
+                    // 程序里的提示一次只放得下一条
+                    let most = if t.active { 1 } else { 5 };
+                    for c in new.into_iter().take(most) {
+                        let long = if t.active { 60 } else { 200 };
+                        t.alert(&c.who, &c.avatar, c.last.chars().take(long).collect(), Go::Chat(c.uid), cx)
                     }
                 } else {
                     t.dms.next = next

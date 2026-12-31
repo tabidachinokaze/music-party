@@ -32,18 +32,24 @@ class Watcher(dbus.service.Object):
 
 class Notes(dbus.service.Object):
     @dbus.service.method("org.freedesktop.Notifications", in_signature="susssasa{sv}i", out_signature="u")
-    def Notify(self, app, _id, _icon, title, body, actions, _hints, _ms):
-        log.write(f"note {app} | {title} | {body} | {list(map(str, actions))}\n")
-        GLib.timeout_add(4500, lambda: self.ActionInvoked(7, "default"))
-        return 7
+    def Notify(self, app, last, _icon, title, body, actions, _hints, _ms):
+        self.count = getattr(self, "count", 6) + 1
+        n = int(last) or self.count
+        log.write(f"note {app} | {title} | {body} | {list(map(str, actions))} | {n}\n")
+        # 有回复框的就回一句，第二条回得太长；没有的就点一下
+        if "inline-reply" in actions:
+            GLib.timeout_add(1500, lambda: self.NotificationReplied(n, "快到了" if n == 7 else "长" * 501))
+        else:
+            GLib.timeout_add(4500, lambda: self.ActionInvoked(n, "default"))
+        return n
 
     @dbus.service.method("org.freedesktop.Notifications", out_signature="as")
     def GetCapabilities(self):
-        return ["body", "actions"]
+        return ["body", "actions", "inline-reply"]
 
     @dbus.service.method("org.freedesktop.Notifications", in_signature="u")
-    def CloseNotification(self, _):
-        pass
+    def CloseNotification(self, n):
+        log.write(f"close {n}\n")
 
     @dbus.service.method("org.freedesktop.Notifications", out_signature="ssss")
     def GetServerInformation(self):
@@ -51,6 +57,10 @@ class Notes(dbus.service.Object):
 
     @dbus.service.signal("org.freedesktop.Notifications", signature="us")
     def ActionInvoked(self, _id, _key):
+        pass
+
+    @dbus.service.signal("org.freedesktop.Notifications", signature="us")
+    def NotificationReplied(self, _id, _text):
         pass
 
 

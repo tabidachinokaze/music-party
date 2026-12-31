@@ -31,7 +31,7 @@ shot() { import -window root "$out/$1.png"; }
 openbox >/dev/null 2>&1 & picom --backend xrender >/dev/null 2>&1 &
 log=$(mktemp); python3 "$here/fakes.py" "$log" & sleep 1.5
 export MP_DEMO=1 MP_SILENT=1 MP_ACCOUNT=demo MP_STATE=$(mktemp -d) MP_LOG=1
-MP_PAGE="${PAGE:-player} en" "$bin" >"$out/desk.log" 2>&1 & app=$!
+MP_PAGE="${PAGE:-empty player note} en" "$bin" >"$out/desk.log" 2>&1 & app=$!
 # 演示数据在窗口打开以后才换成英文，主窗口的标题还是中文，正好和小窗分得开
 until_ok 'seen 一起听' || { cat "$out/desk.log"; exit 1; }
 sleep 3; main=$(seen 一起听); shot main
@@ -42,7 +42,15 @@ item=$(sed -n 's/^tray //p' "$log" | head -1)
 menu() { dbus-send --session --print-reply --dest="$item" /MenuBar com.canonical.dbusmenu.GetLayout int32:0 int32:-1 array:string:label 2>&1; }
 has 菜单有退出 "$(menu)" 'Quit'
 id_of() { menu | grep -B8 "string \"$1\"" | grep -oP 'int32 \K\d+' | tail -1; }
-click() { dbus-send --session --print-reply --dest="$item" /MenuBar com.canonical.dbusmenu.Event int32:"$(id_of "$1")" string:clicked variant:string: uint32:0 >/dev/null 2>&1; sleep 1.5; }
+# 菜单刚变过时，头一次读到的可能还是旧编号
+click() { menu >/dev/null; sleep 0.3; dbus-send --session --print-reply --dest="$item" /MenuBar com.canonical.dbusmenu.Event int32:"$(id_of "$1")" string:clicked variant:string: uint32:0 >/dev/null 2>&1; sleep 1.5; }
+
+echo 私信通知
+until_ok 'grep -q "note.*send to" "$log"'
+has 标题是人，正文转义，带回复框 "$(grep '^note' "$log" | head -1)" '\| .+ \| .*&lt;b&gt;&amp; \| .*inline-reply'
+has 回复过的收走 "$(cat "$log")" '^close 7$'
+has 没发出去的说一声 "$(grep '^note' "$log")" "Couldn't send to"
+sleep 5.5; shot reply
 
 echo 媒体控制
 was=$(prop PlaybackStatus | xargs); has 有播放状态 "$was" 'Playing|Paused'
@@ -81,7 +89,7 @@ if [ -n "$w" ]; then
 fi
 
 echo 小窗
-click "Mini player"; sleep 1; shot mini
+click "Mini player"; until_ok '[ -n "$(seen "Music Party")" ] && [ -z "$(seen 一起听)" ]'; shot mini
 m=$(seen "Music Party"); [ -n "$m" ] && [ -z "$(seen 一起听)" ]; ok 小窗出来，主窗口藏起 $? 0
 click "Open window"; sleep 1; ok 切回主窗口 "$(seen 一起听)" "$main"
 

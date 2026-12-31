@@ -3,7 +3,7 @@ use crate::core::tongue::tr;
 use crate::tf;
 use crate::core::{
     account::{self, Account},
-    desk::{self, Act, Desk, Look},
+    desk::{self, Act, Desk, Look, Note, Reply},
     memo::{self, Prefs},
     notice::{self, Notice},
     live::{self, Live},
@@ -294,7 +294,8 @@ pub struct Shell {
     pub wall_veil: u8,
     /// 窗口在前台
     pub(super) active: bool,
-    told_at: Option<Go>,
+    /// 在通知上写了、没能发出去的回复，打开那个人时放回输入框
+    unsent: Vec<(u64, String)>,
     /// 私信通知；在不在线决定定时查询的快慢
     pub(super) notice: Option<Task<()>>,
     pub(super) notice_on: bool,
@@ -657,7 +658,7 @@ impl Shell {
             wall_blur: prefs.blur,
             wall_veil: prefs.veil,
             active: true,
-            told_at: None,
+            unsent: vec![],
             notice: None,
             notice_on: false,
             news_at: None,
@@ -797,6 +798,12 @@ impl Shell {
                     match w {
                         "home" => t.go(Page::Home, cx),
                         "mini" => t.open_mini(cx),
+                        // 当作窗口不在前台，两个人各来了一条私信
+                        "note" => {
+                            let was = std::mem::take(&mut t.active);
+                            for c in t.chats.iter().filter(|c| c.official.is_none()).take(2).cloned().collect::<Vec<_>>() { t.alert(&c.who, "", "到桥边了吗？<b>&".into(), Go::Chat(c.uid), cx) }
+                            t.active = was
+                        }
                         // 换成两行才放得下的句子
                         "mini-long" => cx.spawn(async move |this, cx| {
                             cx.background_executor().timer(Duration::from_millis(1800)).await;
@@ -1250,7 +1257,7 @@ impl Shell {
     }
 
     /// 提醒：窗口在前台时在程序里说一句，否则用系统通知
-    pub(super) fn alert(&mut self, words: String, to: Go, cx: &mut Context<Self>) {
+    pub(super) fn alert(&mut self, who: &str, face: &str, words: String, to: Go, cx: &mut Context<Self>) {
         if !self.notify {
             return;
         }
@@ -1259,11 +1266,82 @@ impl Shell {
             Go::Room => self.page == Page::Room && self.tab == Tab::Chat,
         };
         if self.active {
-            if !seen { self.tell(words, cx) }
-        } else if let Some(d) = &self.desk {
-            d.tell(&words);
-            self.told_at = Some(to)
+            if !seen { self.tell(tf!("{}：{}", who, words), cx) }
+            return;
         }
+        let key = match to { Go::Chat(uid) => uid, Go::Room => 0 };
+        let note = Note { key, me: self.api.me, title: who.into(), text: words, face: None, reply: key > 0 };
+        if face.is_empty() || self.api.offline {
+            return self.post(note);
+        }
+        // 头像取得慢就不等了
+        let (pic, wait) = (api::cover(face.into(), 96), cx.background_executor().timer(Duration::from_secs(2)));
+        let pic = async move {
+            futures_util::pin_mut!(pic, wait);
+            match futures_util::future::select(pic, wait).await {
+                futures_util::future::Either::Left((r, _)) => r.ok(),
+                _ => None,
+            }
+        };
+        self.run(cx, pic, move |t, face, _| {
+            // 等头像的时候已经看过了
+            let read = key > 0 && t.chats.iter().any(|c| c.uid == key && c.unread == 0);
+            if !t.active && !read { t.post(Note { face, ..note }) }
+        })
+    }
+    fn post(&self, n: Note) {
+        if let Some(d) = &self.desk { d.note(n) }
+    }
+    pub(super) fn unpost(&self, uid: u64) {
+        if let Some(d) = &self.desk { d.unnote(Some(uid)) }
+    }
+    /// 点了通知
+    fn open_note(&mut self, key: u64, window: &mut Window, cx: &mut Context<Self>) {
+        if key == 0 {
+            if self.room.is_some() {
+                self.go(Page::Room, cx);
+                self.tab = Tab::Chat;
+                self.drawer = true
+            }
+            return;
+        }
+        let Some(c) = self.chats.iter().find(|c| c.uid == key).cloned() else { return };
+        self.unpost(key);
+        self.go(Page::Messages, cx);
+        // 正开着的就是这个人时不重开，写了一半的也还在
+        if self.peer.as_ref().is_none_or(|p| p.uid != key) { self.open_chat(c, cx) } else { self.load_history(cx) }
+        self.dm.update(cx, |s, cx| s.focus(window, cx));
+        if let Some(i) = self.unsent.iter().position(|u| u.0 == key) {
+            Self::give_back(&self.dm, self.unsent.remove(i).1, window.window_handle(), cx)
+        }
+    }
+    /// 在通知上写的回复。发出去了就算看过那个人的消息，没发出去要说一声，字也留着
+    fn send_reply(&mut self, r: Reply, cx: &mut Context<Self>) {
+        // 通知还在时换了账号，不能用现在的账号发
+        if r.me != self.api.me { return }
+        let (uid, text) = (r.to, r.text.trim().to_string());
+        self.unpost(uid);
+        let long = text.encode_utf16().count() > 500;
+        let (a, msg) = (self.api.clone(), text.clone());
+        let sending = async move {
+            if long { return Err(Error::Denied(tr("消息要在 1 到 500 字之间").into())) }
+            a.send_private(uid, &msg).await?;
+            Ok(a.read_chat(uid).await.is_ok())
+        };
+        self.run(cx, sending, move |t, r, cx| match r {
+            Ok(read) => {
+                if let Some(c) = t.chats.iter_mut().find(|c| c.uid == uid).filter(|_| read) { c.unread = 0 }
+                if t.peer.as_ref().is_some_and(|p| p.uid == uid) { t.load_history(cx) }
+                t.load_chats(cx)
+            }
+            Err(e) => {
+                let who = t.chats.iter().find(|c| c.uid == uid).map(|c| c.who.clone()).unwrap_or_default();
+                t.unsent.retain(|u| u.0 != uid);
+                t.unsent.push((uid, text.clone()));
+                t.post(Note { key: uid, me: t.api.me, title: tf!("没能发给{}", who), text: format!("{e}\n{text}"), face: None, reply: false });
+                t.fail(e, cx)
+            }
+        })
     }
 
     // —— 记住状态、托盘与媒体键 ——
@@ -1395,18 +1473,8 @@ impl Shell {
             Act::Next if self.mode == Mode::Solo && !self.cutting_in() => self.step(1, cx),
             Act::Prev if self.mode == Mode::Solo && !self.cutting_in() => self.step(-1, cx),
             Act::Skip if self.mode == Mode::Room => self.on_current(Op::Skip, cx),
-            Act::Told => match self.told_at.take() {
-                Some(Go::Chat(uid)) => {
-                    self.go(Page::Messages, cx);
-                    if let Some(c) = self.chats.iter().find(|c| c.uid == uid).cloned() { self.open_chat(c, cx) }
-                }
-                Some(Go::Room) if self.room.is_some() => {
-                    self.go(Page::Room, cx);
-                    self.tab = Tab::Chat;
-                    self.drawer = true
-                }
-                _ => {}
-            },
+            Act::Open(key) => self.open_note(key, window, cx),
+            Act::Reply => desk::replies().into_iter().for_each(|r| self.send_reply(r, cx)),
             Act::Mini if self.mini.on => self.come_back(cx),
             Act::Mini => self.open_mini(cx),
             Act::Words => self.flip_band(cx),
@@ -2195,7 +2263,9 @@ impl Shell {
         let (last, me) = (c.last().map_or(0, |t| t.time), self.api.me);
         if let Some(from) = self.talked.replace(last) {
             if let Some(t) = c.iter().rev().find(|t| t.time > from && !t.event && t.uid != me && mentions(&t.text, self.my_name())) {
-                self.alert(tf!("{}：{}", t.who, Self::brief(t)), Go::Room, cx)
+                let (who, words) = (t.who.clone(), Self::brief(t));
+                let face = self.room.as_ref().and_then(|r| r.members.iter().find(|m| m.uid == t.uid)).map(|m| m.avatar.clone()).unwrap_or_default();
+                self.alert(&who, &face, words, Go::Room, cx)
             }
         }
         if c.last() != self.talks.last() {
@@ -2519,7 +2589,8 @@ impl Shell {
         self.run(cx, async move { a.read_chat(uid).await }, move |t, r, _| {
             t.busy.remove(&format!("read{uid}"));
             if let (Ok(()), Some(c)) = (r, t.chats.iter_mut().find(|c| c.uid == uid)) {
-                c.unread = 0
+                c.unread = 0;
+                t.unpost(uid)
             }
         })
     }
@@ -2545,6 +2616,8 @@ impl Shell {
         self.abandon_entry();
         self.entry.cancelled();
         (self.notice, self.notice_on, self.news_at) = (None, false, None);
+        // 上一个账号的通知不能留着，回复会发错人
+        if let Some(d) = &self.desk { d.unnote(None) }
         self.queue.clear();
         self.drop_room(cx);
         self.playing = false;
@@ -2560,7 +2633,7 @@ impl Shell {
         self.guests.reset();
         self.drop_media(cx);
         self.online = Default::default();
-        (self.chats_known, self.told_at, self.dms) = (false, None, Default::default());
+        (self.chats_known, self.unsent, self.dms) = (false, vec![], Default::default());
         self.likes.clear();
         (self.who, self.me_info, self.love, self.unfollow, self.booted) = Default::default();
         (self.picks, self.sel, self.stash, self.wait) = Default::default();

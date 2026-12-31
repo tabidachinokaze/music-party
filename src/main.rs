@@ -40,6 +40,8 @@ fn main() {
     // 卸载程序来叫的：撤掉自启和邀请链接的登记
     if std::env::args().any(|a| a == "--forget") {
         startup::forget();
+        #[cfg(windows)]
+        desk::forget();
         return outside::forget();
     }
     // 开机时自己启动的不弹窗口；已经开着就不用管

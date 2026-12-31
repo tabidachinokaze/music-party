@@ -1,6 +1,6 @@
 //! Windows 的托盘、媒体键和窗口操作。自己的线程、自己的隐藏窗口，界面主线程不参与，避免重入。
 use crate::core::tongue::tr;
-use super::{Act, Look, inside};
+use super::{Act, Look, Note, TELL, inside, telling, toast::Toasts};
 use crate::core::keys::{Chord, JOBS};
 use std::{
     cell::RefCell,
@@ -22,7 +22,9 @@ use windows::{
 
 enum Cmd {
     Look(Look),
-    Tell(String),
+    Note(Note),
+    /// 收走这个人的通知，没写就是全部
+    Unnote(Option<u64>),
     Keys(Vec<(usize, Chord)>),
     Hide,
     Close,
@@ -88,7 +90,14 @@ impl Desk {
         self.send(Cmd::Look(l))
     }
     pub fn tell(&self, s: &str) {
-        self.send(Cmd::Tell(s.into()))
+        self.note(telling(s))
+    }
+    pub fn note(&self, n: Note) {
+        self.send(Cmd::Note(n))
+    }
+    /// 收走这个人的通知，没写就是全部
+    pub fn unnote(&self, key: Option<u64>) {
+        self.send(Cmd::Unnote(key))
     }
     /// 换一组全局快捷键，空的就是关掉；结果由 `Act::Keys` 送回
     pub fn keys(&self, keys: Vec<(usize, Chord)>) {
@@ -199,6 +208,9 @@ struct State {
     icon: HICON,
     media: Option<SystemMediaTransportControls>,
     restarted: u32,
+    toasts: Option<Toasts>,
+    /// 气泡提示是谁的
+    bubble: u64,
 }
 thread_local!(static STATE: RefCell<Option<State>> = const { RefCell::new(None) });
 
@@ -217,7 +229,7 @@ fn run(main: isize, to: UnboundedSender<Act>, rx: Receiver<Cmd>, up: Sender<isiz
         let Some(icon) = tray_icon(me.into()) else { return };
         let restarted = RegisterWindowMessageW(w!("TaskbarCreated"));
         let media = media(hwnd, to.clone()).ok();
-        STATE.with(|s| *s.borrow_mut() = Some(State { main: HWND(main as _), to, rx, look: Look::default(), icon, media, restarted }));
+        STATE.with(|s| *s.borrow_mut() = Some(State { main: HWND(main as _), to, rx, look: Look::default(), icon, media, restarted, toasts: None, bubble: TELL }));
         // 刚登录系统时任务栏可能还没好，过一会儿再放
         if put_icon(hwnd, NIM_ADD, None) {
         } else if crate::core::startup::in_tray() {
@@ -295,16 +307,29 @@ fn put(to: &mut [u16], s: &str) {
     }
 }
 
-fn put_icon(hwnd: HWND, how: NOTIFY_ICON_MESSAGE, tell: Option<&str>) -> bool {
+fn put_icon(hwnd: HWND, how: NOTIFY_ICON_MESSAGE, tell: Option<(&str, &str)>) -> bool {
     let Some((icon, tip)) = with(|s| (s.icon, if s.look.title.is_empty() { tr("一起听").to_string() } else { format!("{}\n{}", s.look.title, s.look.artist) })) else { return false };
     let mut d = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: 1, uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP, uCallbackMessage: CLICK, hIcon: icon, ..Default::default() };
     put(&mut d.szTip, &tip);
-    if let Some(t) = tell {
+    if let Some((who, t)) = tell {
         d.uFlags |= NIF_INFO;
-        put(&mut d.szInfoTitle, tr("一起听"));
+        put(&mut d.szInfoTitle, who);
         put(&mut d.szInfo, t)
     }
     unsafe { Shell_NotifyIconW(how, &d).as_bool() }
+}
+
+/// 系统通知用不了时，退回托盘的气泡提示
+fn show_note(hwnd: HWND, n: Note) {
+    let done = with(|s| {
+        if s.toasts.is_none() { s.toasts = Toasts::new().ok() }
+        let (main, to) = (s.main.0 as isize, s.to.clone());
+        s.toasts.as_mut().is_some_and(|t| t.show(n.clone(), main, to).is_ok())
+    });
+    if done == Some(false) {
+        with(|s| s.bubble = n.key);
+        put_icon(hwnd, NIM_MODIFY, Some((&n.title, &n.text)));
+    }
 }
 
 fn show_main() {
@@ -380,8 +405,13 @@ fn drain(hwnd: HWND) {
                 });
                 put_icon(hwnd, NIM_MODIFY, None);
             }
-            Cmd::Tell(t) => {
-                put_icon(hwnd, NIM_MODIFY, Some(&t));
+            Cmd::Note(n) => show_note(hwnd, n),
+            Cmd::Unnote(k) => {
+                with(|s| match (&mut s.toasts, k) {
+                    (Some(t), Some(k)) => t.drop_one(k),
+                    (Some(t), None) => t.drop_all(),
+                    _ => {}
+                });
             }
             Cmd::Keys(k) => set_keys(hwnd, k),
             Cmd::Hide => {
@@ -406,7 +436,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_RBUTTONUP => menu(hwnd),
             NIN_BALLOONUSERCLICK => {
                 show_main();
-                with(|s| s.to.send(Act::Told).ok());
+                with(|s| (s.bubble != TELL).then(|| s.to.send(Act::Open(s.bubble))));
             }
             _ => {}
         },
@@ -442,6 +472,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
         }
         WM_DESTROY => unsafe {
+            with(|s| s.toasts.as_mut().map(Toasts::drop_all));
             let d = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: 1, ..Default::default() };
             let _ = Shell_NotifyIconW(NIM_DELETE, &d);
             PostQuitMessage(0)

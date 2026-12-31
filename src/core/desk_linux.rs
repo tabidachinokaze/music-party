@@ -1,6 +1,6 @@
 //! Linux 的托盘（StatusNotifierItem）、媒体控制（MPRIS）、提醒，和对 X11 窗口的操作。
 //! 只有一个实例靠一个本机套接字：能连上就是已经开着，顺便把邀请递过去。
-use super::{Act, Look, inside};
+use super::{Act, Look, Note, Reply, TELL, inside, plain, put_reply, telling};
 use crate::core::keys::Chord;
 use crate::core::tongue::tr;
 use ksni::blocking::TrayMethods;
@@ -9,7 +9,6 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -29,7 +28,9 @@ pub const HOTKEYS: bool = false;
 
 enum Cmd {
     Look(Look),
-    Tell(String),
+    Note(Note),
+    /// 收走这个人的通知，没写就是全部
+    Unnote(Option<u64>),
     Hide,
     Close,
 }
@@ -57,7 +58,14 @@ impl Desk {
         let _ = self.tx.send(Cmd::Look(l));
     }
     pub fn tell(&self, s: &str) {
-        let _ = self.tx.send(Cmd::Tell(s.into()));
+        self.note(telling(s))
+    }
+    pub fn note(&self, n: Note) {
+        let _ = self.tx.send(Cmd::Note(n));
+    }
+    /// 收走这个人的通知，没写就是全部
+    pub fn unnote(&self, key: Option<u64>) {
+        let _ = self.tx.send(Cmd::Unnote(key));
     }
     pub fn keys(&self, _: Vec<(usize, Chord)>) {}
     pub fn hide_main(&self) {
@@ -361,23 +369,65 @@ fn show_media(bus: &Bus, l: &Look) -> zbus::Result<()> {
 // —— 提醒 ——
 
 const NOTE: (&str, &str) = ("org.freedesktop.Notifications", "/org/freedesktop/Notifications");
-fn notify(bus: &Bus, text: &str, last: u32) -> zbus::Result<u32> {
-    let hints: HashMap<&str, Value> = HashMap::from([("desktop-entry", Value::from("music-party"))]);
-    // 正文会当成标记语言，尖括号要换掉
-    let text = text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-    let r = bus.call_method(Some(NOTE.0), NOTE.1, Some(NOTE.0), "Notify", &(tr("一起听"), last, "music-party", tr("一起听"), text, vec!["default", tr("打开")], hints, -1i32))?;
-    r.body().deserialize()
+/// 正显示着的：通知编号、是谁的、发给哪个账号的
+type Shown = Arc<Mutex<Vec<(u32, u64, u64)>>>;
+/// 桌面支持时可以就地回复（KDE），否则给一个“回复”按钮，点了打开对话
+fn notify(bus: &Bus, n: &Note, shown: &Shown, here: bool) -> zbus::Result<()> {
+    let mut hints: HashMap<&str, Value> = HashMap::from([("desktop-entry", Value::from("music-party"))]);
+    if let Some(p) = &n.face {
+        hints.insert("image-path", Value::from(p.to_string_lossy().into_owned()));
+    }
+    let mut acts = vec!["default", tr("打开")];
+    if n.reply {
+        acts.extend([if here { "inline-reply" } else { "reply" }, tr("回复")]);
+        hints.insert("category", Value::from("im.received"));
+        if here {
+            hints.insert("x-kde-reply-placeholder-text", Value::from(tr("回复")));
+            hints.insert("x-kde-reply-submit-button-text", Value::from(tr("发送")));
+        }
+    }
+    let mut l = shown.lock().unwrap();
+    // 同一个人的新消息盖掉旧的
+    let last = l.iter().find(|s| s.1 == n.key).map_or(0, |s| s.0);
+    // 标题是纯文字，正文按标记语言读
+    let r = bus.call_method(Some(NOTE.0), NOTE.1, Some(NOTE.0), "Notify", &(tr("一起听"), last, "music-party", &n.title, plain(&n.text), acts, hints, -1i32))?;
+    let id: u32 = r.body().deserialize()?;
+    l.retain(|s| s.1 != n.key);
+    l.push((id, n.key, n.me));
+    Ok(())
 }
-/// 点了提醒就打开窗口。这条线程一直等着，随程序一起结束
-fn hear_clicks(bus: &Bus, main: isize, to: UnboundedSender<Act>, last: Arc<AtomicU32>) {
+fn unnotify(bus: &Bus, key: Option<u64>, shown: &Shown) {
+    let mut gone = vec![];
+    shown.lock().unwrap().retain(|s| {
+        let go = key.is_none_or(|k| k == s.1);
+        if go { gone.push(s.0) }
+        !go
+    });
+    for id in gone {
+        let _ = bus.call_method(Some(NOTE.0), NOTE.1, Some(NOTE.0), "CloseNotification", &id);
+    }
+}
+/// 点了通知就打开窗口，写了回复就交出去。这条线程一直等着，随程序一起结束
+fn hear_clicks(bus: &Bus, main: isize, to: UnboundedSender<Act>, shown: Shown) {
     let bus = bus.clone();
     std::thread::spawn(move || {
         let Ok(p) = zbus::blocking::Proxy::new(&bus, NOTE.0, NOTE.1, NOTE.0) else { return };
-        let Ok(all) = p.receive_signal("ActionInvoked") else { return };
+        let Ok(all) = p.receive_all_signals() else { return };
         for m in all {
-            if m.body().deserialize::<(u32, String)>().is_ok_and(|(id, _)| id == last.load(Relaxed)) {
-                show(main, &to);
-                let _ = to.send(Act::Told);
+            let kind = m.header().member().map(|m| m.to_string()).unwrap_or_default();
+            // 别的程序的通知也会听到，只认自己的
+            let ours = |id: u32| shown.lock().unwrap().iter().find(|s| s.0 == id).map(|s| (s.1, s.2));
+            match kind.as_str() {
+                "ActionInvoked" => {
+                    let Some((key, _)) = m.body().deserialize::<(u32, String)>().ok().and_then(|a| ours(a.0)) else { continue };
+                    show(main, &to);
+                    if key != TELL { let _ = to.send(Act::Open(key)); }
+                }
+                "NotificationReplied" => {
+                    let Ok((id, text)) = m.body().deserialize::<(u32, String)>() else { continue };
+                    if let Some((key, me)) = ours(id) { put_reply(Reply { me, to: key, text }, &to) }
+                }
+                _ => {}
             }
         }
     });
@@ -389,10 +439,11 @@ fn run(main: isize, to: UnboundedSender<Act>, rx: Receiver<Cmd>, up: Sender<bool
     let tray = (main != 0).then(|| Tray { main, to: to.clone(), look: Look::default(), icon: pixels(48) }).and_then(|t| t.assume_sni_available(late).spawn().ok());
     let _ = up.send(tray.is_some());
     let bus = Bus::session().ok();
-    let last = Arc::new(AtomicU32::new(0));
+    let shown = Shown::default();
+    let mut here = None;
     if let Some(b) = &bus {
         let _ = media(b, main, &to);
-        hear_clicks(b, main, to, last.clone());
+        hear_clicks(b, main, to, shown.clone());
     }
     for c in rx {
         match c {
@@ -404,15 +455,22 @@ fn run(main: isize, to: UnboundedSender<Act>, rx: Receiver<Cmd>, up: Sender<bool
                     t.update(|t| t.look = l);
                 }
             }
-            Cmd::Tell(s) => {
-                if let Some(id) = bus.as_ref().and_then(|b| notify(b, &s, last.load(Relaxed)).ok()) {
-                    last.store(id, Relaxed)
+            Cmd::Note(n) => {
+                if let Some(b) = &bus {
+                    let can = || b.call_method(Some(NOTE.0), NOTE.1, Some(NOTE.0), "GetCapabilities", &()).ok()?.body().deserialize::<Vec<String>>().ok();
+                    let here = *here.get_or_insert_with(|| can().is_some_and(|l| l.iter().any(|c| c == "inline-reply")));
+                    let _ = notify(b, &n, &shown, here);
                 }
+            }
+            Cmd::Unnote(k) => {
+                if let Some(b) = &bus { unnotify(b, k, &shown) }
             }
             Cmd::Hide => put_away(main),
             Cmd::Close => break,
         }
     }
+    // 程序退出后点了也没有人应
+    if let Some(b) = &bus { unnotify(b, None, &shown) }
     if let Some(t) = tray {
         t.shutdown().wait()
     }
