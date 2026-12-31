@@ -63,8 +63,9 @@ fn paper(n: &Note) -> String {
 pub(super) struct Toasts {
     name: HSTRING,
     from: ToastNotifier,
-    /// 放掉以后点了就没有回音，所以留着
-    up: Vec<(u64, ToastNotification)>,
+    /// 是谁的、第几条。放掉以后点了就没有回音，所以留着
+    up: Vec<(u64, u32, ToastNotification)>,
+    count: u32,
 }
 impl Toasts {
     pub fn new() -> Result<Self> {
@@ -74,14 +75,15 @@ impl Toasts {
         let from = ToastNotificationManager::CreateToastNotifierWithId(&name)?;
         // 上次没来得及收走的，点了也没有人应
         let _ = ToastNotificationManager::History().and_then(|h| h.ClearWithId(&name));
-        Ok(Self { name, from, up: vec![] })
+        Ok(Self { name, from, up: vec![], count: 0 })
     }
-    /// 同一个人的新消息盖掉旧的
+    /// 同一个人的新消息盖掉旧的。编号不能沿用：旧的还弹着时，系统会把它收起来，新的却不再弹
     pub fn show(&mut self, n: Note, main: isize, to: UnboundedSender<Act>) -> Result<()> {
         let x = XmlDocument::new()?;
         x.LoadXml(&HSTRING::from(paper(&n)))?;
         let t = ToastNotification::CreateToastNotification(&x)?;
-        t.SetTag(&HSTRING::from(n.key.to_string()))?;
+        self.count += 1;
+        t.SetTag(&HSTRING::from(self.count.to_string()))?;
         t.SetGroup(&HSTRING::from(GROUP))?;
         let (key, me) = (n.key, n.me);
         t.Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(move |_, a| {
@@ -96,19 +98,21 @@ impl Toasts {
             }
             Ok(())
         }))?;
+        self.drop_one(key);
         self.from.Show(&t)?;
-        self.up.retain(|u| u.0 != key);
-        self.up.push((key, t));
+        self.up.push((key, self.count, t));
         Ok(())
     }
     pub fn drop_one(&mut self, key: u64) {
-        if self.up.iter().any(|u| u.0 == key) {
-            self.up.retain(|u| u.0 != key);
-            let _ = ToastNotificationManager::History().and_then(|h| h.RemoveGroupedTagWithId(&HSTRING::from(key.to_string()), &HSTRING::from(GROUP), &self.name));
+        for (_, n, t) in self.up.extract_if(.., |u| u.0 == key) {
+            let _ = self.from.Hide(&t);
+            let _ = ToastNotificationManager::History().and_then(|h| h.RemoveGroupedTagWithId(&HSTRING::from(n.to_string()), &HSTRING::from(GROUP), &self.name));
         }
     }
     pub fn drop_all(&mut self) {
-        self.up.clear();
+        for (_, _, t) in self.up.drain(..) {
+            let _ = self.from.Hide(&t);
+        }
         let _ = ToastNotificationManager::History().and_then(|h| h.ClearWithId(&self.name));
     }
 }
