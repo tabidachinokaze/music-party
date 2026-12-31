@@ -1,5 +1,5 @@
-//! 接口自检。`flow` 用本机的慢速服务试边下边放，音量为 0，不登录也不上网；`gain` 看音源地址里的响度数据（一次接口请求）；`stream` 取一首歌的真实音源（一次接口请求），看能不能跳着下；`cloud-write` 会改动 b 号的云盘，要先经用户同意：传一首自己生成的测试音，核对后删掉；`push-gap` 用 b 号开一间公开房推三首歌，约两分钟后退房，也要先经用户同意；`singer` 只读，看歌手的全部歌曲和专辑翻页、排序、相似歌手、粉丝数和介绍；`star-write` 会改动 b 号的收藏，要先经用户同意：歌手、专辑、歌单各收藏一个没收藏过的，核对后取消；`shelves` 只读，b 看听歌排行、收藏的歌手、各类收藏状态，以及和 a 都喜欢几首；`people` 只读，b 看 a 的主页、关注和粉丝翻页、搜用户；`cut` 从 b 号歌单移除 `add` 加的那首；`make` 给 b 号新建一个仅自己可见的歌单（会留下）；`notes` 只读，看评论翻页；`private` 只读，看 `make` 建的歌单是否仅自己可见；`recent` 只读 b 号的最近播放；`add` 往 b 号歌最少的自建歌单真加一首歌（会改动歌单，不会移除）；`find` 只读检查搜索翻页、专辑和加歌单前的核对；`hello` 让 a 给 b 发一句，`unread` 看 b 的未读，配合界面测提醒；`dm` 让 b 接收私信通知、a 发一句，量多久收到，再清未读；`talk` 用 b 号私密房测表情、@ 和成员推歌记录，测完退房；`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
-use music_party::core::{account, api::*, audio::Audio, flow::Track, live::{Live, feed, watch}, notice, room::{Invite, Pace, Timeline}, wait::{End, Waiting, too_soon}};
+//! 接口自检。`flow` 用本机的慢速服务试边下边放，音量为 0，不登录也不上网；`gain` 看音源地址里的响度数据（一次接口请求）；`stream` 取一首歌的真实音源（一次接口请求），看能不能跳着下；`cloud-write` 会改动 b 号的云盘，要先经用户同意：传一首自己生成的测试音，核对后删掉；`push-gap` 用 b 号开一间公开房推三首歌，约两分钟后退房，也要先经用户同意；`singer` 只读，看歌手的全部歌曲和专辑翻页、排序、相似歌手、粉丝数和介绍；`star-write` 会改动 b 号的收藏，要先经用户同意：歌手、专辑、歌单各收藏一个没收藏过的，核对后取消；`shelves` 只读，b 看听歌排行、收藏的歌手、各类收藏状态，以及和 a 都喜欢几首；`people` 只读，b 看 a 的主页、关注和粉丝翻页、搜用户；`cut` 从 b 号歌单移除 `add` 加的那首；`make` 给 b 号新建一个仅自己可见的歌单（会留下）；`notes` 只读，看评论翻页；`private` 只读，看 `make` 建的歌单是否仅自己可见；`recent` 只读 b 号的最近播放；`add` 往 b 号歌最少的自建歌单真加一首歌（会改动歌单，不会移除）；`find` 只读检查搜索翻页、专辑和加歌单前的核对；`hello` 让 a 给 b 发一句，`unread` 看 b 的未读，配合界面测提醒；`dm` 让 b 接收私信通知、a 发一句，量多久收到，再清未读；`talk` 用 b 号私密房测表情、@ 和成员推歌记录，测完退房；`keep` 用 b 号私密房放几首歌，退房后存进一张新建的私密歌单（会留下），要先经用户同意；`kept` 测离开私密房时转成自己的队列，以及 a 给 b 发一句后 b 清未读；`live` 用 b 号私密房看推歌、聊天、切歌时的实时推送，测完退房；`listen [skip]` 用 b 号接上它所在的房间跟听 60 秒，每秒打印播放位置，可开多个进程对比；`open` 用 b 号开私密房并打印邀请链接、不退房，`close` 让 b 号退房；`room` 只用 b 号建私密房，测推歌、切歌和进度跟随后退房；`change` 同样建房，按界面的节奏测切歌和自然放完两次换歌的延迟（约 4 分钟）；`url` 只取一首歌的音源（一次接口请求）；默认只读跑全部；`write` 只用没有房间的账号建一间私密房，测完立刻退出。
+use music_party::core::{account, api::*, audio::Audio, flow::Track, live::{Live, feed, watch}, model::Playlist, notice, room::{Invite, Pace, Room, Timeline}, wait::{End, Waiting, too_soon}};
 use std::time::{Duration, Instant};
 
 #[path = "check/entry.rs"]
@@ -83,6 +83,68 @@ async fn kept(a: &Api, b: &Api) {
     say("离开并转队列", &b.leave_with_songs(&r.id, now).await, |s| s.as_ref().map_or("没有列表".into(), |(s, i)| format!("第 {} 首正在放，共 {}：{}", i + 1, s.len(), s.iter().map(|s| s.id.to_string()).collect::<Vec<_>>().join(" "))));
     nap(800).await;
     say("已离开", &b.room().await, |r| r.is_none().to_string());
+}
+
+/// 会给 b 号留下一张私密歌单：开私密房放几首歌，退房后把听过的存进新歌单，核对顺序，再加一次应全部认出已有
+async fn keep(b: &Api) {
+    if !matches!(b.room().await, Ok(None)) {
+        return println!("STOP b 已在房间或查不到状态");
+    }
+    let songs: Vec<_> = match b.daily().await {
+        Ok(l) => l.into_iter().filter(|s| !s.dead && !s.trial && s.id != 442682).take(4).map(|s| s.id).collect(),
+        Err(e) => return println!("STOP {e}"),
+    };
+    let r = match b.create_room(442682, true).await {
+        Ok(r) => r,
+        Err(e) => return println!("STOP 开房 {e}"),
+    };
+    println!("PASS 开房 私密 {}", r.private);
+    let mut fine = r.private;
+    for id in &songs {
+        if !fine { break }
+        nap(1500).await;
+        fine = say("推歌", &b.operate(&r.id, Op::Push, *id, 0).await, |m| m.clone());
+    }
+    for _ in 0..songs.len() {
+        if !fine { break }
+        nap(2500).await;
+        fine = match b.room().await {
+            Ok(Some(Room { now: Some(n), .. })) => say("切歌", &b.operate(&r.id, Op::Skip, n.song_id, n.biz_id).await, |m| m.clone()),
+            _ => false,
+        };
+    }
+    nap(2500).await;
+    let heard = b.all_played(&r.id).await;
+    say("听过", &heard, |l| format!("{} 首", l.len()));
+    say("退房", &b.leave_room(&r.id).await, |_| "成功".into());
+    nap(800).await;
+    say("已离开", &b.room().await, |r| r.is_none().to_string());
+    // 先听的在前，同一首只留最近一次
+    let mut ids: Vec<u64> = vec![];
+    for p in heard.iter().flatten().filter(|p| p.song_id != 0) {
+        if !ids.contains(&p.song_id) { ids.push(p.song_id) }
+    }
+    ids.reverse();
+    if !fine || ids.len() < 2 {
+        return println!("STOP 听过的歌不够，没有建歌单");
+    }
+    let known = match b.my_playlists().await {
+        Ok(l) => l.0.iter().map(|c| c.id).collect::<Vec<_>>(),
+        Err(e) => return println!("STOP {e}"),
+    };
+    let list = match b.create_list("一起听 测试", true, &known).await {
+        Ok(c) => c.id,
+        Err(e) => return println!("STOP 建歌单 {e}"),
+    };
+    nap(1500).await;
+    if !say("一次加进去", &b.add_to_list(list, &ids).await, |n| format!("新加入 {n}，提交 {}", ids.len())) {
+        return;
+    }
+    nap(1500).await;
+    let place = |p: &Playlist| p.songs.iter().map(|s| ids.iter().position(|i| *i == s.id).map_or("?".into(), |i| (i + 1).to_string())).collect::<Vec<_>>().join(" ");
+    say("重新读歌单", &b.playlist(list).await, |p| format!("{} 首，歌单里从上到下是第几首听的：{}", p.total, place(p)));
+    nap(1000).await;
+    say("再加一次", &b.add_to_list(list, &ids).await, |n| format!("新加入 {n}"));
 }
 
 /// 会改动歌单：往 b 号歌最少的自建歌单加一首，重新读出来核对，再加一次应认出已有
@@ -1012,6 +1074,10 @@ fn main() {
                 third(n, &a).await
             }
             return;
+        }
+        if has("keep") {
+            let Some((_, acc)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };
+            return keep(&Api::new(Some(acc))).await;
         }
         if has("push-gap") {
             let Some((_, acc)) = accounts.iter().find(|a| a.0 == "b") else { return println!("没有 b 号") };

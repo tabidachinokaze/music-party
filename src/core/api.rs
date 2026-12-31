@@ -566,13 +566,15 @@ impl Api {
         }
         Ok(out)
     }
-    /// 加到自己建的歌单，返回新加了几首；原来就有的不算。没得到明确结果时查一次歌单，不重发。
+    /// 加到自己建的歌单，返回新加了几首；原来就有的不算。`songs` 是想在歌单里看到的从上到下的顺序。没得到明确结果时查一次歌单，不重发。
     pub async fn add_to_list(&self, list: u64, songs: &[u64]) -> Res<usize> {
         let new = missing(&self.list_ids(list).await?, songs);
         if new.is_empty() {
             return Ok(0);
         }
-        let data = json!({"op": "add", "pid": list, "trackIds": json!(new).to_string(), "imme": "true"});
+        // 网易云把一批里最后一首放在最上面，所以倒着交
+        let ids: Vec<_> = new.iter().rev().collect();
+        let data = json!({"op": "add", "pid": list, "trackIds": json!(ids).to_string(), "imme": "true"});
         let e = match self.call_by(CryptoType::Weapi, "/api/playlist/manipulate/tracks", data).await {
             Ok(v) if v["data"] == false || v["data"]["result"] == false => Error::Denied(tr("网易云没有确认加入，歌单没有变化").into()),
             Ok(_) => return Ok(new.len()),
