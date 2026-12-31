@@ -343,7 +343,9 @@ pub fn talks(v: &Value, me: u64) -> Vec<Talk> {
                     let sticker = Sticker::parse(&r["emoji"]).or_else(|| Sticker::parse(&b["emoji"]));
                     // 切歌成功时，短句里该写歌名的地方被服务端写成了用户名，完整的那句才对
                     let (full, song) = (text(&b["text"]), text(&r["resourceInfo"]["title"]));
-                    let short = Some(text(&b["mainStateText"])).filter(|s| song.is_empty() || s.contains(&song) || !full.contains(&song));
+                    // 点赞的完整句每次说法不同，比千篇一律的短句有意思，照原样显示
+                    let praise = num(&r["msgType"]) == 1 && num(&r["interactType"]) == 3 && !full.is_empty();
+                    let short = Some(text(&b["mainStateText"])).filter(|s| !praise && (song.is_empty() || s.contains(&song) || !full.contains(&song)));
                     let t = [text(&b["msg"]), short.unwrap_or_default(), full].into_iter().find(|s| !s.is_empty());
                     let t = match t {
                         Some(t) if !filler(&t) => t,
@@ -422,6 +424,15 @@ mod tests {
         assert_eq!(said("已有足够人想切歌，《海盐与旧信》被切掉了", "已有足够人想切歌，《北岸》被切掉了", "海盐与旧信"), "已有足够人想切歌，《海盐与旧信》被切掉了");
         assert_eq!(said("北岸推荐了歌曲：《海盐与旧信 - 岛屿来信》", "北岸推荐了歌曲：《海盐与旧信》", "海盐与旧信"), "北岸推荐了歌曲：《海盐与旧信》");
         assert_eq!(said("北岸离开了", "北岸走了", ""), "北岸走了");
+    }
+    #[test]
+    fn praise_keeps_its_own_words() {
+        let said = |full: &str| {
+            let v = json!([{"sendUid": 1, "msgType": 1, "interactType": 3, "nickname": "北岸", "imChatRoomMsgBody": {"text": full, "mainStateText": "北岸点赞了歌曲《海盐与旧信》"}, "resourceInfo": {"title": "海盐与旧信"}}]);
+            talks(&v, 2)[0].text.clone()
+        };
+        assert_eq!(said("北岸 被《海盐与旧信》击中心巴"), "北岸 被《海盐与旧信》击中心巴");
+        assert_eq!(said(""), "北岸点赞了歌曲《海盐与旧信》");
     }
     #[test]
     fn stickers_do_not_ask_to_upgrade() {

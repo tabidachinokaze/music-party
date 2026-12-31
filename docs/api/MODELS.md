@@ -48,7 +48,7 @@
 | 对象 | 字段及类型 | 说明 |
 | --- | --- | --- |
 | RoomMessage | `roomId?: RoomID`、`sendUid: ID`、`sendTime: int`、`nickname?: string`、`avatarUrl?: string`、`msgType: int`、`interactType?: int`、`onlyCanSeeUserIds?: ID[]` | 房间消息按所属房间和允许接收者过滤 |
-| 房间正文 | `imChatRoomMsgBody.text?: string`、`mainStateText?: string`、`emoji?: Emoji`、`msgRichText.contentTextList?: array` | 富文本片段可含 `text`、`highLighted`、`orpheus`。关联资源可另见 `resourceInfo`。`mainStateText` 是短句，但切歌成功的消息（`msgType=1`、`interactType=4`、`subType=0`）实测把歌名写成了用户名，歌名以 `text` 或 `resourceInfo.title` 为准 |
+| 房间正文 | `imChatRoomMsgBody.text?: string`、`mainStateText?: string`、`emoji?: Emoji`、`msgRichText.contentTextList?: array` | 富文本片段可含 `text`、`highLighted`、`orpheus`。关联资源可另见 `resourceInfo`。`mainStateText` 是短句，但切歌成功的消息（`msgType=1`、`interactType=4`、`subType=0`）实测把歌名写成了用户名，歌名以 `text` 或 `resourceInfo.title` 为准。点赞消息（`interactType=3`）的 `text` 每次说法不同，短句固定为“点赞了歌曲” |
 | Conversation | `fromUser, toUser: Profile`、`lastMsg: object 或 string`、`lastMsgTime: int`、`newMsgCount: int` | 最近一条消息可以来自任一方 |
 | PrivateMessage | `id?: ID`、`time: int`、`fromUser, toUser: Profile`、`msg?: object 或 string` | 新式消息可含 `msgBody.msgId`、`msgType`、`body`、`nativeUrl`。按所属消息格式解释 |
 | Emoji | `emojiId, emojiGroupId: ID`、`emojiName?: string`、`emojiImgUrl?: string`、`picId?: ID`、`width, height: int`、`format: string` | `name` 也可能提供名称。`enable`、`disabled`、`vipMessage` 可补充限制 |

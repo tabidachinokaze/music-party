@@ -290,7 +290,7 @@ impl Shell {
             let item = div().flex().flex_none().flex_col().gap(px(3.));
             let mine = t.uid == me;
             if t.event {
-                list = list.child(item.items_center().child(tag(t.text).max_w_full().truncate()));
+                list = list.child(item.items_center().child(tag(t.text).max_w_full().rounded(px(9.)).text_center()));
                 continue;
             }
             let said = match &t.sticker {
