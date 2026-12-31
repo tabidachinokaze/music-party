@@ -317,7 +317,7 @@ impl Shell {
             i.update(cx, |i, cx| i.set_placeholder(hint, w, cx))
         }
         self.about_in.update(cx, |i, cx| i.set_placeholder(tr("写几句简介，可以留空"), w, cx));
-        if let Some(d) = &self.desk { d.look(self.shown_look.clone()) }
+        if let Some(d) = &self.desk { d.look(self.shown_look.clone(), self.heard_at()) }
     }
 
     /// 设置页的“外观”

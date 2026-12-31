@@ -3,7 +3,7 @@ use crate::core::tongue::tr;
 use crate::tf;
 use crate::core::{
     account::{self, Account},
-    desk::{self, Act, Desk, Look, Note, Reply},
+    desk::{self, Act, Desk, Look, Note, Reply, Spot},
     memo::{self, Prefs},
     notice::{self, Notice},
     live::{self, Live},
@@ -395,6 +395,8 @@ pub struct Shell {
     home: isize,
     pub(super) desk: Option<Desk>,
     pub(super) shown_look: Look,
+    /// 跟系统说过的进度
+    told: Spot,
     /// 上次写入的偏好与队列特征，变了才写
     pub(super) prefs: Prefs,
     kept: u64,
@@ -737,6 +739,7 @@ impl Shell {
             home: hwnd(window).unwrap_or(0),
             desk: None,
             shown_look: Look::default(),
+            told: Spot::new(0, false),
             kept: 0,
             audio: Audio::new(quiet()),
             ended: 0,
@@ -1512,11 +1515,17 @@ impl Shell {
     }
     fn show_look(&mut self) {
         let Some(d) = &self.desk else { return };
-        let s = self.now().cloned().unwrap_or_default();
-        let l = Look { title: s.name, artist: s.artist, cover: s.cover, playing: self.playing, in_room: self.mode == Mode::Room, aside: self.cutting_in(), mini: self.mini.on, words: self.band.set.on, lock: self.band.set.lock };
+        let (s, at) = (self.now().cloned().unwrap_or_default(), self.heard_at());
+        let lrc = if cfg!(windows) { String::new() } else { lyric::to_lrc(&self.lines) };
+        let l = Look { id: s.id, title: s.name, artist: s.artist, album: s.album, ms: s.ms, lrc, cover: s.cover, playing: self.playing, in_room: self.mode == Mode::Room, aside: self.cutting_in(), mini: self.mini.on, words: self.band.set.on, lock: self.band.set.lock };
         if l != self.shown_look {
-            d.look(l.clone());
+            d.look(l.clone(), at);
+            self.told = Spot::new(at, l.playing);
             self.shown_look = l
+        // 在房间里只停了自己的声音，房间还在走：对外算暂停，接着听时再报准
+        } else if !l.title.is_empty() && (l.playing || !l.in_room) && self.told.stale(at, Instant::now()) {
+            d.at(at);
+            self.told = Spot::new(at, l.playing)
         }
     }
 

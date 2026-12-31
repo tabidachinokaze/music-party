@@ -55,10 +55,24 @@ sleep 5.5; shot reply
 echo 媒体控制
 was=$(prop PlaybackStatus | xargs); has 有播放状态 "$was" 'Playing|Paused'
 has 有歌名 "$(prop Metadata)" 'xesam:title'
+for k in mpris:length xesam:album xesam:url; do has "有 $k" "$(prop Metadata)" "$k"; done
+has 歌词带时间 "$(prop Metadata)" '\[[0-9]{2}:[0-9]{2}\.[0-9]{2}\]'
+at() { prop Position | grep -oP 'int64 \K-?\d+'; }
+# 自己听的演示不出声，进度停着；房间的进度按时钟走
+room=$(prop CanGoNext | grep -c false)
+seeks() { timeout 3 dbus-monitor --session "interface='org.mpris.MediaPlayer2.Player',member='Seeked'" 2>/dev/null | grep -c member=Seeked; }
+if [ "$room" = 1 ]; then
+  play Pause; p=$(at); ok 停了自己的声音，不发跳转通知 "$(seeks)" 0; ok 停着时进度不走 "$(at)" "$p"
+  play Play; [ $(($(at) - p)) -gt 3000000 ]; ok 接着听时跟上房间 $? 0; was=$(prop PlaybackStatus | xargs)
+# 演示房间定时重取，每次都回到同一个进度，正好碰上就再量一次
+  for _ in 1 2; do p=$(at); sleep 2; q=$(at); [ $((q - p)) -gt 0 ] && break; done
+  [ $((q - p)) -gt 1700000 ] && [ $((q - p)) -lt 2400000 ]; ok "房间的进度在走（两秒走了 $((q - p)) 微秒）" $? 0
+  ok 走得稳时不发跳转通知 "$(seeks)" 0
+fi
 play PlayPause; now=$(prop PlaybackStatus | xargs)
 [ "$was" != "$now" ]; ok 播放键能切换 $? 0
-a=$(prop Metadata | grep -A1 title); play Next; b=$(prop Metadata | grep -A1 title)
-[ "$a" != "$b" ]; ok 下一首换了歌 $? 0
+if [ "$room" = 0 ]; then a=$(prop Metadata | grep -A1 title); play Next; b=$(prop Metadata | grep -A1 title)
+[ "$a" != "$b" ]; ok 下一首换了歌 $? 0; fi
 
 echo 收起和叫回
 where "$main"; x0=$X y0=$Y

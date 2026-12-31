@@ -9,7 +9,7 @@ use std::{
 };
 use tokio::sync::mpsc::UnboundedSender;
 use windows::{
-    Foundation::{TypedEventHandler, Uri},
+    Foundation::{TimeSpan, TypedEventHandler, Uri},
     Media::*,
     Storage::Streams::RandomAccessStreamReference,
     Win32::{
@@ -21,7 +21,9 @@ use windows::{
 };
 
 enum Cmd {
-    Look(Look),
+    /// 样子，和放到哪里
+    Look(Look, u64),
+    At(u64),
     Note(Note),
     /// 收走这个人的通知，没写就是全部
     Unnote(Option<u64>),
@@ -86,8 +88,12 @@ impl Desk {
     pub fn tray(&self) -> bool {
         true
     }
-    pub fn look(&self, l: Look) {
-        self.send(Cmd::Look(l))
+    pub fn look(&self, l: Look, at: u64) {
+        self.send(Cmd::Look(l, at))
+    }
+    /// 放到哪里了，毫秒
+    pub fn at(&self, at: u64) {
+        self.send(Cmd::At(at))
     }
     pub fn tell(&self, s: &str) {
         self.note(telling(s))
@@ -284,6 +290,9 @@ fn show_media(c: &SystemMediaTransportControls, l: &Look, fresh: bool) -> window
         let m = d.MusicProperties()?;
         m.SetTitle(&HSTRING::from(&l.title))?;
         m.SetArtist(&HSTRING::from(&l.artist))?;
+        m.SetAlbumTitle(&HSTRING::from(&l.album))?;
+        // 系统没有放编号的地方，歌词程序约定从流派里找
+        if l.id > 0 { m.Genres()?.Append(&HSTRING::from(format!("NCM-{}", l.id)))? }
         if !l.cover.is_empty() {
             if let Ok(u) = Uri::CreateUri(&HSTRING::from(&l.cover)) {
                 d.SetThumbnail(&RandomAccessStreamReference::CreateFromUri(&u)?)?
@@ -292,6 +301,20 @@ fn show_media(c: &SystemMediaTransportControls, l: &Look, fresh: bool) -> window
         d.Update()?;
     }
     c.SetPlaybackStatus(if l.playing { MediaPlaybackStatus::Playing } else { MediaPlaybackStatus::Paused })
+}
+
+/// 只说进度，不给拖
+fn show_at(c: &SystemMediaTransportControls, l: &Look, at: u64) -> windows::core::Result<()> {
+    if l.title.is_empty() { return Ok(()) }
+    let t = SystemMediaTransportControlsTimelineProperties::new()?;
+    let span = |ms: u64| TimeSpan { Duration: ms as i64 * 10_000 };
+    let at = if l.ms > 0 { at.min(l.ms) } else { at };
+    t.SetStartTime(span(0))?;
+    t.SetEndTime(span(l.ms.max(at)))?;
+    t.SetPosition(span(at))?;
+    t.SetMinSeekTime(span(at))?;
+    t.SetMaxSeekTime(span(at))?;
+    c.UpdateTimelineProperties(&t)
 }
 
 fn put(to: &mut [u16], s: &str) {
@@ -395,15 +418,19 @@ fn menu(hwnd: HWND) {
 fn drain(hwnd: HWND) {
     while let Some(Some(c)) = with(|s| s.rx.try_recv().ok()) {
         match c {
-            Cmd::Look(l) => {
+            Cmd::Look(l, at) => {
                 with(|s| {
-                    let fresh = (&s.look.title, &s.look.artist, &s.look.cover) != (&l.title, &l.artist, &l.cover);
+                    let fresh = !s.look.same_song(&l);
                     if let Some(m) = &s.media {
                         let _ = show_media(m, &l, fresh);
+                        let _ = show_at(m, &l, at);
                     }
                     s.look = l
                 });
                 put_icon(hwnd, NIM_MODIFY, None);
+            }
+            Cmd::At(at) => {
+                with(|s| s.media.as_ref().map(|m| show_at(m, &s.look, at)));
             }
             Cmd::Note(n) => show_note(hwnd, n),
             Cmd::Unnote(k) => {

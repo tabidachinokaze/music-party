@@ -1,6 +1,6 @@
 //! Linux 的托盘（StatusNotifierItem）、媒体控制（MPRIS）、提醒，和对 X11 窗口的操作。
 //! 只有一个实例靠一个本机套接字：能连上就是已经开着，顺便把邀请递过去。
-use super::{Act, Look, Note, Reply, TELL, inside, plain, put_reply, telling};
+use super::{Act, Look, Note, Reply, Spot, TELL, inside, plain, put_reply, telling};
 use crate::core::keys::Chord;
 use crate::core::tongue::tr;
 use ksni::blocking::TrayMethods;
@@ -11,7 +11,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
 use x11rb::connection::Connection;
 use x11rb::properties::{WmSizeHints, WmSizeHintsSpecification};
@@ -20,6 +20,7 @@ use x11rb::protocol::xproto::*;
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 use zbus::blocking::Connection as Bus;
+use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{ObjectPath, Value};
 
 pub(in crate::core) const ICON: &[u8] = include_bytes!("../../assets/icon.png");
@@ -27,7 +28,9 @@ pub(in crate::core) const ICON: &[u8] = include_bytes!("../../assets/icon.png");
 pub const HOTKEYS: bool = false;
 
 enum Cmd {
-    Look(Look),
+    /// 样子，和放到哪里
+    Look(Look, u64),
+    At(u64),
     Note(Note),
     /// 收走这个人的通知，没写就是全部
     Unnote(Option<u64>),
@@ -54,8 +57,12 @@ impl Desk {
     pub fn tray(&self) -> bool {
         self.tray
     }
-    pub fn look(&self, l: Look) {
-        let _ = self.tx.send(Cmd::Look(l));
+    pub fn look(&self, l: Look, at: u64) {
+        let _ = self.tx.send(Cmd::Look(l, at));
+    }
+    /// 放到哪里了，毫秒
+    pub fn at(&self, at: u64) {
+        let _ = self.tx.send(Cmd::At(at));
     }
     pub fn tell(&self, s: &str) {
         self.note(telling(s))
@@ -241,6 +248,7 @@ impl App {
 struct Player {
     to: UnboundedSender<Act>,
     look: Look,
+    spot: Spot,
     /// 换一首就加一，用来编曲目号
     n: u32,
 }
@@ -289,6 +297,11 @@ impl Player {
         m.insert("mpris:trackid".into(), Value::from(track));
         m.insert("xesam:title".into(), Value::from(self.look.title.as_str()));
         m.insert("xesam:artist".into(), Value::from(vec![self.look.artist.as_str()]));
+        if self.look.ms > 0 { m.insert("mpris:length".into(), Value::from(self.look.ms as i64 * 1000)); }
+        if !self.look.album.is_empty() { m.insert("xesam:album".into(), Value::from(self.look.album.as_str())); }
+        if self.look.id > 0 { m.insert("xesam:url".into(), Value::from(format!("https://music.163.com/song?id={}", self.look.id))); }
+        // 规范没说格式，能读它的程序都按 LRC 读
+        if !self.look.lrc.is_empty() { m.insert("xesam:asText".into(), Value::from(self.look.lrc.as_str())); }
         if !self.look.cover.is_empty() { m.insert("mpris:artUrl".into(), Value::from(self.look.cover.as_str())); }
         m
     }
@@ -308,10 +321,14 @@ impl Player {
     fn volume(&self) -> f64 {
         1.
     }
-    #[zbus(property)]
+    /// 按规范它变了不发通知，跳了才发 `Seeked`
+    #[zbus(property(emits_changed_signal = "false"))]
     fn position(&self) -> i64 {
-        0
+        let at = self.spot.now(Instant::now());
+        (if self.look.ms > 0 { at.min(self.look.ms) } else { at }) as i64 * 1000
     }
+    #[zbus(signal)]
+    async fn seeked(e: &SignalEmitter<'_>, position: i64) -> zbus::Result<()>;
     // 房间里换歌要大家同意，不让媒体键误触
     #[zbus(property)]
     fn can_go_next(&self) -> bool {
@@ -340,20 +357,25 @@ impl Player {
 }
 fn media(bus: &Bus, main: isize, to: &UnboundedSender<Act>) -> zbus::Result<()> {
     bus.object_server().at(AT, App { main, to: to.clone() })?;
-    bus.object_server().at(AT, Player { to: to.clone(), look: Look::default(), n: 0 })?;
+    bus.object_server().at(AT, Player { to: to.clone(), look: Look::default(), spot: Spot::new(0, false), n: 0 })?;
     let name = "org.mpris.MediaPlayer2.music_party";
     // 开着两个时，后来的换个名字
     bus.request_name_with_flags(name, zbus::fdo::RequestNameFlags::DoNotQueue.into()).map(drop).or_else(|_| bus.request_name(format!("{name}.instance{}", std::process::id())))
 }
-fn show_media(bus: &Bus, l: &Look) -> zbus::Result<()> {
+fn show_media(bus: &Bus, l: &Look, at_ms: u64) -> zbus::Result<()> {
     let at = bus.object_server().interface::<_, Player>(AT)?;
     let mut p = at.get_mut();
-    let (song, room, has) = ((&p.look.title, &p.look.artist, &p.look.cover) != (&l.title, &l.artist, &l.cover), p.look.in_room != l.in_room, p.look.title.is_empty() != l.title.is_empty());
+    let (song, room, has) = (!p.look.same_song(l), p.look.in_room != l.in_room, p.look.title.is_empty() != l.title.is_empty());
     if song { p.n += 1 }
+    // 歌词比歌来得晚，到了再说一次；曲目号不变
+    let words = p.look.lrc != l.lrc;
+    let jumped = !song && p.spot.jumped(at_ms, Instant::now());
     p.look = l.clone();
+    p.spot = Spot::new(at_ms, l.playing);
     let e = at.signal_emitter();
     zbus::block_on(async {
-        if song { p.metadata_changed(e).await? }
+        if song || words { p.metadata_changed(e).await? }
+        if jumped { Player::seeked(e, at_ms as i64 * 1000).await? }
         if room {
             p.can_go_next_changed(e).await?;
             p.can_go_previous_changed(e).await?
@@ -364,6 +386,15 @@ fn show_media(bus: &Bus, l: &Look) -> zbus::Result<()> {
         }
         p.playback_status_changed(e).await
     })
+}
+
+fn show_at(bus: &Bus, at_ms: u64) -> zbus::Result<()> {
+    let at = bus.object_server().interface::<_, Player>(AT)?;
+    let mut p = at.get_mut();
+    let jumped = p.spot.jumped(at_ms, Instant::now());
+    p.spot = Spot::new(at_ms, p.look.playing);
+    if jumped { zbus::block_on(Player::seeked(at.signal_emitter(), at_ms as i64 * 1000))? }
+    Ok(())
 }
 
 // —— 提醒 ——
@@ -447,13 +478,16 @@ fn run(main: isize, to: UnboundedSender<Act>, rx: Receiver<Cmd>, up: Sender<bool
     }
     for c in rx {
         match c {
-            Cmd::Look(l) => {
+            Cmd::Look(l, at) => {
                 if let Some(b) = &bus {
-                    let _ = show_media(b, &l);
+                    let _ = show_media(b, &l, at);
                 }
                 if let Some(t) = &tray {
                     t.update(|t| t.look = l);
                 }
+            }
+            Cmd::At(at) => {
+                if let Some(b) = &bus { let _ = show_at(b, at); }
             }
             Cmd::Note(n) => {
                 if let Some(b) = &bus {

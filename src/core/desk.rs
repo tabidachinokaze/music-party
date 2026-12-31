@@ -9,7 +9,7 @@ mod toast;
 #[cfg(windows)]
 pub use toast::forget;
 
-use std::{path::PathBuf, sync::Mutex};
+use std::{path::PathBuf, sync::Mutex, time::{Duration, Instant}};
 use tokio::sync::mpsc::UnboundedSender;
 
 /// 一条系统通知
@@ -104,8 +104,15 @@ pub enum Act {
 /// 托盘和系统媒体面板显示的内容
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Look {
+    /// 网易云的歌曲编号，外面的歌词程序靠它找对歌
+    pub id: u64,
     pub title: String,
     pub artist: String,
+    pub album: String,
+    /// 整首多长，毫秒
+    pub ms: u64,
+    /// 带时间的歌词。只有 Linux 的媒体控制有地方放
+    pub lrc: String,
     pub cover: String,
     pub playing: bool,
     pub in_room: bool,
@@ -116,6 +123,37 @@ pub struct Look {
     /// 桌面歌词开着、锁着
     pub words: bool,
     pub lock: bool,
+}
+
+impl Look {
+    fn same_song(&self, l: &Look) -> bool {
+        (self.id, &self.title, &self.artist, &self.cover, &self.album, self.ms) == (l.id, &l.title, &l.artist, &l.cover, &l.album, l.ms)
+    }
+}
+
+/// 告诉系统放到哪里了。对方自己往下数，所以只在对不上时才再说一次
+#[derive(Debug, Clone, Copy)]
+pub struct Spot {
+    at: u64,
+    when: Instant,
+    run: bool,
+}
+impl Spot {
+    pub fn new(at: u64, run: bool) -> Self {
+        Self { at, when: Instant::now(), run }
+    }
+    /// 对方现在数到哪里
+    fn now(&self, now: Instant) -> u64 {
+        self.at + if self.run { now.saturating_duration_since(self.when).as_millis() as u64 } else { 0 }
+    }
+    /// 拖动、重放、校准或者没声音停住了
+    fn jumped(&self, at: u64, now: Instant) -> bool {
+        self.now(now).abs_diff(at) > 300
+    }
+    /// 该再说一次了。Windows 建议放着的时候每 5 秒说一次
+    pub fn stale(&self, at: u64, now: Instant) -> bool {
+        self.jumped(at, now) || self.run && now.saturating_duration_since(self.when) >= Duration::from_secs(5)
+    }
 }
 
 /// 在方框里就给出按宽高的比例
@@ -129,4 +167,21 @@ pub fn window_icon() -> Option<std::sync::Arc<image::RgbaImage>> {
     return None;
     #[cfg(not(windows))]
     image::load_from_memory(ICON).ok().map(|i| i.thumbnail(128, 128).to_rgba8().into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tells_the_position_again_only_when_it_drifts() {
+        let s = Spot::new(10_000, true);
+        let after = |ms| s.when + Duration::from_millis(ms);
+        assert_eq!(s.now(after(2000)), 12_000);
+        assert!(!s.stale(12_300, after(2000)));
+        // 拖动、停住没声音、隔得久了
+        assert!(s.stale(60_000, after(2000)) && s.stale(10_000, after(2000)) && s.stale(15_000, after(5000)));
+        let s = Spot { run: false, ..s };
+        assert!(!s.stale(10_000, after(60_000)) && s.stale(20_000, after(10)));
+    }
 }

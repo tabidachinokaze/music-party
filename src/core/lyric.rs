@@ -73,6 +73,11 @@ pub fn parse_lrc(src: &str) -> Vec<Line> {
     out
 }
 
+/// 写回普通 LRC，给别的程序读
+pub fn to_lrc(lines: &[Line]) -> String {
+    lines.iter().map(|l| format!("[{:02}:{:02}.{:02}]{}\n", l.at / 60_000, l.at / 1000 % 60, l.at / 10 % 100, l.text)).collect()
+}
+
 /// `16210,3460` 或 `16210,670,0`
 fn span(s: &str) -> Option<(u64, u64)> {
     let mut n = s.split(',').map(|x| x.trim().parse::<u64>());
@@ -213,6 +218,9 @@ mod tests {
         assert_eq!(l.iter().map(|l| (l.at, l.text.as_str(), l.tr.as_str())).collect::<Vec<_>>(), [(1500, "甲", "A"), (3250, "乙", "B"), (9000, "乙", "")]);
         assert_eq!((current(&l, 0), current(&l, 1500), current(&l, 99999)), (None, Some(0), Some(2)));
         assert_eq!(current(&[], 5), None);
+        let far = [Line { at: 3_723_450, text: "丙".into(), ..Default::default() }];
+        assert_eq!((to_lrc(&l[..2]).as_str(), to_lrc(&far).as_str()), ("[00:01.50]甲\n[00:03.25]乙\n", "[62:03.45]丙\n"));
+        assert_eq!(parse_lrc(&to_lrc(&far)), far);
     }
 
     const YRC: &str = "{\"t\":0,\"c\":[{\"tx\":\"作词: \"},{\"tx\":\"某人\"}]}\n[1000,2000](1000,500,0)河(1500,500,0)岸 (2500,500,0)(夜)\n[4000,1000](4000,1000,0)light \n坏行\n[5000,x](1,2,3)坏";
