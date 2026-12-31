@@ -6,7 +6,7 @@ use super::widgets::px;
 use crate::core::{
     account,
     api::{Api, Error},
-    letter::outside as outside_invite,
+    letter::{To, outside as from_outside},
     memo::{self, Heard},
     model::{Kind, Shared, Song},
     outside::{self, Owner},
@@ -492,7 +492,7 @@ impl Shell {
         self.read_invite(url, cx)
     }
 
-    // —— 从外面点进来的邀请 ——
+    // —— 从外面点进来的链接 ——
 
     /// 登录好、也知道自己在不在房间里了，才打开；没好就先放着
     pub(super) fn answer(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -501,9 +501,10 @@ impl Shell {
         }
         let Some(url) = outside::take() else { return };
         self.dialog = None;
-        match outside_invite(&url) {
-            Some(i) => self.see_invite(i.url(), w, cx),
-            None => self.tell(tr("这个链接不是多人一起听的邀请，这里打不开"), cx),
+        match from_outside(&url) {
+            Some(To::Room(url)) => self.see_invite(url, w, cx),
+            Some(To::Item(kind, id)) => self.open_shared(&Shared { kind, card: crate::core::model::Card { id, ..Default::default() } }, cx),
+            _ => self.tell(tr("这个链接在这里打不开"), cx),
         }
     }
     /// 上次开着的：程序换了位置就重新登记；被别的程序拿走的，不抢回来
@@ -558,8 +559,8 @@ impl Shell {
         switch("set-auto", tr("开机自动启动"), Some(note.into()), self.auto == Auto::On).on_click(cx.listener(|t, _, _, cx| t.flip_auto(cx)))
     }
     pub(super) fn links_setting(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let note = if self.links == Owner::Other { tr("现在由别的程序打开。换成本程序后，在这里关掉就会还给它。") } else { tr("在浏览器里打开朋友的邀请链接，点加入就会到这里。会先给你看是谁的房间，不会直接加入。") };
-        switch("set-links", tr("用本程序打开一起听邀请"), Some(note.into()), self.links == Owner::Us).on_click(cx.listener(|t, _, _, cx| t.flip_links(cx)))
+        let note = if self.links == Owner::Other { tr("现在由别的程序打开。换成本程序后，在这里关掉就会还给它。") } else { tr("在网页上点“打开客户端”，或加入朋友的一起听邀请，就会到这里。邀请会先给你看是谁的房间，不会直接加入。") };
+        switch("set-links", tr("用本程序打开网易云链接"), Some(note.into()), self.links == Owner::Us).on_click(cx.listener(|t, _, _, cx| t.flip_links(cx)))
     }
 
     // —— 退出登录 ——

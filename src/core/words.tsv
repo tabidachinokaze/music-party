@@ -191,7 +191,7 @@
 {}{}《{}》	{} {} "{}"	{1}「{2}」を{0}	{}{}《{}》
 打开	Open	開く	開啟
 请先完成当前的房间操作	Finish the current room action first	今のルーム操作を先に終えてください	請先完成目前的房間操作
-这个链接不是多人一起听的邀请，这里打不开	This link isn't a group room invite, so it can't open here	グループルームの招待ではないため、ここでは開けません	這個連結不是多人一起聽的邀請，這裡打不開
+这个链接在这里打不开	This link can't be opened here	このリンクはここでは開けません	這個連結在這裡打不開
 没能登记，系统没有允许	Couldn't register. The system refused	登録できませんでした。システムに拒否されました	沒能登記，系統沒有允許
 没能撤销，请再试一次	Couldn't undo that. Try again	解除できませんでした。もう一度お試しください	沒能撤銷，請再試一次
 没能打开，系统没有允许	Couldn't turn it on. The system refused	オンにできませんでした。システムに拒否されました	沒能開啟，系統沒有允許
@@ -200,9 +200,9 @@
 现在启动的是另一个位置的本程序，打开就换成这个。	Another copy of this app starts now. Turn on to use this one.	今は別の場所にあるこのアプリが起動します。オンにするとこちらに替わります。	現在啟動的是另一個位置的本程式，開啟就換成這個。
 在系统的“启动应用”里被关掉了，打开会重新启用。	Turned off in the system's startup apps. Turn on to enable it again.	システムの「スタートアップ アプリ」でオフになっています。オンにすると再び有効になります。	在系統的「啟動應用」裡被關掉了，開啟會重新啟用。
 登录系统后直接收在托盘，不弹出窗口。	Starts in the tray without opening a window.	ウィンドウを開かず、トレイで起動します。	登入系統後直接收在系統匣，不彈出視窗。
-用本程序打开一起听邀请	Open Listen Together invites with this app	一緒に聴く招待をこのアプリで開く	用本程式開啟一起聽邀請
+用本程序打开网易云链接	Open NetEase Cloud Music links with this app	NetEase Cloud Music のリンクをこのアプリで開く	用本程式開啟網易雲連結
 现在由别的程序打开。换成本程序后，在这里关掉就会还给它。	Another app opens them now. If you switch to this one, turning it off here hands them back.	今は別のアプリで開きます。こちらに替えたあとでオフにすると、元のアプリに戻ります。	現在由別的程式開啟。換成本程式後，在這裡關掉就會還給它。
-在浏览器里打开朋友的邀请链接，点加入就会到这里。会先给你看是谁的房间，不会直接加入。	Open a friend's invite in your browser and choose Join to come here. You'll see whose room it is before joining.	友だちの招待リンクをブラウザーで開いて「参加」を押すと、ここに来ます。参加する前に、誰のルームか確認できます。	在瀏覽器裡開啟朋友的邀請連結，點加入就會到這裡。會先給你看是誰的房間，不會直接加入。
+在网页上点“打开客户端”，或加入朋友的一起听邀请，就会到这里。邀请会先给你看是谁的房间，不会直接加入。	Comes here when you choose to open the client on the website, or join a friend's Listen Together invite. For invites, you'll see whose room it is before joining.	ウェブでクライアントを開くか、友だちの一緒に聴く招待に参加すると、ここに来ます。招待は、参加する前に誰のルームか確認できます。	在網頁上點「打開客戶端」，或加入朋友的一起聽邀請，就會到這裡。邀請會先給你看是誰的房間，不會直接加入。
 你会先离开现在的房间。	You'll leave the current room first. 	先に今のルームから退出します。	你會先離開現在的房間。
 {}这台电脑上保存的登录、这个账号的播放队列和最近播放都会删掉，下次要重新扫码。歌单和喜欢的歌不受影响。	{}The sign-in, queue and recent plays saved on this computer for this account will be deleted, and you'll need to scan again next time. Your playlists and liked songs aren't affected.	{}このパソコンに保存したログイン情報、このアカウントの再生リストと最近再生した曲を削除します。次回は QR コードの読み取りが必要です。プレイリストとお気に入りには影響しません。	{}這台電腦上儲存的登入、這個帳號的播放佇列和最近播放都會刪掉，下次要重新掃碼。歌單和喜歡的歌不受影響。
 正在退出…	Signing out…	ログアウト中…	正在退出…

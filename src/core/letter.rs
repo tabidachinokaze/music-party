@@ -96,20 +96,25 @@ fn invited(url: &str) -> Option<To> {
     let link = format!("https://st.music.163.com/listen-together/multishare/index.html?roomId={}&inviterUid={}&isFLT=false", arg(query, "roomId")?, arg(query, "inviterId")?);
     Invite::find(&link).ok().map(|i| To::Room(i.url()))
 }
-/// 从外面点进来的链接里找邀请。电脑上的邀请网页把房间写成一段编码：`orpheus://` 加 Base64 的 JSON
-pub fn outside(url: &str) -> Option<Invite> {
+/// 从外面点进来的链接去哪里：一间房，或者歌曲、歌单、专辑、歌手。
+/// 电脑上的网页把要做的事写成一段编码：`orpheus://` 加 Base64 的 JSON
+pub fn outside(url: &str) -> Option<To> {
     use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD};
     let url = url.trim();
-    let room = |l: &str| unwrap_links(l).iter().find_map(|u| invited(u)).and_then(|t| if let To::Room(u) = t { Invite::find(&u).ok() } else { None });
-    if let Some(i) = room(url) { return Some(i) }
-    let code = unpercent(url.get(10..).filter(|_| url[..10].eq_ignore_ascii_case("orpheus://"))?);
+    let room = |l: &str| unwrap_links(l).iter().find_map(|u| invited(u));
+    if let Some(t) = room(url) { return Some(t) }
+    let rest = url.get(10..).filter(|_| url[..10].eq_ignore_ascii_case("orpheus://"))?;
+    if let Some(t) = unwrap_links(&format!("orpheus://{rest}")).iter().find_map(|u| item(u)) { return Some(t) }
+    let code = unpercent(rest);
     // 有的浏览器会在最后补一个斜杠
     let v: Value = [code.as_str(), code.trim_end_matches('/')].iter().find_map(|c| serde_json::from_slice(&STANDARD_NO_PAD.decode(c.trim_end_matches('=')).ok()?).ok())?;
-    if v["cmd"] != "listentogether" { return None }
     let word = |k: &str| v[k].as_str().map(String::from).or_else(|| v[k].as_u64().map(|n| n.to_string()));
+    // 歌曲页的“打开客户端”，还有网页上放不了时转过来的歌单、专辑
+    if v["cmd"] == "play" { return item(&format!("orpheus://{}/{}", v["type"].as_str()?, word("id")?)) }
+    if v["cmd"] != "listentogether" { return None }
     let i = Invite { room: word("roomId")?, from: word("inviterId")? };
     // 混进别的参数的，拼回去就不是原来那个了
-    Invite::find(&i.url()).ok().filter(|f| *f == i)
+    Invite::find(&i.url()).ok().filter(|f| *f == i).map(|i| To::Room(i.url()))
 }
 /// 手机上的动态、歌手活动页，换成这里能打开的
 fn moved(url: &str) -> Option<To> {
@@ -245,19 +250,30 @@ mod tests {
     }
 
     #[test]
-    fn invites_from_outside() {
+    fn links_from_outside() {
         use base64::{Engine, engine::general_purpose::STANDARD};
         let code = |v: Value| format!("orpheus://{}", STANDARD.encode(v.to_string()));
-        let want = Some(Invite { room: "ab_12".into(), from: "77".into() });
+        let link = Invite { room: "ab_12".into(), from: "77".into() }.url();
+        let want = Some(To::Room(link.clone()));
         let page = code(json!({"cmd": "listentogether", "refer": "inbox_invite", "roomId": "ab_12", "inviterId": "77"}));
         for l in [page.clone(), format!("{page}/"), page.replace('=', "%3D"), page.replacen("orpheus", "ORPHEUS", 1),
             code(json!({"cmd": "listentogether", "roomId": "ab_12", "inviterId": 77})),
             "orpheus://nm/multiListenTogether/joinRoom?roomId=ab_12&inviterId=77&listenTogetherRefer=third_party_invite".into(),
-            want.as_ref().unwrap().url()] {
+            link] {
             assert_eq!(outside(&l), want, "{l}")
         }
+        // 歌曲页上“点击打开客户端”给的就是第一种
+        for (l, to) in [(code(json!({"type": "song", "id": "28864011", "cmd": "play"})), To::Item(None, 28864011)),
+            (format!("{}/", code(json!({"type": "song", "id": 7, "cmd": "play", "channel": "webset"}))), To::Item(None, 7)),
+            (code(json!({"type": "playlist", "id": 12, "cmd": "play"})), To::Item(Some(Kind::List), 12)),
+            (code(json!({"type": "album", "id": "9", "cmd": "play"})), To::Item(Some(Kind::Album), 9)),
+            ("Orpheus://song/7".into(), To::Item(None, 7)), ("orpheus://artist?id=5".into(), To::Item(Some(Kind::Artist), 5)),
+            ("orpheus://open?url1=orpheus%3A%2F%2Fplaylist%2F12".into(), To::Item(Some(Kind::List), 12))] {
+            assert_eq!(outside(&l), Some(to), "{l}")
+        }
         // 别的命令、改过房间号的、乱写的都不认
-        for l in [code(json!({"cmd": "play", "type": "song", "id": "1"})), code(json!({"cmd": "listentogether", "roomId": "a&b=1", "inviterId": "77"})),
+        for l in [code(json!({"cmd": "download", "type": "song", "id": "1"})), code(json!({"cmd": "play", "type": "program", "id": "1"})), code(json!({"cmd": "play", "type": "song", "id": "0"})),
+            code(json!({"cmd": "play", "type": "song", "id": "1/2"})), code(json!({"cmd": "play", "id": "1"})), "https://music.163.com/song?id=7".into(), code(json!({"cmd": "listentogether", "roomId": "a&b=1", "inviterId": "77"})),
             code(json!({"cmd": "listentogether", "roomId": "ab"})), "orpheus://".into(), "orpheus://!!!".into(), "一二三四五六七".into(), "https://evil.com/?roomId=ab_12&inviterUid=77".into()] {
             assert_eq!(outside(&l), None, "{l}")
         }

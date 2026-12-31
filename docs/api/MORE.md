@@ -69,4 +69,5 @@
 ## 外部链接
 
 - 电脑上的邀请网页打开 `orpheus://` 加 Base64 的 JSON：`cmd=listentogether`、`roomId`、`inviterId`。
-- 手机上是 `orpheus://nm/multiListenTogether/joinRoom`。
+- 歌曲页的“打开客户端”也是这种写法：`cmd=play`、`type=song`、`id`。网页上放不了的歌单、专辑会带着 `type=playlist`、`album` 转过来。
+- 手机上的邀请是 `orpheus://nm/multiListenTogether/joinRoom`。

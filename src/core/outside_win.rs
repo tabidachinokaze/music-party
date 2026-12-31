@@ -1,4 +1,4 @@
-//! 注册表里的登记：邀请链接归谁打开
+//! 注册表里的登记：网易云链接归谁打开
 use super::{Owner, SCHEME, program, whose};
 
 type Key = isize;
@@ -77,7 +77,7 @@ fn claim_as(scheme: &str, exe: &str, ours: &str) -> bool {
         && whose(Some(c), ours) == Owner::Other
     {
         if !write(&k, BEFORE, c, *kind) { return false }
-    } else if old.is_none() && !write(&k, "", "URL:一起听邀请", 1) {
+    } else if old.is_none() && !write(&k, "", "URL:Music Party", 1) {
         return false;
     }
     write(&k, "URL Protocol", "", 1) && write(&command, "", &format!("\"{exe}\" \"%1\""), 1)

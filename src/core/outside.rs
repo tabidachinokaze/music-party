@@ -1,4 +1,4 @@
-//! 从外面点进来的邀请：登记 `orpheus://`，把链接交给正在开着的窗口。
+//! 从外面点进来的链接：登记 `orpheus://`，把链接交给正在开着的窗口。
 #[cfg_attr(windows, path = "outside_win.rs")]
 #[cfg_attr(not(windows), path = "outside_linux.rs")]
 mod sys;
@@ -10,9 +10,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// 邀请网页上点加入，打开的是这个协议
+/// 网页上点“打开客户端”、邀请网页上点加入，打开的都是这个协议
 pub const SCHEME: &str = "orpheus";
-/// 正常的邀请不到两百字，太长的不看
+/// 正常的链接不到两百字，太长的不看
 pub const LONGEST: usize = 2048;
 
 static ASKED: Mutex<Option<(String, Instant)>> = Mutex::new(None);
