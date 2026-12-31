@@ -689,7 +689,7 @@ impl Shell {
             .into_any_element()
     }
 
-    fn close_dialog(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_dialog(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.dialog = None;
         cx.notify()
     }
@@ -759,6 +759,7 @@ impl Shell {
             Dialog::Sleep => self.sleep_body(box_, title, cx),
             Dialog::Output => self.output_body(box_, title(tr("输出设备")), cx),
             Dialog::Cache => self.cache_body(box_, title(tr("清空歌曲缓存？")), cx),
+            Dialog::Renew => self.renew_body(box_, title, fit, cx),
             Dialog::Unstar => self.unstar_body(box_, title, cx),
             Dialog::Unfollow => self.unfollow_body(box_, title, cx),
             Dialog::Logout => {

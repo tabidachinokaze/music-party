@@ -923,22 +923,29 @@ PNG、JPEG 或 WebP，20 MB 以内。	PNG, JPEG or WebP, up to 20 MB.	PNG、JPEG
 下载的文件和发布的不一样，没有安装	The download doesn't match the published file, so it wasn't installed.	ダウンロードしたファイルが公開されたものと一致しないため、インストールしませんでした。	下載的檔案和發布的不一樣，沒有安裝
 安装程序没有打开：{}	Couldn't start the installer: {}	インストーラーを起動できませんでした：{}	安裝程式沒有開啟：{}
 请到发布页下载新版本	Download the new version from the release page	リリースページから新しいバージョンをダウンロードしてください	請到發布頁下載新版本
-有新版本 {}，在设置里更新	Version {} is out. Update it in Settings.	バージョン {} があります。設定から更新できます。	有新版本 {}，在設定裡更新
+有新版本 {}	Version {} is available	新しいバージョン {}	有新版本 {}
+有新版本 {}，看看更新了什么	See what's new in {}	{} の更新内容を見る	有新版本 {}，看看更新了什麼
+现在是 {}，安装包 {}	You have {}. The download is {}.	現在は {}、ダウンロードは {}	目前是 {}，安裝檔 {}
+没有取到更新内容。	Couldn't load the release notes.	更新内容を取得できませんでした。	沒有取得更新內容。
+到发布页看	View on the release page	リリースページで見る	到發布頁看
+以后再说	Later	あとで	以後再說
+后台下载	Download in background	バックグラウンドで続ける	背景下載
+重新打开并更新	Restart and update	再起動して更新	重新開啟並更新
+这个版本不再提醒	Don't remind me about this version	このバージョンは通知しない	這個版本不再提醒
+下载更新	Download	ダウンロード	下載更新
+去发布页下载	Open release page	リリースページを開く	去發布頁下載
+有新版本时弹窗告诉你改了什么，要不要更新由你定。	When there's a new version, a window shows what changed. Updating is up to you.	新しいバージョンがあると、変更点をお知らせします。更新するかどうかは自分で選べます。	有新版本時彈窗告訴你改了什麼，要不要更新由你決定。
 更新	Updates	アップデート	更新
 现在是 {}	You have {}	現在のバージョン：{}	目前是 {}
 检查更新	Check for updates	更新を確認	檢查更新
 正在检查…	Checking…	確認しています…	正在檢查…
 现在是 {}，已经是最新的了	You have {}, the latest version	現在のバージョン：{}（最新）	目前是 {}，已經是最新的了
 再检查一次	Check again	もう一度確認	再檢查一次
-下载 {}	Download {}	{} をダウンロード	下載 {}
-去发布页下载 {}	Get {} from the release page	リリースページで {} をダウンロード	去發布頁下載 {}
-看看改了什么	What's new	変更点を見る	看看改了什麼
 正在下载 {}，{}%	Downloading {}, {}%	{} をダウンロード中、{}%	正在下載 {}，{}%
 重新打开，换成 {}	Restart to update to {}	再起動して {} に更新	重新開啟，換成 {}
 下载好了。换的时候会先退出，也会离开现在的房间。	Ready to install. The app will close first, and you'll leave the room.	準備ができました。更新時にアプリが終了し、ルームからも退出します。	下載好了。換的時候會先退出，也會離開現在的房間。
 下载好了。换的时候会先退出，几秒后自己打开。	Ready to install. The app will close and reopen in a few seconds.	準備ができました。アプリが終了し、数秒後に開き直します。	下載好了。換的時候會先退出，幾秒後自己開啟。
 自动检查更新	Check for updates automatically	更新を自動で確認	自動檢查更新
-只在有新版本时说一声，要不要更新由你定。	You'll get a short note when there's a new version. Updating is up to you.	新しいバージョンがあるときにお知らせします。更新するかどうかは自分で選べます。	只在有新版本時說一聲，要不要更新由你決定。
 再试一次	Try again	もう一度試す	再試一次
 关于	About	このアプリについて	關於
 项目仓库	Source code	リポジトリ	專案儲存庫

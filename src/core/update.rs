@@ -12,6 +12,8 @@ const HOME: &str = "https://github.com/tabidachinokaze/music-party/releases";
 const FEED: &str = if cfg!(windows) { "latest.yml" } else { "latest-linux.yml" };
 /// 安装包不会这么大，超过就是出错了
 const MOST: u64 = 300 << 20;
+/// 更新内容，和安装包放在一起发布
+const NOTES: &str = "RELEASE-NOTES.md";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Release {
@@ -19,6 +21,8 @@ pub struct Release {
     file: String,
     sha512: String,
     size: u64,
+    /// 更新内容，没有取到就是空的
+    pub notes: String,
 }
 impl Release {
     pub fn size(&self) -> u64 {
@@ -42,7 +46,7 @@ fn newer(v: &str, than: &str) -> bool {
 /// 说明文件只有这几行会用到，不为它带一个 YAML 库
 fn read(text: &str) -> Option<Release> {
     let val = |k: &str| text.lines().find_map(|l| l.trim_start_matches("  - ").trim().strip_prefix(k)?.strip_prefix(':').map(|v| v.trim().trim_matches(['\'', '"']).to_string()));
-    let r = Release { version: val("version")?, file: val("url")?, sha512: val("sha512")?, size: val("size")?.parse().ok()? };
+    let r = Release { version: val("version")?, file: val("url")?, sha512: val("sha512")?, size: val("size")?.parse().ok()?, notes: String::new() };
     // 文件名要拼进地址和本机路径，不能带目录
     let plain = r.file.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)) && !r.file.starts_with('.');
     (plain && parts(&r.version).is_some() && (1..=MOST).contains(&r.size)).then_some(r)
@@ -86,8 +90,22 @@ fn pick_proxy(s: &str) -> Option<String> {
 pub async fn look() -> Result<Option<Release>, String> {
     let gone = |_| tr("没有连上 GitHub，请稍后再试").to_string();
     let r = http()?.get(format!("{}/latest/download/{FEED}", home())).send().await.map_err(gone)?.error_for_status().map_err(gone)?;
-    let r = read(&r.text().await.map_err(gone)?).ok_or_else(|| tr("没有看懂新版本的说明").to_string())?;
-    Ok(newer(&r.version, HERE).then_some(r))
+    let mut r = read(&r.text().await.map_err(gone)?).ok_or_else(|| tr("没有看懂新版本的说明").to_string())?;
+    if !newer(&r.version, HERE) { return Ok(None) }
+    // 取不到也不耽误更新
+    r.notes = tokio::time::timeout(Duration::from_secs(20), notes(&r.version)).await.ok().flatten().unwrap_or_default();
+    Ok(Some(r))
+}
+async fn notes(version: &str) -> Option<String> {
+    let r = http().ok()?.get(format!("{}/download/v{version}/{NOTES}", home())).send().await.ok()?.error_for_status().ok()?;
+    let mut body = r.bytes_stream();
+    let mut all = vec![];
+    while let Some(b) = body.next().await {
+        all.extend_from_slice(&b.ok()?);
+        // 更新内容不会这么长
+        if all.len() > 64 << 10 { return None }
+    }
+    String::from_utf8(all).ok()
 }
 
 pub fn tidy() {
@@ -215,7 +233,7 @@ mod tests {
         let sum = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(ring::digest::digest(&ring::digest::SHA512, b));
         let part = std::env::temp_dir().join(format!("mp-update-{}", std::process::id()));
         let go = |sha512: String, size: u64| {
-            let r = Release { version: "9.0.0".into(), file: "x".into(), sha512, size };
+            let r = Release { version: "9.0.0".into(), file: "x".into(), sha512, size, notes: String::new() };
             let (at, part, done) = (at.clone(), part.clone(), std::sync::Arc::new(AtomicU64::new(0)));
             let d = done.clone();
             (super::super::api::runtime().block_on(async move { take(&at, &r, &part, &d).await }), done.load(Relaxed))

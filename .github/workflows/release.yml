@@ -80,6 +80,8 @@ jobs:
           v=${GITHUB_REF_NAME#v}
           tools/feed.sh "upload/music-party-$v-win-x64.exe" > upload/latest.yml
           tools/feed.sh "upload/music-party-$v-linux-x86_64.AppImage" > upload/latest-linux.yml
+          # The app shows this in its update dialog
+          cp docs/RELEASE-NOTES.md upload/
           # A draft is invisible to the updaters until everything is uploaded
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true

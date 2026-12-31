@@ -42,6 +42,8 @@ pub struct Prefs {
     pub theme: u8,
     /// 自动检查更新
     pub renew: bool,
+    /// 不再提醒的那个新版本
+    pub skip: String,
     /// 界面语言，空的就是跟随系统
     pub lang: String,
     /// 界面缩放，百分比
@@ -55,7 +57,7 @@ pub struct Prefs {
 }
 impl Default for Prefs {
     fn default() -> Self {
-        Self { volume: 70., repeat: 0, level: "exhigh".into(), even: true, out: None, translate: false, romaji: false, tray: true, place: false, links: false, told: false, notify: true, report: vec![], keys: false, binds: Default::default(), band: Band::default(), mini_at: None, theme: 0, renew: true, lang: String::new(), zoom: 100, blur: 1, veil: 1, recent: vec![], uid: String::new() }
+        Self { volume: 70., repeat: 0, level: "exhigh".into(), even: true, out: None, translate: false, romaji: false, tray: true, place: false, links: false, told: false, notify: true, report: vec![], keys: false, binds: Default::default(), band: Band::default(), mini_at: None, theme: 0, renew: true, skip: String::new(), lang: String::new(), zoom: 100, blur: 1, veil: 1, recent: vec![], uid: String::new() }
     }
 }
 

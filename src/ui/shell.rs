@@ -114,6 +114,8 @@ pub enum Dialog {
     Output,
     /// 清空歌曲缓存
     Cache,
+    /// 有新版本：更新内容、下载、安装
+    Renew,
     /// 聊天里的大图
     Pic,
 }
@@ -296,6 +298,10 @@ pub struct Shell {
     pub theme: u8,
     pub(super) renew: super::renew::Renew,
     pub(super) renew_auto: bool,
+    /// 更新弹窗该出来了，等手头的弹窗关掉
+    pub(super) renew_due: bool,
+    pub(super) renew_skip: String,
+    pub(super) renew_scroll: ScrollHandle,
     /// 正按着标题栏，还没移动
     pub(super) grab: bool,
     pub lang: String,
@@ -672,6 +678,9 @@ impl Shell {
             theme: prefs.theme,
             renew: Default::default(),
             renew_auto: prefs.renew,
+            renew_due: false,
+            renew_skip: prefs.skip.clone(),
+            renew_scroll: Default::default(),
             grab: false,
             lang: prefs.lang.clone(),
             zoom: prefs.zoom,
@@ -947,6 +956,7 @@ impl Shell {
                         "leave-drift" => t.dialog = Some(Dialog::LeaveToDrift),
                         "leave" => t.dialog = Some(Dialog::Leave),
                         "risk" => t.dialog = Some(Dialog::Risk),
+                        "update" => t.look_up(false, cx),
                         "norisk" => t.risk_never = true,
                         "chat" => t.tab = Tab::Chat,
                         "people" => t.tab = Tab::People,
@@ -1420,7 +1430,7 @@ impl Shell {
             Some(a) if std::env::var_os("MP_ACCOUNT").is_none() => a.uid.clone(),
             _ => self.prefs.uid.clone(),
         };
-        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), even: self.sound.even, out: self.sound.out.clone(), translate: self.translate, romaji: self.romaji, tray: self.tray, place: self.frame.on, links: self.prefs.links, told: self.prefs.told, notify: self.notify, report: self.report.clone(), keys: self.keys, binds: self.binds.0.clone(), band: self.band.set.clone(), mini_at: self.mini.at, theme: self.theme, renew: self.renew_auto, lang: self.lang.clone(), zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
+        let p = Prefs { volume: self.vol.read(cx).value().start(), repeat: self.repeat as u8, level: self.level.into(), even: self.sound.even, out: self.sound.out.clone(), translate: self.translate, romaji: self.romaji, tray: self.tray, place: self.frame.on, links: self.prefs.links, told: self.prefs.told, notify: self.notify, report: self.report.clone(), keys: self.keys, binds: self.binds.0.clone(), band: self.band.set.clone(), mini_at: self.mini.at, theme: self.theme, renew: self.renew_auto, skip: self.renew_skip.clone(), lang: self.lang.clone(), zoom: self.zoom, blur: self.wall_blur, veil: self.wall_veil, recent: self.recent.iter().take(20).cloned().collect(), uid };
         if p != self.prefs {
             memo::save_prefs(&p);
             self.prefs = p
@@ -1583,6 +1593,7 @@ impl Shell {
             if self.mini.on { self.come_back(cx) }
             cx.notify()
         }
+        self.show_renew(cx);
         self.show_look();
         let active = window.is_window_active();
         if active { self.appear(window, cx) }

@@ -3,7 +3,7 @@
 ## 步骤
 
 1. 改 `Cargo.toml` 的版本号，运行一次 `cargo check` 更新 `Cargo.lock`。
-2. 改写[发布说明](RELEASE-NOTES.md)，第一行必须是 `# Music Party <版本>`。
+2. 改写[发布说明](RELEASE-NOTES.md)，第一行必须是 `# Music Party <版本>`。它也显示在更新弹窗里：先中文，单独一行 `---` 后面是英文；只用标题、列表、加粗和链接。
 3. 推到 `main`，等 CI 通过。
 4. 打标签并推送：
 
@@ -21,6 +21,7 @@
 | `music-party-<版本>-win-x64.exe` | Windows 安装包 |
 | `music-party-<版本>-linux-x86_64.AppImage` | Linux |
 | `latest.yml`、`latest-linux.yml` | 更新说明：版本、文件名、大小和 SHA-512 |
+| `RELEASE-NOTES.md` | 更新弹窗里显示的更新内容 |
 
 文件名和更新说明的格式不能改：0.13.1 及更早的 Electron 版也靠它们升级上来。
 
